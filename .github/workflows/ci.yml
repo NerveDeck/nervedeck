@@ -23,7 +23,7 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -40,7 +40,7 @@ jobs:
           # Only master writes the cache, so pull requests can't evict it (10 GB per repository).
           save-if: ${{ github.ref == 'refs/heads/master' }}
       # npm ci first: the Rust build embeds Lucide from app/node_modules (build.rs).
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: SDK next to the app
         run: git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
       # Run natively, not in the cargo-deny container: the SDK is a path dependency outside this checkout.
