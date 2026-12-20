@@ -16,13 +16,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use nervedeck_link_host::{Caller, Device, InputSink, LinkBackend, PairDecision, PairRequest, SessionHandle, SessionOpen};
+use nervedeck_link_host::{Caller, Device, LinkBackend, PairDecision, PairRequest, SessionHandle, SessionOpen};
 use nervedeck_link_noise::StaticKey;
 use nervedeck_link_protocol::{Command, Features};
 use log::info;
 use serde::Serialize;
 use tauri::Emitter;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 
 use crate::plugin_host::ControlBus;
 use crate::web_clients::{self, WebClients};
@@ -267,10 +267,5 @@ impl LinkBackend for AppBackend {
             _ => {}
         }
         self.command(caller, cmd, params).await.map(|v| (v, Vec::new()))
-    }
-
-    /// A phone is a deck: it sends no mouse, keyboard or gamepad input.
-    fn open_input(&self, _caller: &Caller, _out: mpsc::UnboundedSender<String>) -> Option<Box<dyn InputSink>> {
-        None
     }
 }

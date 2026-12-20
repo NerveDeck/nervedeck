@@ -41,7 +41,6 @@ from GitHub.
   code. Both keep each other's encryption keys so you don't have to approve again. Remove the phone in the
   desktop's Devices panel, or uninstall the app, to delete them.
 - **Camera** (optional): only to read the pairing QR code; no picture is stored or sent.
-- **Motion sensors** (optional): in Mouse mode with Gyro on, readings move the pointer and are never stored.
 - **On the phone**: your desktops, keys, themes and settings are stored only in the app's own storage.
   Uninstalling the app deletes them.
 

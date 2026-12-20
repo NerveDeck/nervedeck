@@ -430,7 +430,7 @@ function DeckProfiles({ client, onChanged, saveScope }) {
   );
 }
 
-/// One paired phone: status, Remove, a switch per mode, and its background.
+/// One paired phone: status, Remove and its background.
 export function DevicePage({ client, onChanged, onRemoved, themeSettings }) {
   const t = strings.devices;
   const w = strings.webClients;
