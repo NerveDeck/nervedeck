@@ -341,8 +341,11 @@ fn now_ms() -> u128 {
 /// Write via a synced temp file + rename, so a crash or power loss leaves
 /// either the old or the new file, never a truncated one. `rename` replaces
 /// the target atomically on Windows too (MoveFileEx REPLACE_EXISTING).
-pub(crate) fn atomic_write_text(path: PathBuf, text: &str) -> Result<()> {
-    let tmp = path.with_extension(format!("{}.tmp", now_ms()));
+/// Two writers of the same file get different temp files (the counter), even in the same millisecond.
+pub fn atomic_write_text(path: PathBuf, text: &str) -> Result<()> {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("{}-{}-{seq}.tmp", now_ms(), std::process::id()));
     let write = || -> std::io::Result<()> {
         let mut file = std::fs::File::create(&tmp)?;
         file.write_all(text.as_bytes())?;
@@ -531,7 +534,7 @@ pub fn read_notifications() -> Result<String> {
 /// Write raw JSON to `notifications.json` (content produced by the UI, unparsed).
 pub fn write_notifications(text: &str) -> Result<()> {
     let path = notifications_path()?;
-    std::fs::write(&path, text).with_context(|| format!("failed to write {path:?}"))?;
+    atomic_write_text(path, text)?;
     Ok(())
 }
 
@@ -548,7 +551,7 @@ pub fn read_approved_clients() -> Result<String> {
 /// Write raw JSON to `approved-clients.json`.
 pub fn write_approved_clients(text: &str) -> Result<()> {
     let path = approved_clients_path()?;
-    std::fs::write(&path, text).with_context(|| format!("failed to write {path:?}"))?;
+    atomic_write_text(path, text)?;
     Ok(())
 }
 
@@ -564,7 +567,7 @@ pub fn read_plugin_devices() -> Result<String> {
 
 pub fn write_plugin_devices(text: &str) -> Result<()> {
     let path = plugin_devices_path()?;
-    std::fs::write(&path, text).with_context(|| format!("failed to write {path:?}"))?;
+    atomic_write_text(path, text)?;
     Ok(())
 }
 
@@ -624,6 +627,26 @@ mod tests {
         atomic_write_text(path.clone(), "old").unwrap();
         atomic_write_text(path.clone(), "new").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no temp files left");
+    }
+
+    #[test]
+    fn atomic_writes_from_many_threads_leave_one_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("approved-clients.json");
+        let texts: Vec<String> = (0..8).map(|i| format!("[{}]", i.to_string().repeat(10_000))).collect();
+        std::thread::scope(|s| {
+            for t in &texts {
+                let path = path.clone();
+                s.spawn(move || {
+                    for _ in 0..20 {
+                        atomic_write_text(path.clone(), t).unwrap();
+                    }
+                });
+            }
+        });
+        let last = std::fs::read_to_string(&path).unwrap();
+        assert!(texts.contains(&last), "the file is one writer's whole text");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no temp files left");
     }
 

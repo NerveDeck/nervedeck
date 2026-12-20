@@ -326,7 +326,9 @@ pub fn set_tile_settings(plugin: &str, instance_id: &str, value: Value) {
         doc["instances"] = json!({});
     }
     doc["instances"][instance_id] = value;
-    let _ = std::fs::write(path, doc.to_string());
+    if let Err(e) = nervedeck_core::config::atomic_write_text(path, &doc.to_string()) {
+        log::warn!("{plugin}: tile settings not saved: {e:#}");
+    }
 }
 
 /// `setImage` as a data URL. Stream Deck takes one, an SVG document, or the path of a picture in
@@ -651,7 +653,10 @@ impl Session {
 
     fn save(&self) {
         let body = json!({"instances": self.instance_settings, "global": self.global, "resources": self.resources});
-        let _ = std::fs::write(self.b.data_dir.join("plugin-settings.json"), body.to_string());
+        // A crash mid-write must not lose every tile's settings: write a temp file, then rename.
+        if let Err(e) = nervedeck_core::config::atomic_write_text(self.b.data_dir.join("plugin-settings.json"), &body.to_string()) {
+            log::warn!("{}: settings not saved: {e:#}", self.b.plugin);
+        }
     }
 
     /// Apply what the plugin did to the context's state.
