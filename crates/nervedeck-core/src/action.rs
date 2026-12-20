@@ -142,10 +142,16 @@ fn execute_inner(action: &ActionDef) -> Result<()> {
             "Plugin: {:?} {:?} (cwd={:?})",
             action.executable, action.params, action.cwd
         );
-        // Third-party launch: outside NerveDeck's package (spawn.rs).
+        // Third-party program: under the Shell, outside NerveDeck's MSIX package and process tree.
         #[cfg(target_os = "windows")]
-        crate::spawn::spawn_detached(&action.executable, &action.params, action.cwd.as_deref(), 0)
-            .with_context(|| format!("failed to spawn plugin {:?}", action.executable))?;
+        nervedeck_os::launch::run(
+            &action.executable,
+            &action.params,
+            action.cwd.as_deref().filter(|d| !d.is_empty()).map(std::path::Path::new),
+            nervedeck_os::launch::Console::New,
+            &[],
+        )
+        .map_err(|e| anyhow::anyhow!("failed to spawn plugin {:?}: {e}", action.executable))?;
         #[cfg(not(target_os = "windows"))]
         {
             #[cfg(target_os = "linux")]
@@ -931,15 +937,17 @@ fn run_command(command: &str, visible: bool) -> Result<()> {
 
     #[cfg(target_os = "windows")]
     {
+        use nervedeck_os::launch::{run, Console};
         let (command, env) = crate::placeholders::expand_for_cmd(command)?;
-        // CREATE_NEW_CONSOLE = 0x00000010  CREATE_NO_WINDOW = 0x08000000
-        let creation_flags: u32 = if visible { 0x0000_0010 } else { 0x0800_0000 };
+        let console = if visible { Console::New } else { Console::Hidden };
         let mut args = vec!["/C".to_string(), command.clone()];
         if !env.is_empty() {
             args.insert(0, "/V:ON".into()); // delayed expansion reads the values after parsing
         }
-        crate::spawn::spawn_detached_env("cmd.exe", &args, None, creation_flags, &env)
-            .with_context(|| format!("failed to run command {:?}", command))?;
+        // Under the Shell, like a Start menu launch: outside NerveDeck's MSIX package (so the
+        // command's files and registry writes are the user's real ones) and its process tree.
+        let shell = std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".into());
+        run(&shell, &args, None, console, &env).map_err(|e| anyhow::anyhow!("failed to run command {command:?}: {e}"))?;
     }
     #[cfg(not(target_os = "windows"))]
     let command = &crate::placeholders::expand(command, crate::placeholders::Escape::Shell)?;
