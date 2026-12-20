@@ -7,11 +7,16 @@ use super::*;
 pub fn get_gateway_info(app: AppHandle) -> serde_json::Value {
     let name = hostname();
     let (port, enabled) = app.try_state::<GatewayState>().map_or((0, false), |gw| gw.status());
-    let url = if enabled { lan_ipv4().map(|ip| format!("http://{ip}:{port}")) } else { None };
+    // Every address the phone may use, the default route's first, then any other network this PC
+    // is on (a VPN or overlay such as Tailscale, ZeroTier, Hamachi). `url` stays the first, for the
+    // address line under the QR; `other_urls` are shown under it.
+    let urls = if enabled { crate::reach::http_urls(port) } else { Vec::new() };
+    let url = urls.first().cloned();
+    let other_urls: Vec<String> = urls.iter().skip(1).cloned().collect();
     let id = crate::control_gateway::gateway_id();
     // The PC's link key: a phone pairing by QR pins it (no pairing code needed).
     let key = crate::noise_link::static_key().public_b64();
-    serde_json::json!({ "port": port, "enabled": enabled, "url": url, "name": name, "id": id, "key": key })
+    serde_json::json!({ "port": port, "enabled": enabled, "url": url, "urls": urls, "other_urls": other_urls, "name": name, "id": id, "key": key })
 }
 
 /// Devices → a device → Profiles: the profiles it may use (null = all of its type) and its own

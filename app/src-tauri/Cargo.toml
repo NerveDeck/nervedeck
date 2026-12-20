@@ -48,12 +48,13 @@ nervedeck-events      = { workspace = true }
 nervedeck-protocol    = { workspace = true }
 nervedeck-input       = { path = "../../crates/nervedeck-input" }
 # The device link (private repo): protocol, Noise, session engine, WebSocket transport.
-nervedeck-link-protocol = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "e357c3f32b0937f4414556a60119d813a5930736" }
-nervedeck-link-noise = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "e357c3f32b0937f4414556a60119d813a5930736" }
-nervedeck-link-host = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "e357c3f32b0937f4414556a60119d813a5930736" }
-nervedeck-link-ws = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "e357c3f32b0937f4414556a60119d813a5930736" }
+nervedeck-link-protocol = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f" }
+nervedeck-link-noise = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f" }
+nervedeck-link-host = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f" }
+nervedeck-link-ws = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f" }
 async-trait = "0.1"
 network-interface = "2.0.1"
+mdns-sd = "0.23"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.61", features = ["UI_ViewManagement", "ApplicationModel", "ApplicationModel_Activation", "Foundation", "Foundation_Collections", "Services_Store"] }

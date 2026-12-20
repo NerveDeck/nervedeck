@@ -509,7 +509,24 @@ The Web Devices view also shows:
 - approved devices
 - revoke controls for previously approved devices
 
-NerveDeck must be running, and the browser device must be on the same network.
+NerveDeck must be running, and the phone must be on the same network.
+
+### On other networks (VPNs and overlays)
+
+The phone finds and reaches NerveDeck on any network the two share, not only your Wi-Fi:
+
+- **Found automatically:** the computer advertises itself over mDNS (`_nervedeck._tcp`) on every
+  network it is on, so the phone finds it on any Wi-Fi or Ethernet network (any subnet size), and on
+  overlays that carry multicast (ZeroTier, Hamachi) where the phone's OS allows it.
+- **Remembered addresses:** the pairing QR, and every connect afterwards, give the phone all of the
+  computer's addresses (LAN, Tailscale, ZeroTier, Hamachi, WireGuard, …). The phone tries them all
+  at once and recognises the computer by its id, so one computer on two networks stays one computer.
+  This is what makes Tailscale and plain WireGuard work: they don't carry multicast.
+- **By hand:** in the phone app, **Add by address** takes any IP or name, such as a Tailscale
+  MagicDNS name.
+
+Nothing new listens on the internet: the gateway is the same one, and a VPN only routes it inside
+that VPN. The link stays end-to-end encrypted (Noise) and a new phone still needs your approval.
 
 ## Tray and background behavior
 
@@ -546,7 +563,8 @@ Typical tray-based usage:
 ### Deck remote cannot connect
 
 - Confirm NerveDeck is running on the desktop machine.
-- Confirm both devices are on the same LAN.
+- Confirm both devices are on the same LAN, or on a VPN they share (Tailscale, ZeroTier, Hamachi, …).
+- Windows: if it works on Wi-Fi but not over a VPN, allow NerveDeck through Windows Defender Firewall for the network profile the VPN's adapter uses (often Public).
 - Approve the device request from NerveDeck.
 - Check local firewall/network rules if the page loads but the socket fails.
 
