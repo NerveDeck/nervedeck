@@ -8,11 +8,15 @@ on:
 permissions:
   contents: read
 
-env:
-  LINK_TOKEN: ${{ secrets.NERVEDECK_LINK_TOKEN }}
+# A new push to a pull request cancels its older run; runs on master always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
+    name: test (${{ matrix.os }})
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -20,15 +24,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      # nervedeck-link (the device link crates) is a git dependency. Until that repository is public,
-      # cargo needs a read token (NERVEDECK_LINK_TOKEN, Contents: read); once it is, delete the secret
-      # and this step is skipped.
-      - name: Private git dependency (nervedeck-link)
-        if: env.LINK_TOKEN != ''
-        shell: bash
-        run: |
-          git config --global url."https://x-access-token:${LINK_TOKEN}@github.com/NerveDeck/nervedeck-link".insteadOf "https://github.com/NerveDeck/nervedeck-link"
-          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
       - name: Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -41,6 +36,9 @@ jobs:
         run: git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only master writes the cache, so pull requests can't evict it (10 GB per repository).
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       # npm ci first: the Rust build embeds Lucide from app/node_modules (build.rs).
       - uses: actions/setup-node@v4
         with:
@@ -60,13 +58,9 @@ jobs:
 
   licenses:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Private git dependency (nervedeck-link)
-        if: env.LINK_TOKEN != ''
-        run: |
-          git config --global url."https://x-access-token:${LINK_TOKEN}@github.com/NerveDeck/nervedeck-link".insteadOf "https://github.com/NerveDeck/nervedeck-link"
-          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
       - name: SDK next to the app
         run: git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
       # Run natively, not in the cargo-deny container: the SDK is a path dependency outside this checkout.

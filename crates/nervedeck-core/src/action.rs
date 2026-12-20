@@ -1020,7 +1020,10 @@ mod tests {
 
     #[test]
     fn builtin_launch_invalid_path_fails() {
-        let action = make("builtin:launch", &["/no/such/binary/nervedeck_test_xyz"]);
+        // An absolute path on every OS: on Windows "/no/such/..." has no drive letter, so it is not
+        // absolute there and goes to the shell (which reports no error) instead of failing up front.
+        let missing = std::env::temp_dir().join("no-such-dir-nervedeck").join("nervedeck_test_xyz");
+        let action = make("builtin:launch", &[missing.to_str().unwrap()]);
         assert!(execute(&action).is_err());
     }
 
