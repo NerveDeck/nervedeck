@@ -393,6 +393,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
+name = "base64"
+version = "0.23.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+
+[[package]]
 name = "binrw"
 version = "0.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2923,7 +2929,7 @@ dependencies = [
 [[package]]
 name = "nervedeck-link-host"
 version = "0.1.0"
-source = "git+https://github.com/NerveDeck/nervedeck-link?rev=1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f#1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f"
+source = "git+https://github.com/NerveDeck/nervedeck-link?rev=55ec59e4bfab99dddb26cb6ef670fc8da706ee11#55ec59e4bfab99dddb26cb6ef670fc8da706ee11"
 dependencies = [
  "async-trait",
  "getrandom 0.2.17",
@@ -2938,9 +2944,9 @@ dependencies = [
 [[package]]
 name = "nervedeck-link-noise"
 version = "0.1.0"
-source = "git+https://github.com/NerveDeck/nervedeck-link?rev=1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f#1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f"
+source = "git+https://github.com/NerveDeck/nervedeck-link?rev=55ec59e4bfab99dddb26cb6ef670fc8da706ee11#55ec59e4bfab99dddb26cb6ef670fc8da706ee11"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "snow",
  "x25519-dalek",
 ]
@@ -2948,7 +2954,7 @@ dependencies = [
 [[package]]
 name = "nervedeck-link-protocol"
 version = "0.1.0"
-source = "git+https://github.com/NerveDeck/nervedeck-link?rev=1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f#1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f"
+source = "git+https://github.com/NerveDeck/nervedeck-link?rev=55ec59e4bfab99dddb26cb6ef670fc8da706ee11#55ec59e4bfab99dddb26cb6ef670fc8da706ee11"
 dependencies = [
  "schemars 1.2.1",
  "serde",
@@ -2958,7 +2964,7 @@ dependencies = [
 [[package]]
 name = "nervedeck-link-ws"
 version = "0.1.0"
-source = "git+https://github.com/NerveDeck/nervedeck-link?rev=1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f#1d85ffb3a3ffb9e49446e651e4f284cb54a0f20f"
+source = "git+https://github.com/NerveDeck/nervedeck-link?rev=55ec59e4bfab99dddb26cb6ef670fc8da706ee11#55ec59e4bfab99dddb26cb6ef670fc8da706ee11"
 dependencies = [
  "axum",
  "futures-util",

@@ -607,8 +607,6 @@ pub async fn dispatch_command(
             }
             Ok(serde_json::Value::Null)
         }
-        // Commands of the control modes the phone no longer has (the link's table still names them).
-        C::ControlRecheck | C::RemoteOverlay => Err("not supported: a phone is a deck".to_owned()),
         C::ClearError => ok_null!(clear_error(str_param!("instance_id"), app)),
         C::ReportInstanceError => ok_null!(report_instance_error(
             str_param!("instance_id"),

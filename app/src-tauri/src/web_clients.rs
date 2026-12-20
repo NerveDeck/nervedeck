@@ -77,10 +77,9 @@ impl Screen {
 }
 
 impl ApprovedClient {
-    /// A paired phone is a deck: that, and none of the control modes the link can still name
-    /// (whatever an older file says).
+    /// A paired phone is a deck (an older file's mouse / keyboard / gamepad / presenter keys are ignored).
     pub fn permissions(&self) -> Permissions {
-        Permissions { deck: true, mouse: false, keyboard: false, gamepad: false, presenter: false }
+        Permissions { deck: true }
     }
 
     pub fn profile_type(&self) -> &str {
