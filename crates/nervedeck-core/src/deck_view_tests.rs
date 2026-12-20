@@ -787,6 +787,9 @@ fn golden(name: &str, got: &str) {
         return;
     }
     let want = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("{name}: no golden file; run with UPDATE_GOLDEN=1 on code known to be right"));
+    // A Windows checkout with core.autocrlf turns the file's line ends into CRLF (.gitattributes pins
+    // LF too); the resolver's output is LF on every OS.
+    let want = want.replace("\r\n", "\n");
     assert!(want == got, "{name}: the resolver's output changed (UPDATE_GOLDEN=1 rewrites it when that is intended)");
 }
 

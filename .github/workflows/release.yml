@@ -1,19 +1,26 @@
-# Builds a release and attaches it to an existing (draft) GitHub release. Everything a user installs
-# comes from GitHub: macOS and Linux through install.sh and the in-app updater (both read the latest
-# published release and its SHA256SUMS.txt), Windows through the Microsoft Store.
+# Builds a release and attaches it to a draft GitHub release. Everything a user installs comes from
+# GitHub: macOS and Linux through install.sh and the in-app updater (both read the latest published
+# release and its SHA256SUMS.txt), Windows through the Microsoft Store.
 #
-#   1. Create a draft release with the tag vX.Y.Z (the version in tauri.conf.json); its description
-#      becomes the in-app release notes.
-#   2. Run this workflow with that tag.
-#   3. Download the UNSIGNED .msixupload from the draft, submit it in Partner Center, then delete the
+#   1. Bump the version in app/src-tauri/tauri.conf.json, merge, then push the tag vX.Y.Z on that
+#      commit (git tag v0.6.0 && git push origin v0.6.0). The push starts this workflow, which makes
+#      a draft release for the tag (notes generated from the merged pull requests; edit them, they
+#      become the in-app release notes) and builds every platform into it.
+#   2. Download the UNSIGNED .msixupload from the draft, submit it in Partner Center, then delete the
 #      UNSIGNED files and the certification report from the draft.
-#   4. Publish the draft. Installed Mac and Linux apps see it within 6 hours.
+#   3. Publish the draft. Installed Mac and Linux apps see it within 6 hours.
+#
+# Nothing is ever published by this workflow: the release stays a draft until you publish it.
+# Actions -> Release -> Run workflow with the tag rebuilds the platforms you tick (to re-run only what
+# failed); it also makes the draft if the tag has none yet.
 #
 # Nothing is signed with a personal certificate: macOS builds are ad-hoc signed, Linux packages are
 # unsigned, and the Store signs the MSIX. Each file has a SHA-256 in SHA256SUMS.txt and a build
 # provenance attestation (`gh attestation verify <file> --repo NerveDeck/nervedeck`).
 name: Release
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version:
@@ -40,27 +47,35 @@ permissions:
   attestations: write
 
 env:
-  TAG: ${{ inputs.version }}
+  # A tag push builds every platform; a manual run builds the ones ticked.
+  TAG: ${{ inputs.version || github.ref_name }}
   GH_TOKEN: ${{ github.token }}
-  LINK_TOKEN: ${{ secrets.NERVEDECK_LINK_TOKEN }}
+
+concurrency:
+  group: release-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
+  # The draft the builds attach to. An existing release for the tag (draft or not) is used as it is.
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Draft release for the tag
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG exists; attaching to it."
+          else
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes --title "NerveDeck ${TAG#v}"
+          fi
+
   msix:
-    if: inputs.windows
+    needs: draft
+    if: github.event_name == 'push' || inputs.windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.version }}
-      # nervedeck-link (the device link crates) is a git dependency. Until that repository is public,
-      # cargo needs a read token (NERVEDECK_LINK_TOKEN, Contents: read); once it is, delete the secret
-      # and this step is skipped.
-      - name: Private git dependency (nervedeck-link)
-        if: env.LINK_TOKEN != ''
-        shell: bash
-        run: |
-          git config --global url."https://x-access-token:${LINK_TOKEN}@github.com/NerveDeck/nervedeck-link".insteadOf "https://github.com/NerveDeck/nervedeck-link"
-          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+          ref: ${{ env.TAG }}
       - name: Tag matches app version
         shell: pwsh
         run: |
@@ -125,21 +140,13 @@ jobs:
           if ($LASTEXITCODE) { throw 'gh release upload failed' }
 
   macos:
-    if: inputs.macos
+    needs: draft
+    if: github.event_name == 'push' || inputs.macos
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.version }}
-      # nervedeck-link (the device link crates) is a git dependency. Until that repository is public,
-      # cargo needs a read token (NERVEDECK_LINK_TOKEN, Contents: read); once it is, delete the secret
-      # and this step is skipped.
-      - name: Private git dependency (nervedeck-link)
-        if: env.LINK_TOKEN != ''
-        shell: bash
-        run: |
-          git config --global url."https://x-access-token:${LINK_TOKEN}@github.com/NerveDeck/nervedeck-link".insteadOf "https://github.com/NerveDeck/nervedeck-link"
-          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+          ref: ${{ env.TAG }}
       - name: Tag matches app version
         run: |
           v=$(jq -r .version app/src-tauri/tauri.conf.json)
@@ -197,22 +204,14 @@ jobs:
         run: gh release upload "$TAG" out/* SHA256SUMS-macos.txt --clobber
 
   linux:
-    if: inputs.linux
+    needs: draft
+    if: github.event_name == 'push' || inputs.linux
     # 22.04's glibc, so the packages also run on Debian 12 and other older distros.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.version }}
-      # nervedeck-link (the device link crates) is a git dependency. Until that repository is public,
-      # cargo needs a read token (NERVEDECK_LINK_TOKEN, Contents: read); once it is, delete the secret
-      # and this step is skipped.
-      - name: Private git dependency (nervedeck-link)
-        if: env.LINK_TOKEN != ''
-        shell: bash
-        run: |
-          git config --global url."https://x-access-token:${LINK_TOKEN}@github.com/NerveDeck/nervedeck-link".insteadOf "https://github.com/NerveDeck/nervedeck-link"
-          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+          ref: ${{ env.TAG }}
       - name: Tag matches app version
         run: |
           v=$(jq -r .version app/src-tauri/tauri.conf.json)
@@ -269,13 +268,13 @@ jobs:
   arch:
     # Native pacman package, repackaged from the deb above (packaging/arch/PKGBUILD).
     needs: linux
-    if: inputs.linux
+    if: github.event_name == 'push' || inputs.linux
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.version }}
+          ref: ${{ env.TAG }}
       - name: Build package
         run: |
           pacman -Syu --noconfirm github-cli
