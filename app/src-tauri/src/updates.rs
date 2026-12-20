@@ -509,7 +509,11 @@ esac
         if !sha256_ok(&bytes, &pkg.sha256) {
             return Err("The download is damaged (checksum mismatch). Try again later.".into());
         }
-        let file = std::env::temp_dir().join(&pkg.name);
+        // A folder only this user can open (0700, random name): pkexec installs the file as root,
+        // so it must not sit at a name in the shared temp folder that another user could create
+        // or swap first.
+        let dir = tempfile::Builder::new().prefix("nervedeck-update-").tempdir().map_err(|e| format!("Couldn't save the update: {e}"))?;
+        let file = dir.path().join(&pkg.name);
         std::fs::write(&file, &bytes).map_err(|e| format!("Couldn't save the update: {e}"))?;
         let path = file.to_string_lossy().into_owned();
         let kind = pkg.kind;
@@ -518,17 +522,25 @@ esac
             move || Command::new("pkexec").args(["/bin/sh", "-c", INSTALL_SCRIPT, "nervedeck-update", kind, &path]).status()
         })
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("Can't run pkexec ({e}). Install it yourself: {}", manual_command(kind, &path)))?;
+        .map_err(|e| e.to_string())?;
+        // A message that names the file for a manual install keeps the folder.
+        let manual = |dir: tempfile::TempDir, why: String| -> Result<(), String> {
+            let _ = dir.keep();
+            Err(format!("{why} Install it yourself: {}", manual_command(kind, &path)))
+        };
+        let status = match status {
+            Ok(s) => s,
+            Err(e) => return manual(dir, format!("Can't run pkexec ({e}).")),
+        };
         match status.code() {
             Some(0) => {
-                let _ = std::fs::remove_file(&file);
+                drop(dir);
                 app.restart();
             }
             // pkexec: 126 dismissed / not authorized, 127 no polkit agent.
             Some(126) => Err("cancelled".into()),
-            Some(127) => Err(format!("No polkit authentication agent is running. Install it yourself: {}", manual_command(kind, &path))),
-            _ => Err(format!("The package manager failed ({status}). Install it yourself: {}", manual_command(kind, &path))),
+            Some(127) => manual(dir, "No polkit authentication agent is running.".into()),
+            _ => manual(dir, format!("The package manager failed ({status}).")),
         }
     }
 }

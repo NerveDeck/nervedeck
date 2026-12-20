@@ -38,6 +38,8 @@ base64             = "0.22"
 nervedeck-icons     = { path = "../../crates/nervedeck-icons" }
 minisign-verify    = "0.2"
 sha2               = "0.10"
+# Private folders for downloads (updates.rs, cmd_plugins.rs).
+tempfile           = "3"
 # The managed Node for TypeScript plugins (node_runtime.rs): .tar.gz on macOS/Linux, .zip on Windows.
 flate2             = "1"
 tar                = "0.4"

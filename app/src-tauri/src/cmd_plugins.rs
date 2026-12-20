@@ -309,18 +309,18 @@ fn verify_sha256(bytes: &[u8], expected: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Install a downloaded package through a temporary file.
+/// Install a downloaded package through a temporary file, in a folder only this user can open: the
+/// checksum was checked on the bytes, so nobody else may get to replace the file before it is read.
 async fn install_downloaded(bytes: Vec<u8>, app: AppHandle) -> Result<String, String> {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let path = std::env::temp_dir().join(format!("nervedeck-download-{nanos}.zip"));
+    let dir = tempfile::Builder::new().prefix("nervedeck-download-").tempdir().map_err(|e| format!("failed to save download: {e}"))?;
+    let path = dir.path().join("plugin.zip");
     std::fs::write(&path, &bytes).map_err(|e| format!("failed to save download: {e}"))?;
     let bundle = path.to_string_lossy().into_owned();
-    let result = tauri::async_runtime::spawn_blocking(move || install_plugin(bundle, app))
+    tauri::async_runtime::spawn_blocking(move || install_plugin(bundle, app))
         .await
         .map_err(|e| e.to_string())
-        .and_then(|r| r);
-    let _ = std::fs::remove_file(&path);
-    result
+        .and_then(|r| r)
+    // `dir` and the file in it are removed here.
 }
 
 #[cfg(test)]
