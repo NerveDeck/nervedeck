@@ -445,6 +445,8 @@ const en = {
     step_approve_title:   "Approve it here",
     step_approve_body:    "The request shows up on this page. If the phone shows a code, check that it matches.",
     same_network:         "The phone has to be on the same Wi-Fi network as this computer",
+    same_network_or_vpn:  "The phone has to be on the same Wi-Fi network as this computer, or on a VPN it shares with it (Tailscale, ZeroTier, Hamachi…)",
+    also_at:              "Also at",
     wants_to_pair:        "Wants to connect",
     remote_off_title:     "Phone remote is off",
     remote_off_body:      "Phones can't find or reach this computer, and NerveDeck doesn't listen on the network",

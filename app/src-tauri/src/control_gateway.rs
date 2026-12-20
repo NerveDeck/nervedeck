@@ -54,6 +54,7 @@ pub fn set_running(app: &tauri::AppHandle, on: bool) {
         if let Some(stop) = run.stop.take() {
             let _ = stop.send(());
         }
+        crate::mdns::stop();
         info!("Control gateway stopped (Settings: phone remote off)");
         return;
     }
@@ -94,6 +95,7 @@ pub fn set_running(app: &tauri::AppHandle, on: bool) {
         Ok(_) => {
             run.port = actual;
             run.stop = Some(stop_tx);
+            crate::mdns::start(actual);
         }
         Err(e) => log::error!("Control gateway: could not start its thread: {e}"),
     }
@@ -186,6 +188,14 @@ impl LinkBackend for AppBackend {
 
     fn static_key(&self) -> &StaticKey {
         crate::noise_link::static_key()
+    }
+
+    /// The default route's address first, then any VPN or overlay one: a phone paired at home can
+    /// still connect over Tailscale, ZeroTier, Hamachi, … later.
+    fn reach_urls(&self) -> Vec<String> {
+        use tauri::Manager;
+        let (port, running) = self.app.try_state::<crate::GatewayState>().map_or((0, false), |gw| gw.status());
+        if running { crate::reach::ws_urls(port) } else { Vec::new() }
     }
 
     fn device_by_key(&self, key_b64: &str) -> Option<Device> {

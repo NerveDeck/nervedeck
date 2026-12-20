@@ -42,11 +42,17 @@ function formatCode(code) {
 
 // `id` = the gateway's stable PC id (as in /discover): the phone keys this PC by it, so a
 // later address change doesn't make it a second PC. `link_key` = the PC's link key: the phone
-// pins it, so a QR pairing needs no pairing code.
-function buildQrPayload(httpUrl, name, id, key) {
+// pins it, so a QR pairing needs no pairing code. `urls` = every address the phone may try, the
+// default route's first, then any VPN or overlay one (older phones read only `ws`, the first).
+function buildQrPayload(httpUrl, httpUrls, name, id, key) {
   if (!httpUrl) return null;
-  const wsUrl = httpUrl.replace(/^http/, "ws") + "/ws";
-  return JSON.stringify({ http: httpUrl, ws: wsUrl, name: name || "NerveDeck PC", ...(id ? { id } : {}), ...(key ? { link_key: key } : {}) });
+  const toWs = (u) => u.replace(/^http/, "ws") + "/ws";
+  const wsUrls = (httpUrls?.length ? httpUrls : [httpUrl]).map(toWs);
+  return JSON.stringify({
+    http: httpUrl, ws: toWs(httpUrl), name: name || "NerveDeck PC",
+    ...(wsUrls.length > 1 ? { urls: wsUrls } : {}),
+    ...(id ? { id } : {}), ...(key ? { link_key: key } : {}),
+  });
 }
 
 /// The gateway's address and the paired / waiting phones, polled every 3 s.
@@ -144,7 +150,7 @@ function Step({ n, title, children }) {
 function PairCard({ devices, onTurnOn }) {
   const { info, pending, loaded } = devices;
   const d = strings.devices;
-  const qrPayload = info.enabled ? buildQrPayload(info.url, info.name, info.id, info.key) : null;
+  const qrPayload = info.enabled ? buildQrPayload(info.url, info.urls, info.name, info.id, info.key) : null;
   const name = info.name || d.this_computer;
   const off = loaded && !info.enabled;
   return (
@@ -160,6 +166,11 @@ function PairCard({ devices, onTurnOn }) {
           <div className="flex max-w-full flex-col items-center gap-0.5 text-center">
             <span className="max-w-full truncate text-sm font-medium">{name}</span>
             <span className="max-w-full truncate font-mono text-xs text-muted-foreground">{info.url}</span>
+            {info.other_urls?.length > 0 && (
+              <span className="max-w-full truncate font-mono text-xs text-muted-foreground">
+                {d.also_at} {info.other_urls.map((u) => u.replace(/^http:\/\//, "")).join(", ")}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -180,7 +191,7 @@ function PairCard({ devices, onTurnOn }) {
           </ol>
           {!pending.length && (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Wifi className="size-3.5 shrink-0" /> {d.same_network}
+              <Wifi className="size-3.5 shrink-0" /> {info.other_urls?.length > 0 ? d.same_network_or_vpn : d.same_network}
             </p>
           )}
         </div>

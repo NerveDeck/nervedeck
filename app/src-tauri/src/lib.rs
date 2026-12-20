@@ -56,6 +56,8 @@ mod packaging;
 mod updates;
 mod plugins;
 mod noise_link;
+mod mdns;
+mod reach;
 mod wake;
 mod web_clients;
 mod plugin_host;
