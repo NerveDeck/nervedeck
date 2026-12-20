@@ -25,7 +25,6 @@ pub mod placeholders;
 pub mod plugin;
 pub mod profile_io;
 pub mod shortcut;
-pub mod spawn;
 pub mod volume_watch;
 
 pub use action::{execute, get_system_volume, send_keys};
