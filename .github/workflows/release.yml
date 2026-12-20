@@ -1,0 +1,334 @@
+# Builds a release and attaches it to an existing (draft) GitHub release. Everything a user installs
+# comes from GitHub: macOS and Linux through install.sh and the in-app updater (both read the latest
+# published release and its SHA256SUMS.txt), Windows through the Microsoft Store.
+#
+#   1. Create a draft release with the tag vX.Y.Z (the version in tauri.conf.json); its description
+#      becomes the in-app release notes.
+#   2. Run this workflow with that tag.
+#   3. Download the UNSIGNED .msixupload from the draft, submit it in Partner Center, then delete the
+#      UNSIGNED files and the certification report from the draft.
+#   4. Publish the draft. Installed Mac and Linux apps see it within 6 hours.
+#
+# Nothing is signed with a personal certificate: macOS builds are ad-hoc signed, Linux packages are
+# unsigned, and the Store signs the MSIX. Each file has a SHA-256 in SHA256SUMS.txt and a build
+# provenance attestation (`gh attestation verify <file> --repo NerveDeck/nervedeck`).
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Tag of an existing GitHub release (e.g. v0.6.0); its build is attached to it
+        required: true
+      # A platform left unchecked is skipped and the release keeps the files an earlier run
+      # attached (re-run only what failed). A checked one replaces its files on the release.
+      windows:
+        description: Build Windows (unsigned MSIX for the Store)
+        type: boolean
+        default: true
+      macos:
+        description: Build macOS (universal .app.tar.gz)
+        type: boolean
+        default: true
+      linux:
+        description: Build Linux (deb, rpm, Arch)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+env:
+  TAG: ${{ inputs.version }}
+  GH_TOKEN: ${{ github.token }}
+  LINK_TOKEN: ${{ secrets.NERVEDECK_LINK_TOKEN }}
+
+jobs:
+  msix:
+    if: inputs.windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version }}
+      # nervedeck-link (the device link crates) is a git dependency. Until that repository is public,
+      # cargo needs a read token (NERVEDECK_LINK_TOKEN, Contents: read); once it is, delete the secret
+      # and this step is skipped.
+      - name: Private git dependency (nervedeck-link)
+        if: env.LINK_TOKEN != ''
+        shell: bash
+        run: |
+          git config --global url."https://x-access-token:${LINK_TOKEN}@github.com/NerveDeck/nervedeck-link".insteadOf "https://github.com/NerveDeck/nervedeck-link"
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+      - name: Tag matches app version
+        shell: pwsh
+        run: |
+          $v = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ("$env:TAG".TrimStart('v') -ne $v) { throw "Tag $env:TAG does not match tauri.conf.json version $v" }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      # The SDK crates are used by the sibling path ../nervedeck-sdk.
+      - name: SDK next to the app
+        shell: bash
+        run: git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+        working-directory: app
+      - run: cargo test --workspace
+      # Identity values come from Partner Center -> Product identity. They are
+      # public strings, so plain repository variables are enough (no secrets).
+      - name: Build unsigned MSIX
+        shell: pwsh
+        run: ./scripts/package-msix.ps1
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+          # Partner Center -> Product identity -> Store ID; the in-app update notice opens its page.
+          NERVEDECK_STORE_ID: ${{ vars.NERVEDECK_STORE_ID }}
+      # The Windows App Certification Kit needs an installed package, which needs
+      # a signature, so it runs on a self-signed copy that is never published.
+      - name: Windows App Certification Kit
+        shell: pwsh
+        run: |
+          $msix = (Get-ChildItem dist-msix/*.msix).FullName
+          $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe" | Select-Object -First 1
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          $pub = (Select-Xml -Path dist-msix/layout/AppxManifest.xml -XPath '/*[local-name()="Package"]/*[local-name()="Identity"]/@Publisher').Node.Value
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $pub -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}')
+          $signed = Join-Path $env:RUNNER_TEMP 'cert-copy.msix'
+          Copy-Item $msix $signed
+          & $sdk.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $signed
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\c.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP\c.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage $signed
+          $name = (Select-Xml -Path dist-msix/layout/AppxManifest.xml -XPath '/*[local-name()="Package"]/*[local-name()="Identity"]/@Name').Node.Value
+          & $kit.FullName reset
+          & $kit.FullName test -apptype windowsstoreapp -packagefullname (Get-AppxPackage $name).PackageFullName -reportoutputpath "$env:RUNNER_TEMP\wack.xml"
+          Copy-Item "$env:RUNNER_TEMP\wack.xml" dist-msix/NerveDeck_wack.xml
+      # For Partner Center only (the Store re-signs it): not checksummed or attested, and deleted from
+      # the draft once submitted.
+      - name: Attach to the draft release
+        shell: pwsh
+        run: |
+          $v = "$env:TAG".TrimStart('v')
+          $msix = (Get-ChildItem dist-msix/*.msix).FullName
+          $upload = (Get-ChildItem dist-msix/*.msixupload).FullName
+          Copy-Item $msix "dist-msix/NerveDeck_$($v)_x64-UNSIGNED-for-store-upload.msix"
+          Copy-Item $upload "dist-msix/NerveDeck_$($v)_x64-UNSIGNED-for-store-upload.msixupload"
+          gh release upload $env:TAG "dist-msix/NerveDeck_$($v)_x64-UNSIGNED-for-store-upload.msix" "dist-msix/NerveDeck_$($v)_x64-UNSIGNED-for-store-upload.msixupload" dist-msix/NerveDeck_wack.xml --clobber
+          if ($LASTEXITCODE) { throw 'gh release upload failed' }
+
+  macos:
+    if: inputs.macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version }}
+      # nervedeck-link (the device link crates) is a git dependency. Until that repository is public,
+      # cargo needs a read token (NERVEDECK_LINK_TOKEN, Contents: read); once it is, delete the secret
+      # and this step is skipped.
+      - name: Private git dependency (nervedeck-link)
+        if: env.LINK_TOKEN != ''
+        shell: bash
+        run: |
+          git config --global url."https://x-access-token:${LINK_TOKEN}@github.com/NerveDeck/nervedeck-link".insteadOf "https://github.com/NerveDeck/nervedeck-link"
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+      - name: Tag matches app version
+        run: |
+          v=$(jq -r .version app/src-tauri/tauri.conf.json)
+          [ "${TAG#v}" = "$v" ] || { echo "Tag $TAG does not match tauri.conf.json version $v"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      # The SDK crates are used by the sibling path ../nervedeck-sdk.
+      - name: SDK next to the app
+        shell: bash
+        run: git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+        working-directory: app
+      - run: cargo test --workspace
+      # Universal (Apple silicon + Intel). No Developer ID: the bundle gets a free ad-hoc signature
+      # below, so the OS sees a sealed, unmodified app. install.sh and the in-app updater install it.
+      - name: Build the app
+        working-directory: app
+        run: npm run build -- --target universal-apple-darwin --bundles app
+      - name: Ad-hoc sign and pack
+        run: |
+          v="${TAG#v}"
+          b=target/universal-apple-darwin/release/bundle/macos
+          codesign --force --deep --sign - --entitlements app/src-tauri/macos/Entitlements.plist "$b/NerveDeck.app"
+          codesign --verify --deep --strict --verbose=2 "$b/NerveDeck.app"
+          mkdir -p out
+          # bsdtar keeps the bundle's symlinks and modes; COPYFILE_DISABLE leaves out ._ files.
+          COPYFILE_DISABLE=1 tar -czf "out/NerveDeck_${v}_universal.app.tar.gz" -C "$b" NerveDeck.app
+          ls -l out
+      # One checksum list per job; the checksums job merges them into SHA256SUMS.txt.
+      - name: Checksums
+        id: files
+        shell: bash
+        run: |
+          cd out
+          ls -1 *.app.tar.gz > "$RUNNER_TEMP/files.txt"
+          cat "$RUNNER_TEMP/files.txt"
+          xargs shasum -a 256 < "$RUNNER_TEMP/files.txt" > "$GITHUB_WORKSPACE/SHA256SUMS-macos.txt"
+          {
+            echo "list<<EOF"
+            sed 's#^#out/#' "$RUNNER_TEMP/files.txt"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.files.outputs.list }}
+      - name: Attach to the draft release
+        run: gh release upload "$TAG" out/* SHA256SUMS-macos.txt --clobber
+
+  linux:
+    if: inputs.linux
+    # 22.04's glibc, so the packages also run on Debian 12 and other older distros.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version }}
+      # nervedeck-link (the device link crates) is a git dependency. Until that repository is public,
+      # cargo needs a read token (NERVEDECK_LINK_TOKEN, Contents: read); once it is, delete the secret
+      # and this step is skipped.
+      - name: Private git dependency (nervedeck-link)
+        if: env.LINK_TOKEN != ''
+        shell: bash
+        run: |
+          git config --global url."https://x-access-token:${LINK_TOKEN}@github.com/NerveDeck/nervedeck-link".insteadOf "https://github.com/NerveDeck/nervedeck-link"
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+      - name: Tag matches app version
+        run: |
+          v=$(jq -r .version app/src-tauri/tauri.conf.json)
+          [ "${TAG#v}" = "$v" ] || { echo "Tag $TAG does not match tauri.conf.json version $v"; exit 1; }
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev libudev-dev file
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      # The SDK crates are used by the sibling path ../nervedeck-sdk.
+      - name: SDK next to the app
+        shell: bash
+        run: git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+        working-directory: app
+      - run: cargo test --workspace
+      # deb and rpm (bundle targets in tauri.linux.conf.json). No AppImage: it
+      # carries its own WebKitGTK and comes out ~80 MB against ~4 MB.
+      - name: Build packages
+        working-directory: app
+        run: npm run build
+      - name: Collect packages
+        run: |
+          mkdir -p out
+          cp target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm out/
+      # One checksum list per job; the checksums job merges them into SHA256SUMS.txt.
+      - name: Checksums
+        id: files
+        shell: bash
+        run: |
+          cd out
+          ls -1 *.deb *.rpm > "$RUNNER_TEMP/files.txt"
+          cat "$RUNNER_TEMP/files.txt"
+          xargs sha256sum < "$RUNNER_TEMP/files.txt" > "$GITHUB_WORKSPACE/SHA256SUMS-linux.txt"
+          {
+            echo "list<<EOF"
+            sed 's#^#out/#' "$RUNNER_TEMP/files.txt"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.files.outputs.list }}
+      - name: Attach to the draft release
+        run: gh release upload "$TAG" out/* SHA256SUMS-linux.txt --clobber
+
+  arch:
+    # Native pacman package, repackaged from the deb above (packaging/arch/PKGBUILD).
+    needs: linux
+    if: inputs.linux
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version }}
+      - name: Build package
+        run: |
+          pacman -Syu --noconfirm github-cli
+          v="${TAG#v}"
+          cd packaging/arch
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "NerveDeck_${v}_amd64.deb"
+          sha=$(sha256sum "NerveDeck_${v}_amd64.deb" | cut -d' ' -f1)
+          sed -i "s/^pkgver=.*/pkgver=$v/; s/^sha256sums=.*/sha256sums=('$sha')/" PKGBUILD
+          # makepkg refuses to run as root.
+          useradd -m builder && chown -R builder .
+          su builder -c 'makepkg --nodeps'
+      # One checksum list per job; the checksums job merges them into SHA256SUMS.txt.
+      - name: Checksums
+        id: files
+        shell: bash
+        run: |
+          cd packaging/arch
+          ls -1 *.pkg.tar.zst > "$RUNNER_TEMP/files.txt"
+          cat "$RUNNER_TEMP/files.txt"
+          xargs sha256sum < "$RUNNER_TEMP/files.txt" > "$GITHUB_WORKSPACE/SHA256SUMS-arch.txt"
+          {
+            echo "list<<EOF"
+            sed 's#^#packaging/arch/#' "$RUNNER_TEMP/files.txt"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.files.outputs.list }}
+      - name: Attach to the draft release
+        run: gh release upload "$TAG" packaging/arch/*.pkg.tar.zst SHA256SUMS-arch.txt -R "$GITHUB_REPOSITORY" --clobber
+
+  # One SHA256SUMS.txt for the release (install.sh and the in-app updater check every download
+  # against it). It covers the files on the release, so a platform skipped in this run keeps the
+  # checksums an earlier run gave it.
+  checksums:
+    needs: [macos, linux, arch]
+    if: ${{ !cancelled() && (needs.macos.result == 'success' || needs.linux.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: One SHA256SUMS.txt
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'SHA256SUMS*.txt' --clobber || true
+          shopt -s nullglob
+          parts=(SHA256SUMS-*.txt)
+          # This run's lists first, so a rebuilt file's new checksum wins over the old one.
+          cat "${parts[@]}" $( [ -f SHA256SUMS.txt ] && echo SHA256SUMS.txt ) | awk 'NF == 2 && !seen[$2]++' | sort -k2 > merged.txt
+          mv merged.txt SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --clobber
+          for f in "${parts[@]}"; do gh release delete-asset "$TAG" "$f" -y -R "$GITHUB_REPOSITORY"; done
+          {
+            echo "## Draft $TAG is ready"
+            echo "1. Submit the UNSIGNED .msixupload in Partner Center, then delete the UNSIGNED files and NerveDeck_wack.xml from the draft."
+            echo "2. Publish the draft. Mac and Linux installs pick it up from GitHub."
+          } >> "$GITHUB_STEP_SUMMARY"

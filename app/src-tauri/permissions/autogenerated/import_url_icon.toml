@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-url-icon"
+description = "Enables the import_url_icon command without any pre-configured scope."
+commands.allow = ["import_url_icon"]
+
+[[permission]]
+identifier = "deny-import-url-icon"
+description = "Denies the import_url_icon command without any pre-configured scope."
+commands.deny = ["import_url_icon"]

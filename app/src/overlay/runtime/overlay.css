@@ -1,0 +1,375 @@
+/* Engine styles every theme builds on. Ported from Kando's menu-renderer/index.scss
+   (MIT, Simon Schneegans). Themes style .menu-node layers, .connector, .center-text
+   and .selection-wedges; everything here is structure. */
+
+html,
+body.overlay-body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  font-family: system-ui, "Segoe UI", sans-serif;
+  background: transparent !important;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+
+#kando-menu {
+  position: absolute;
+  inset: 0;
+  transition: opacity var(--fade-in-duration) ease;
+
+  &.hidden {
+    transition: opacity var(--fade-out-duration) ease;
+    opacity: 0;
+  }
+
+  &.no-transitions * {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  div {
+    box-sizing: border-box;
+  }
+
+  .menu-node {
+    position: absolute;
+    pointer-events: none;
+
+    .icon-container {
+      overflow: hidden;
+      container-type: size;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+
+      i {
+        font-size: 60cqi;
+        font-style: normal;
+        line-height: 1;
+      }
+
+      svg {
+        width: 60%;
+        height: 60%;
+        object-fit: contain;
+      }
+
+      /* Fallback text (glyph.js): a 100-unit box whose text stays well inside the
+         circle, so it can take more of the item than a Lucide icon. */
+      svg.glyph {
+        width: 80%;
+        height: 80%;
+        overflow: hidden;
+      }
+
+      /* Images (custom icons, plugin logos) are mostly transparent PNG/ICO. Size them to
+         the square inscribed in a circle (1/√2 ≈ 71%) so round containers never clip a
+         square icon's corners; square containers just get a little padding. */
+      img {
+        width: 71%;
+        height: 71%;
+        object-fit: contain;
+      }
+
+      /* An animated image (lib/iconImage.js): a clip over a strip of frames, as wide as a still. */
+      .icon-sprite {
+        width: 71%;
+        max-height: 71%;
+      }
+
+      /* A glyph the host drew in the theme's ink (a Lucide icon) keeps the Lucide size. */
+      img.icon-glyph {
+        width: 60%;
+        height: 60%;
+      }
+
+      /* Icons that carry their own background (lib/iconBackdrop.js): a solid
+         one paints the whole round item in that colour so the square edge
+         vanishes; a mixed one (photo, gradient) fills the circle and is cropped. */
+      &[data-icon-mode="fill"] {
+        border-radius: 50%;
+        background: var(--icon-fill);
+      }
+      &[data-icon-mode="cover"] {
+        border-radius: 50%;
+        img, .icon-sprite {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+      }
+    }
+
+    /* NerveDeck: only the open ring, its center and the way back are drawn. The items of a
+       closed submenu (and the other items of a parent ring) are not shown as dots. */
+    &.grandchild {
+      opacity: 0;
+    }
+
+    &.grandchild > .menu-node {
+      display: none;
+    }
+
+    /* NerveDeck: an open dial (dialface.js) replaces the theme's item layers. */
+    & > .nd-dial {
+      display: none;
+    }
+
+    &.dial-menu.active {
+      & > :not(.nd-dial, .menu-node, .connector) {
+        visibility: hidden;
+      }
+
+      & > .nd-dial {
+        display: block;
+      }
+    }
+  }
+
+  /* The dial: a 216px plate (dialface.js DIAL_RADIUS) in the theme's colours. Its colours are the
+     top-level :where(.nd-dial) rule below, so a theme's plain `.nd-dial` overrides them. */
+  .nd-dial {
+    position: absolute;
+    z-index: 3;
+    top: -108px;
+    left: -108px;
+    width: 216px;
+    height: 216px;
+    border-radius: 50%;
+    color: var(--ink);
+    pointer-events: none;
+
+    .nd-dial-tick,
+    .nd-dial-pointer {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 0;
+      height: 0;
+    }
+
+    .nd-dial-tick::before {
+      content: "";
+      position: absolute;
+      left: -0.75px;
+      width: 1.5px;
+      height: 6px;
+      border-radius: 1px;
+      background: var(--dim);
+      transform-origin: 50% 0;
+      transform: rotate(var(--angle)) translateY(-100px);
+    }
+
+    .nd-dial-tick.nd-major::before {
+      left: -1px;
+      width: 2px;
+      height: 12px;
+    }
+
+    .nd-dial-tick.nd-lit::before {
+      background: var(--lit);
+    }
+
+    .nd-dial-mark {
+      position: absolute;
+      color: var(--dim);
+      font: 600 10px/1 system-ui, "Segoe UI", sans-serif;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      transform: translate(calc(var(--dir-x) * 77px - 50%), calc(var(--dir-y) * 77px - 50%));
+    }
+
+    .nd-dial-tick.nd-lit .nd-dial-mark {
+      color: var(--ink);
+    }
+
+    .nd-dial-pointer::before {
+      content: "";
+      position: absolute;
+      left: -1.5px;
+      width: 3px;
+      height: 10px;
+      border-radius: 3px;
+      background: var(--lit);
+      transform-origin: 50% 0;
+      transform: rotate(var(--angle)) translateY(-68px);
+    }
+
+    .nd-dial-body {
+      position: absolute;
+      inset: 50px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .nd-dial-icon {
+      width: 34px;
+      height: 34px;
+
+      /* A theme may hide a center's own icon: not the dial's. */
+      .icon-container {
+        width: 100%;
+        opacity: 1;
+        scale: none;
+        transform: none;
+      }
+
+      svg,
+      img,
+      .icon-sprite {
+        width: 100%;
+        height: 100%;
+        max-height: 100%;
+        object-fit: contain;
+      }
+    }
+
+    .nd-dial-title,
+    .nd-dial-value {
+      max-width: 100%;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      line-height: 1.2;
+    }
+
+    .nd-dial-title {
+      font-size: 11px;
+    }
+
+    .nd-dial-value {
+      min-height: 24px;
+      font-size: 20px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .nd-dial-bar {
+      width: 64px;
+      height: 5px;
+      border-radius: 5px;
+      overflow: hidden;
+      background: color-mix(in srgb, var(--ink) 18%, transparent);
+    }
+
+    .nd-dial-fill {
+      height: 100%;
+      background: var(--lit);
+    }
+  }
+
+  /* NerveDeck: an item's key (quickkeys.js). Only the open ring's items show it, just outside
+     the item along its direction; themes can restyle .nd-key or move it with --nd-key-distance. */
+  .nd-key {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: none;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #fff;
+    font: 600 10px/15px system-ui, "Segoe UI", sans-serif;
+    text-align: center;
+    pointer-events: none;
+    z-index: 5;
+    transform: translate(
+      calc(var(--dir-x, 0) * var(--nd-key-distance, 42px) - 50%),
+      calc(var(--dir-y, 0) * var(--nd-key-distance, 42px) - 50%)
+    );
+  }
+
+  .menu-node.child > .nd-key {
+    display: block;
+  }
+
+  &.no-key-hints .nd-key {
+    display: none !important;
+  }
+
+  .connector {
+    position: absolute;
+    width: 0px;
+    left: 0;
+    transform-origin: 0% 50%;
+    z-index: -1;
+    display: none;
+  }
+
+  .menu-node.parent > .connector,
+  .menu-node.active > .connector,
+  .menu-node.active:has(> .menu-node.dragged) > .connector,
+  .menu-node.active:has(> .menu-node.clicked) > .connector {
+    display: block;
+  }
+
+  .center-text {
+    position: absolute;
+    overflow: hidden;
+    pointer-events: none;
+
+    .half-circle-wrap-left {
+      height: 100%;
+      width: 50%;
+      float: left;
+      shape-outside: radial-gradient(farthest-side at 100%, transparent 95%, #000);
+    }
+
+    .half-circle-wrap-right {
+      height: 100%;
+      width: 50%;
+      float: right;
+      shape-outside: radial-gradient(farthest-side at 5%, transparent 95%, #000);
+    }
+
+    .text {
+      width: 100%;
+      height: 100%;
+      text-align: center;
+    }
+
+    p {
+      margin: 0;
+      line-height: 1.2em;
+    }
+  }
+
+  .selection-wedges,
+  .wedge-separators {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: -2;
+    pointer-events: none;
+  }
+
+  .wedge-separators .separator {
+    position: absolute;
+    width: 100vmax;
+    height: 1px;
+    transform-origin: 0% 0;
+  }
+}
+
+/* The dial's colours (no specificity: a theme's `.nd-dial { --lit; --ink; background; box-shadow }`
+   wins). Without them it takes the theme's surface, text and accent colours. */
+:where(.nd-dial) {
+  --lit: var(--accent-color, #6ce39a);
+  --ink: var(--text-color, #fff);
+  --dim: color-mix(in srgb, var(--ink) 34%, transparent);
+  background: var(--surface-color, #000);
+  box-shadow: inset 0 0 0 1px var(--line-color, rgba(255, 255, 255, 0.16)), 0 8px 28px rgba(0, 0, 0, 0.45);
+}

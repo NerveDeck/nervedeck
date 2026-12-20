@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-capture-binding"
+description = "Enables the cancel_capture_binding command without any pre-configured scope."
+commands.allow = ["cancel_capture_binding"]
+
+[[permission]]
+identifier = "deny-cancel-capture-binding"
+description = "Denies the cancel_capture_binding command without any pre-configured scope."
+commands.deny = ["cancel_capture_binding"]

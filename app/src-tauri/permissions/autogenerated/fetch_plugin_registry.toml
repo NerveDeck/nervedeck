@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fetch-plugin-registry"
+description = "Enables the fetch_plugin_registry command without any pre-configured scope."
+commands.allow = ["fetch_plugin_registry"]
+
+[[permission]]
+identifier = "deny-fetch-plugin-registry"
+description = "Denies the fetch_plugin_registry command without any pre-configured scope."
+commands.deny = ["fetch_plugin_registry"]

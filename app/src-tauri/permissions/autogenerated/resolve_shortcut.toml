@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resolve-shortcut"
+description = "Enables the resolve_shortcut command without any pre-configured scope."
+commands.allow = ["resolve_shortcut"]
+
+[[permission]]
+identifier = "deny-resolve-shortcut"
+description = "Denies the resolve_shortcut command without any pre-configured scope."
+commands.deny = ["resolve_shortcut"]

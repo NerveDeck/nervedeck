@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reload-overlay-window"
+description = "Enables the reload_overlay_window command without any pre-configured scope."
+commands.allow = ["reload_overlay_window"]
+
+[[permission]]
+identifier = "deny-reload-overlay-window"
+description = "Denies the reload_overlay_window command without any pre-configured scope."
+commands.deny = ["reload_overlay_window"]

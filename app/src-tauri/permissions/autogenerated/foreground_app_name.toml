@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-foreground-app-name"
+description = "Enables the foreground_app_name command without any pre-configured scope."
+commands.allow = ["foreground_app_name"]
+
+[[permission]]
+identifier = "deny-foreground-app-name"
+description = "Denies the foreground_app_name command without any pre-configured scope."
+commands.deny = ["foreground_app_name"]

@@ -1,0 +1,93 @@
+    [workspace]
+resolver = "2"
+members = [
+    "crates/nervedeck-core",
+    "crates/nervedeck-input",
+    "crates/nervedeck-icons",
+    "crates/nervedeck-events",
+    "app/src-tauri",
+]
+
+[workspace.package]
+version      = "0.5.0"
+edition      = "2021"
+authors      = ["NerveDeck contributors"]
+license      = "AGPL-3.0-or-later"
+repository   = "https://github.com/NerveDeck/nervedeck"
+
+# ---------------------------------------------------------------------------
+# Production release profile — optimise for binary size and strip symbols.
+# "z" = smallest binary (over "s"), LTO eliminates dead code across crates.
+# ---------------------------------------------------------------------------
+[profile.release]
+opt-level     = "z"   # optimise for size (use "3" to prefer speed)
+lto           = true  # cross-crate link-time optimisation
+codegen-units = 1     # single codegen unit for maximum inlining/DCE
+strip         = true  # strip debug symbols from the final binary
+panic         = "abort"
+
+# The hot paths run at full speed: key matching on every input event, and the JSON
+# (de)serialisation behind every IPC call, plugin frame and overlay open. Everything else stays
+# size-optimised (nervedeck-app at 3 grew the binary by half: it instantiates Tauri's generics).
+[profile.release.package.nervedeck-input]
+opt-level = 3
+[profile.release.package.nervedeck-core]
+opt-level = 3
+[profile.release.package.serde_json]
+opt-level = 3
+
+[workspace.dependencies]
+# Core
+serde       = { version = "1", features = ["derive"] }
+serde_json  = "1"
+dirs        = "5"
+zip         = { version = "2", default-features = false, features = ["deflate"] }
+anyhow      = "1"
+thiserror   = "2"
+log         = "0.4"
+env_logger  = "0.11"
+tokio       = { version = "1", features = ["full"] }
+notify      = { version = "6", default-features = false, features = ["macos_fsevent"] }
+
+# Input (Windows)
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_System_Threading",
+    "Win32_System_LibraryLoader",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+] }
+# WinRT (Windows.Media.Control / GSMTC) for the media-seek builtin action, plus
+# the Core Audio endpoint volume COM API for the volume slider builtin action —
+# windows-sys only covers plain Win32 (no typed COM helpers), so the
+# higher-level `windows` crate is used for these two surfaces.
+windows = { version = "0.61", features = [
+    "Media_Control",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+] }
+
+# Engine / IPC
+crossbeam-channel = "0.5"
+
+# Windows, focus and installed apps, shared with the plugins (nervedeck-sdk repo).
+# Every plugin protocol frame, shared with the SDK (nervedeck-sdk repo).
+# A sibling checkout: ../nervedeck-sdk (github.com/NerveDeck/nervedeck-sdk).
+nervedeck-protocol = { path = "../nervedeck-sdk/nervedeck-protocol" }
+nervedeck-os = { path = "../nervedeck-sdk/nervedeck-os", default-features = false, features = ["window", "apps", "selection", "files", "clipboard", "browser", "document", "placeholders"] }
+# The Stream Deck plugin contract (manifest, registration, events, commands) + NerveDeck extensions.
+nervedeck-contract = { path = "../nervedeck-sdk/nervedeck-contract" }
+
+# Internal crates
+nervedeck-core  = { path = "crates/nervedeck-core" }
+nervedeck-input = { path = "crates/nervedeck-input" }
+nervedeck-events = { path = "crates/nervedeck-events" }

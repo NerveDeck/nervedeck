@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-restart-plugin-process"
+description = "Enables the restart_plugin_process command without any pre-configured scope."
+commands.allow = ["restart_plugin_process"]
+
+[[permission]]
+identifier = "deny-restart-plugin-process"
+description = "Denies the restart_plugin_process command without any pre-configured scope."
+commands.deny = ["restart_plugin_process"]

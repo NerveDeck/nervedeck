@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deck-view-of"
+description = "Enables the deck_view_of command without any pre-configured scope."
+commands.allow = ["deck_view_of"]
+
+[[permission]]
+identifier = "deny-deck-view-of"
+description = "Denies the deck_view_of command without any pre-configured scope."
+commands.deny = ["deck_view_of"]

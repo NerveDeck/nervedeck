@@ -1,0 +1,45 @@
+{
+  "name": "Midnight",
+  "author": "NerveDeck",
+  "license": "CC0-1.0",
+  "description": "Pure black for OLED screens, with hairline outlines and one accent colour.",
+  "themeVersion": "2.0",
+  "engineVersion": 1,
+  "maxMenuRadius": 170,
+  "centerTextWrapWidth": 80,
+  "dynamicCenter": { "childDistance": 112, "itemSpacing": 10.5, "childSize": 52, "gap": 14, "growth": 2.4, "minSize": 92, "maxSize": 260, "textRatio": 0.8 },
+  "drawChildrenBelow": true,
+  "drawCenterText": true,
+  "drawSelectionWedges": true,
+  "drawWedgeSeparators": false,
+  "previewBackground": "radial-gradient(circle at 30% 25%, #3a4150, #11141a 70%)",
+  "presets": [
+    "Ice",
+    "Amber",
+    "Rose",
+    "Violet",
+    "Mono"
+  ],
+  "colors": {
+    "surface-color": "#000000",
+    "surface-hover-color": "#0d0d0d",
+    "line-color": "rgba(255, 255, 255, 0.16)",
+    "icon-color": "rgba(255, 255, 255, 0.82)",
+    "icon-ink": "#f2f2f2",
+    "icon-hover-color": "#ffffff",
+    "text-color": "rgba(255, 255, 255, 0.92)",
+    "accent-color": "#6ce39a",
+    "wedge-color": "rgba(0, 0, 0, 0.35)",
+    "wedge-highlight-color": "rgba(108, 227, 154, 0.12)"
+  },
+  "layers": [
+    {
+      "class": "disc",
+      "content": "icon"
+    },
+    {
+      "class": "arc",
+      "content": "none"
+    }
+  ]
+}

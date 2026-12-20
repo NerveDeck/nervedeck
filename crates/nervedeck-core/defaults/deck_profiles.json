@@ -1,0 +1,1253 @@
+{
+  "deck_profiles": [
+    {
+      "id": "profile-deck-default",
+      "name": "Deck Starter",
+      "icon": "icon:lucide/layout-grid",
+      "show_labels": false,
+      "show_title": false,
+      "background": {
+        "mode": "none"
+      },
+      "slices": [
+        {
+          "id": "deck-slice-media-play",
+          "label": "Play / Pause",
+          "icon": "icon:lucide/play",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "play-pause",
+            "inputs": {}
+          }
+        },
+        {
+          "id": "deck-slice-media-prev",
+          "label": "Previous Track",
+          "icon": "icon:lucide/skip-back",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "prev-track",
+            "inputs": {}
+          }
+        },
+        {
+          "id": "deck-slice-media-next",
+          "label": "Next Track",
+          "icon": "icon:lucide/skip-forward",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "next-track",
+            "inputs": {}
+          }
+        },
+        {
+          "id": "deck-slice-open-terminal",
+          "label": "Terminal",
+          "icon": "icon:lucide/square-terminal",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "open-terminal",
+            "inputs": {}
+          }
+        },
+        {
+          "id": "deck-slice-open-folder",
+          "label": "Files",
+          "icon": "icon:lucide/folder-open",
+          "show_title": false,
+          "kind": {
+            "type": "folder",
+            "slices": [
+              {
+                "id": "deck-folder-back",
+                "label": "Back",
+                "icon": "↩",
+                "show_title": true,
+                "kind": {
+                  "type": "back"
+                }
+              },
+              {
+                "id": "deck-folder-downloads",
+                "label": "Downloads",
+                "icon": "icon:lucide/download",
+                "show_title": false,
+                "kind": {
+                  "type": "key",
+                  "plugin": "nervedeck-actions",
+                  "action_type": "open-path",
+                  "inputs": {
+                    "path": "%USERPROFILE%\\Downloads",
+                    "isDirectory": true
+                  }
+                }
+              },
+              {
+                "id": "deck-folder-documents",
+                "label": "Documents",
+                "icon": "icon:lucide/file-text",
+                "show_title": false,
+                "kind": {
+                  "type": "key",
+                  "plugin": "nervedeck-actions",
+                  "action_type": "open-path",
+                  "inputs": {
+                    "path": "%USERPROFILE%\\Documents",
+                    "isDirectory": true
+                  }
+                }
+              },
+              {
+                "id": "deck-folder-desktop",
+                "label": "Desktop",
+                "icon": "icon:lucide/monitor",
+                "show_title": false,
+                "kind": {
+                  "type": "key",
+                  "plugin": "nervedeck-actions",
+                  "action_type": "open-path",
+                  "inputs": {
+                    "path": "%USERPROFILE%\\Desktop",
+                    "isDirectory": true
+                  }
+                }
+              },
+              {
+                "id": "deck-folder-pictures",
+                "label": "Pictures",
+                "icon": "icon:lucide/image",
+                "show_title": false,
+                "kind": {
+                  "type": "key",
+                  "plugin": "nervedeck-actions",
+                  "action_type": "open-path",
+                  "inputs": {
+                    "path": "%USERPROFILE%\\Pictures",
+                    "isDirectory": true
+                  }
+                }
+              },
+              {
+                "id": "deck-folder-home",
+                "label": "Home",
+                "icon": "icon:lucide/house",
+                "show_title": false,
+                "kind": {
+                  "type": "key",
+                  "plugin": "nervedeck-actions",
+                  "action_type": "open-path",
+                  "inputs": {
+                    "path": "%USERPROFILE%",
+                    "isDirectory": true
+                  }
+                }
+              },
+              {
+                "id": "deck-folder-explorer",
+                "label": "This PC",
+                "icon": "icon:lucide/hard-drive",
+                "show_title": false,
+                "kind": {
+                  "type": "key",
+                  "plugin": "nervedeck-actions",
+                  "action_type": "open-explorer",
+                  "inputs": {}
+                }
+              },
+              {
+                "id": "deck-folder-empty-7",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-8",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-9",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-10",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-11",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-12",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-13",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-14",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-15",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-16",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-17",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-18",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-19",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-20",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-21",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-22",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-23",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-24",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-25",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-26",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-27",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-28",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-29",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-30",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-31",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-32",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-33",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-34",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-35",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-36",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-37",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-38",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-39",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-40",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-41",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-42",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-43",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-44",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-45",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-46",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-47",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-48",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-49",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-50",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-51",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-52",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-53",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-54",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-55",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-56",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-57",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-58",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-59",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-60",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-61",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-62",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              },
+              {
+                "id": "deck-folder-empty-63",
+                "label": "",
+                "icon": null,
+                "show_title": false,
+                "kind": {
+                  "type": "empty"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "deck-slice-volume",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-slice-volume-span-1",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-slice-volume-span-2",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-slice-copy",
+          "label": "Copy",
+          "icon": "icon:lucide/copy",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "keybind",
+            "inputs": {
+              "preset": "ctrl c"
+            }
+          }
+        },
+        {
+          "id": "deck-slice-paste",
+          "label": "Paste",
+          "icon": "icon:lucide/clipboard-paste",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "keybind",
+            "inputs": {
+              "preset": "ctrl v"
+            }
+          }
+        },
+        {
+          "id": "deck-slice-save",
+          "label": "Save",
+          "icon": "icon:lucide/save",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "keybind",
+            "inputs": {
+              "preset": "ctrl s"
+            }
+          }
+        },
+        {
+          "id": "deck-slice-lock",
+          "label": "Lock",
+          "icon": "icon:lucide/lock",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "lock",
+            "inputs": {}
+          }
+        },
+        {
+          "id": "deck-slice-notepad",
+          "label": "Notepad",
+          "icon": "icon:lucide/file-pen-line",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "launch",
+            "inputs": {
+              "mode": "installed",
+              "app": "notepad.exe"
+            }
+          }
+        },
+        {
+          "id": "deck-slice-settings",
+          "label": "Settings",
+          "icon": "icon:lucide/settings",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "windows-settings",
+            "inputs": {}
+          }
+        },
+        {
+          "id": "deck-slice-snip",
+          "label": "Snip",
+          "icon": "icon:lucide/scissors",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "keybind",
+            "inputs": {
+              "preset": "win shift s"
+            }
+          }
+        },
+        {
+          "id": "deck-slice-desktop",
+          "label": "Show Desktop",
+          "icon": "icon:lucide/monitor-down",
+          "show_title": false,
+          "kind": {
+            "type": "key",
+            "plugin": "nervedeck-actions",
+            "action_type": "keybind",
+            "inputs": {
+              "preset": "win d"
+            }
+          }
+        },
+        {
+          "id": "deck-empty-16",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-17",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-18",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-19",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-20",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-21",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-22",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-23",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-24",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-25",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-26",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-27",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-28",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-29",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-30",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-31",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-32",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-33",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-34",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-35",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-36",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-37",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-38",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-39",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-40",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-41",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-42",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-43",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-44",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-45",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-46",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-47",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-48",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-49",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-50",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-51",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-52",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-53",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-54",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-55",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-56",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-57",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-58",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-59",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-60",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-61",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-62",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        },
+        {
+          "id": "deck-empty-63",
+          "label": "",
+          "icon": null,
+          "show_title": false,
+          "kind": {
+            "type": "empty"
+          }
+        }
+      ],
+      "auto_open": null
+    }
+  ]
+}

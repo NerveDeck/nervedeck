@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fetch-url-favicon"
+description = "Enables the fetch_url_favicon command without any pre-configured scope."
+commands.allow = ["fetch_url_favicon"]
+
+[[permission]]
+identifier = "deny-fetch-url-favicon"
+description = "Denies the fetch_url_favicon command without any pre-configured scope."
+commands.deny = ["fetch_url_favicon"]

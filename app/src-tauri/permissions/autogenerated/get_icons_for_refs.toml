@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-icons-for-refs"
+description = "Enables the get_icons_for_refs command without any pre-configured scope."
+commands.allow = ["get_icons_for_refs"]
+
+[[permission]]
+identifier = "deny-get-icons-for-refs"
+description = "Denies the get_icons_for_refs command without any pre-configured scope."
+commands.deny = ["get_icons_for_refs"]

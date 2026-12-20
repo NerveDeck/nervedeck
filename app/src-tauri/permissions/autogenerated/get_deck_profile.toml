@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-deck-profile"
+description = "Enables the get_deck_profile command without any pre-configured scope."
+commands.allow = ["get_deck_profile"]
+
+[[permission]]
+identifier = "deny-get-deck-profile"
+description = "Denies the get_deck_profile command without any pre-configured scope."
+commands.deny = ["get_deck_profile"]

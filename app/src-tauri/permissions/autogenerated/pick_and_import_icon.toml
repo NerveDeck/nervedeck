@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-and-import-icon"
+description = "Enables the pick_and_import_icon command without any pre-configured scope."
+commands.allow = ["pick_and_import_icon"]
+
+[[permission]]
+identifier = "deny-pick-and-import-icon"
+description = "Denies the pick_and_import_icon command without any pre-configured scope."
+commands.deny = ["pick_and_import_icon"]

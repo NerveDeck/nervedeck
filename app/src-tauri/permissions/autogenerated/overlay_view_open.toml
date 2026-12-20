@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-overlay-view-open"
+description = "Enables the overlay_view_open command without any pre-configured scope."
+commands.allow = ["overlay_view_open"]
+
+[[permission]]
+identifier = "deny-overlay-view-open"
+description = "Denies the overlay_view_open command without any pre-configured scope."
+commands.deny = ["overlay_view_open"]

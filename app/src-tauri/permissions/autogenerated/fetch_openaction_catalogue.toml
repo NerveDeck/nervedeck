@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fetch-openaction-catalogue"
+description = "Enables the fetch_openaction_catalogue command without any pre-configured scope."
+commands.allow = ["fetch_openaction_catalogue"]
+
+[[permission]]
+identifier = "deny-fetch-openaction-catalogue"
+description = "Denies the fetch_openaction_catalogue command without any pre-configured scope."
+commands.deny = ["fetch_openaction_catalogue"]

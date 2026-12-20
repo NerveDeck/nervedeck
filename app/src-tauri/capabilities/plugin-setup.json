@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "plugin-setup",
+  "description": "Plugin setup windows: only their own setup page commands (the plugin id comes from the window label)",
+  "windows": [
+    "plugin-setup-*"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "allow-setup-page-url",
+    "allow-setup-page-submit",
+    "allow-setup-page-cancel"
+  ]
+}

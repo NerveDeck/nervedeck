@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plugin-settings-url"
+description = "Enables the plugin_settings_url command without any pre-configured scope."
+commands.allow = ["plugin_settings_url"]
+
+[[permission]]
+identifier = "deny-plugin-settings-url"
+description = "Denies the plugin_settings_url command without any pre-configured scope."
+commands.deny = ["plugin_settings_url"]

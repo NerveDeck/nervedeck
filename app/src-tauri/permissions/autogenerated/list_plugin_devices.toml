@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-plugin-devices"
+description = "Enables the list_plugin_devices command without any pre-configured scope."
+commands.allow = ["list_plugin_devices"]
+
+[[permission]]
+identifier = "deny-list-plugin-devices"
+description = "Denies the list_plugin_devices command without any pre-configured scope."
+commands.deny = ["list_plugin_devices"]

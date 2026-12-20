@@ -1,0 +1,14 @@
+[package]
+name        = "nervedeck-events"
+version.workspace   = true
+edition.workspace   = true
+authors.workspace   = true
+license.workspace   = true
+description = "Signals about the user's context: a registry, the last value of each, and what the host tests profile rules against"
+
+[dependencies]
+serde_json  = { workspace = true }
+log         = { workspace = true }
+regex       = "1"
+nervedeck-os = { workspace = true }
+nervedeck-protocol = { workspace = true }

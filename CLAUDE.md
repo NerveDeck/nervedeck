@@ -1,0 +1,124 @@
+# NerveDeck — working rules
+
+NerveDeck is a Tauri app (Rust backend in `crates/` and `app/src-tauri/`, React UI in `app/src/`) for
+**Windows, macOS and Linux**. Releases: `.github/workflows/release.yml` (GitHub releases and `install.sh`;
+the Microsoft Store for Windows).
+
+## Rule 1: keystrokes are the last resort
+
+Built-in actions (`app/src-tauri/src/native_compiler.rs`, `crates/nervedeck-core/src/action.rs`,
+the `app/src/lib/nervedeck-actions.js` catalog) and every plugin must not be implemented as a keyboard
+shortcut when a stable route exists. The app in focus can capture a chord, users remap or disable
+shortcuts, layouts move keys, and injected keys differ from hardware ones.
+
+Use, in this order:
+
+1. **An OS API** — Windows: Win32/COM/WinRT (`windows-sys`, e.g. `LockWorkStation`, audio
+   endpoints); macOS: public frameworks (CoreAudio, CoreGraphics, AppKit, Accessibility);
+   Linux: the kernel (evdev, uinput) and freedesktop D-Bus APIs (logind, MPRIS, portals,
+   FileManager1).
+2. **A long-stable private OS entry point**, resolved with `dlsym`/`GetProcAddress` when called, so
+   its absence is an error and never a launch failure (macOS lock: `SACLockScreenImmediate`).
+3. **The app's own interface or connection** — local API, IPC pipe/socket (Discord RPC),
+   websocket (OBS), HTTP (VLC), AppleScript, or pressing its menu item through Accessibility.
+4. **Launching the system tool or URI** — `ms-screenclip:`, `ms-settings:`, `shell:::{CLSID}`,
+   `open -b com.apple.screenshot.launcher`.
+5. **A keystroke** only when none of these exists. Comment why next to it, prefer chords the OS
+   reserves (handled before any app), and for system shortcuts post the user's configured binding.
+
+Keystrokes are right when the action *is* typing: the user's own Keybind action and its presets,
+and media/volume keys (they go to the OS media session and volume HUD, not to an app; on macOS
+the MediaRemote API is restricted to Apple's apps since 15.4).
+
+## Rule 2: every OS stays working
+
+- One `cfg` seam per concern (`windows.rs` / `macos.rs` / `linux.rs`); callers stay platform-neutral.
+- Wire formats are Windows-shaped: trigger ids stay `k:<Windows VK>`; macOS translates `kVK_*`
+  through `nervedeck_core::macos::KEYS`, so saved bindings are identical on every OS.
+- Unsupported means hidden, not broken: actions and plugins declare `platforms`, pickers hide what
+  this OS can't run, and the backend returns a clear error instead of a silent `Ok`.
+- Don't regress Windows while working on macOS: run `scripts/check-windows-from-mac.sh` (no
+  warnings) and `cargo test --workspace` before finishing. The script also runs from Linux; swap
+  the target for `aarch64-apple-darwin` to type-check macOS the same way. If a build cache holds
+  paths from an old checkout location, `cargo clean` the packages whose `target/*/build/*/output`
+  mention it.
+
+## Device link (phone remote)
+
+The phone link is not written here: the protocol, the Noise link, the session engine and the
+WebSocket transport are the `NerveDeck/nervedeck-link` crates (a git dependency pinned by
+`rev` in `app/src-tauri/Cargo.toml`).
+`control_gateway.rs` is the app's `LinkBackend`: paired devices (`web_clients.rs`), the pairing
+prompt, a device's input thread, and `dispatch_command`, which matches `Command` with no wildcard.
+Which command or input needs which mode is data in the protocol crate, not a `match` here. The wire
+is frozen to the shipped phone (see that repo's `COMPAT.md`); no device or adapter code lives in
+this repo.
+
+## Profile state: one processed snapshot, clients are pointers
+
+The host keeps **one processed copy of every profile** (`deck_views.rs`: `Snap` for deck profiles,
+`OverlayProcessed` for overlay ones), built by the one resolver in `nervedeck_core::deck_view`
+(`process_profile`, `resolve_slice_view`). A processed profile has a page per container (the profile,
+each folder, each dial slot); every tile on it is final: title already filtered by the Show title
+switches of the container and the item, icon, error, slider, a dial slot's window and position.
+It is rebuilt when the profile is saved (`on_profiles`, `on_overlay_profile`) or the live state of an
+instance in it changes (`on_state`), and only a result that differs is sent.
+
+A **client** (overlay window, phone, plugin device, the editors' canvases) holds only a pointer: its
+active profile (and open folder or slot), the grid it reported, its lock. It reads its page of the
+snapshot and is sent changes to it. The editors' canvases are clients too (`deck_preview_open`,
+`overlay_view_open`); editing is a separate pipeline (save the profile, and the new page arrives like
+any other change). **No client resolves anything**: no title rule, no Show title logic, no slot or
+folder handling in JS or in a device plugin: if a drawing needs it, the host's tile carries it.
+A client's own state (a wheel's selected action, a stack's current dial, its profile, folder, lock) is
+never part of the snapshot and never reaches another client: the processed slot holds all its actions,
+a device is sent all of them (`dial.all`) and keeps what is in front itself, telling the host only which
+action to run (`dial_item`); the editor's canvas shows the first (`apply_pos`). A preview is never linked to a device.
+
+## Overlay: one behaviour, themes only change the look
+
+The overlay is a device like any other: a mouse button on a key is key down / up, a folder opens a
+new wheel, a dial opens as a knob (`app/src/overlay/runtime/dialface.js`) that the mouse wheel turns
+and the middle button presses (relative only: the pointer never picks a value). There is one dial.
+A theme restyles it (its colours, the `.nd-dial*` classes) and never changes what anything does:
+no theme field may switch behaviour or pick between kinds of control.
+
+## Signals (context for profile rules)
+
+What decides which overlay or deck profile opens is data, not a fixed struct: **signals**
+(`crates/nervedeck-events`). The OS ones are `core.window.app` / `.title` / `.state`
+(`sources.rs`, on `nervedeck-os`); a plugin declares its own in its manifest
+(`signals`) and reports them with `signal` / `signal_clear` frames (`nervedeck-sdk`
+`nervedeck-protocol/src/signals.rs`). The `Bus` keeps the last value of each. A signal has a value,
+or none (never reported, cleared, plugin not running): a rule never holds on "none", negated or not.
+`app_state`-style host logic lives in `app/src-tauri/src/signals.rs`; the rules are
+`nervedeck-core/src/auto_open.rs` (`kind: "signal"` tests any signal).
+
+- Signals are **push only**: a source reports its value when it starts watching and on every
+  change, and nothing reads one on demand (no sampling, no polling). A value with no event or hook
+  behind it is not a signal. Sources run only while a rule uses them (`signals::update`).
+- Each device re-picks its profile among its own when a signal changes (`deck_views::on_signals`)
+  and is told only when its pick moved; a lock holds, and a manual switch holds until the pick
+  changes. The overlay matches its rules in memory as it opens, against the bus's last values.
+- Signal ids are `<namespace>.<name>`, never tied to a plugin id (plugins ship per OS); `core.` is
+  ours. A plugin must not report values outside its declared `enum` options; the host drops them.
+- A signal read from the OS belongs in `nervedeck-events::sources` (one source, one place), not in a
+  rule's matcher or in the engine.
+
+## Icons
+
+Every screen that draws a tile or overlay item gets a **processed image**, never a ref: the host
+(`crates/nervedeck-icons`, `app/src-tauri/src/icon_assets.rs`) renders Lucide/SVG live in the ink the
+screen needs and processes every imported image once (a PNG atlas: frames side by side, GIF is the only
+animation, 20 frames max). Screens draw descriptors (`app/src/lib/iconImage.js`, the phone's `AtlasIcon`);
+do not add ref/format/tint logic to a consumer. New import paths go through `save_custom_icon`.
+The ink of the overlay and the phone decks is the theme's `colors."icon-ink"` (a preset may override it), read by the host (`icon_assets::theme_ink`); a screen never reports or sends one. The overlay/deck editor previews keep their own ink.
+The phone fetches images by id over the link's binary mode (`get_icon_assets`). The config window's chrome
+(`lib/icons.js`: picker, `Icon`, `IconWell`) still resolves refs with `get_icons_for_refs`.
+
+## No built-in credentials
+
+NerveDeck ships no API keys, OAuth client IDs or secrets and runs no server. A feature that talks to an
+account-based service takes the user's own credential, kept in the OS credential store; nothing is baked in
+at build time. Updates come from this repository's GitHub releases (`updates.rs`), the plugin and theme
+registries from `nervedeck-registry`'s GitHub Pages.

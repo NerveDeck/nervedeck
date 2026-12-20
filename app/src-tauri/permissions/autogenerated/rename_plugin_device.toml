@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rename-plugin-device"
+description = "Enables the rename_plugin_device command without any pre-configured scope."
+commands.allow = ["rename_plugin_device"]
+
+[[permission]]
+identifier = "deny-rename-plugin-device"
+description = "Denies the rename_plugin_device command without any pre-configured scope."
+commands.deny = ["rename_plugin_device"]

@@ -1,0 +1,28 @@
+[package]
+name        = "nervedeck-input"
+version.workspace   = true
+edition.workspace   = true
+authors.workspace   = true
+license.workspace   = true
+
+[dependencies]
+nervedeck-core         = { workspace = true }
+anyhow              = { workspace = true }
+thiserror           = { workspace = true }
+log                 = { workspace = true }
+crossbeam-channel   = { workspace = true }
+serde               = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { workspace = true }
+hidapi              = { version = "2.6", default-features = false, features = ["windows-native"] }
+
+# IOKit backend; shared open so NerveDeck never seizes a device from its own app.
+[target.'cfg(target_os = "macos")'.dependencies]
+hidapi              = { version = "2.6", default-features = false, features = ["macos-shared-device"] }
+
+# evdev reads /dev/input (works under X11 and Wayland); hidraw for vendor HID collections.
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev  = "0.13"
+libc   = "0.2"
+hidapi = { version = "2.6", default-features = false, features = ["linux-static-hidraw"] }

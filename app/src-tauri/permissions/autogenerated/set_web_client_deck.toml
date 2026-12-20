@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-web-client-deck"
+description = "Enables the set_web_client_deck command without any pre-configured scope."
+commands.allow = ["set_web_client_deck"]
+
+[[permission]]
+identifier = "deny-set-web-client-deck"
+description = "Denies the set_web_client_deck command without any pre-configured scope."
+commands.deny = ["set_web_client_deck"]

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "NerveDeck",
+  "version": "0.5.0",
+  "identifier": "dev.nervedeck.app",
+  "build": {
+    "devUrl": "http://localhost:3000",
+    "beforeDevCommand": "node ../scripts/update-sdk.mjs && npm run dev:ui",
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "node ../scripts/update-sdk.mjs && npm run build:ui"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' http://nervedeck-overlay-theme.localhost https://nervedeck-overlay-theme.localhost nervedeck-overlay-theme:; img-src 'self' data: blob: nervedeck-icon: http://nervedeck-icon.localhost https://nervedeck-icon.localhost http://nervedeck-overlay-theme.localhost https://nervedeck-overlay-theme.localhost nervedeck-overlay-theme: asset: http://asset.localhost https://asset.localhost https://nervedeck.github.io https://raw.githubusercontent.com; font-src 'self' data: http://nervedeck-overlay-theme.localhost https://nervedeck-overlay-theme.localhost nervedeck-overlay-theme:; connect-src 'self' http://nervedeck-overlay-theme.localhost https://nervedeck-overlay-theme.localhost nervedeck-overlay-theme: ipc: http://ipc.localhost https://ipc.localhost ws: wss:; media-src 'self' data: blob:; frame-src 'self' http://nervedeck-plugin.localhost https://nervedeck-plugin.localhost nervedeck-plugin: http://127.0.0.1:*; worker-src 'self' blob:;"
+    },
+    "macOSPrivateApi": true
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": false,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

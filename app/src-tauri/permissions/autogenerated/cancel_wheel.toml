@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-wheel"
+description = "Enables the cancel_wheel command without any pre-configured scope."
+commands.allow = ["cancel_wheel"]
+
+[[permission]]
+identifier = "deny-cancel-wheel"
+description = "Denies the cancel_wheel command without any pre-configured scope."
+commands.deny = ["cancel_wheel"]

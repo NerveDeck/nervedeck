@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plan-registry-profile"
+description = "Enables the plan_registry_profile command without any pre-configured scope."
+commands.allow = ["plan_registry_profile"]
+
+[[permission]]
+identifier = "deny-plan-registry-profile"
+description = "Denies the plan_registry_profile command without any pre-configured scope."
+commands.deny = ["plan_registry_profile"]

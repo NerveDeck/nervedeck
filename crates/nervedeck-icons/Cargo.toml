@@ -1,0 +1,16 @@
+[package]
+name        = "nervedeck-icons"
+version.workspace   = true
+edition.workspace   = true
+authors.workspace   = true
+license.workspace   = true
+
+# The host's one icon renderer (plans/ICON_PIPELINE_PLAN.md): any source (a vector, a still or
+# animated image) in, a PNG atlas plus descriptor out. No Tauri, no Lucide table, no file layout.
+[dependencies]
+image  = { version = "0.25", default-features = false, features = ["png", "gif", "ico", "webp", "jpeg"] }
+resvg  = { version = "0.45", default-features = false }
+sha2   = "0.10"
+
+[dev-dependencies]
+gif = "0.13"

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-setup-page-submit"
+description = "Enables the setup_page_submit command without any pre-configured scope."
+commands.allow = ["setup_page_submit"]
+
+[[permission]]
+identifier = "deny-setup-page-submit"
+description = "Denies the setup_page_submit command without any pre-configured scope."
+commands.deny = ["setup_page_submit"]

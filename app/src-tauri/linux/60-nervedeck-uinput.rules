@@ -1,0 +1,4 @@
+# NerveDeck sends keyboard shortcuts and media keys through a uinput virtual
+# keyboard. This gives the user logged in at the seat (uaccess) access to
+# /dev/uinput; static_node creates the node before the module loads.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-overlay-theme"
+description = "Enables the import_overlay_theme command without any pre-configured scope."
+commands.allow = ["import_overlay_theme"]
+
+[[permission]]
+identifier = "deny-import-overlay-theme"
+description = "Denies the import_overlay_theme command without any pre-configured scope."
+commands.deny = ["import_overlay_theme"]

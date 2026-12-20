@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-execute-slice"
+description = "Enables the execute_slice command without any pre-configured scope."
+commands.allow = ["execute_slice"]
+
+[[permission]]
+identifier = "deny-execute-slice"
+description = "Denies the execute_slice command without any pre-configured scope."
+commands.deny = ["execute_slice"]

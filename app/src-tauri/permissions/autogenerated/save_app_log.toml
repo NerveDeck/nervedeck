@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-app-log"
+description = "Enables the save_app_log command without any pre-configured scope."
+commands.allow = ["save_app_log"]
+
+[[permission]]
+identifier = "deny-save-app-log"
+description = "Denies the save_app_log command without any pre-configured scope."
+commands.deny = ["save_app_log"]

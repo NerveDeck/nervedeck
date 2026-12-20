@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-dynamic-wheel"
+description = "Enables the get_dynamic_wheel command without any pre-configured scope."
+commands.allow = ["get_dynamic_wheel"]
+
+[[permission]]
+identifier = "deny-get-dynamic-wheel"
+description = "Denies the get_dynamic_wheel command without any pre-configured scope."
+commands.deny = ["get_dynamic_wheel"]

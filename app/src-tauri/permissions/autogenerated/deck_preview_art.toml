@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deck-preview-art"
+description = "Enables the deck_preview_art command without any pre-configured scope."
+commands.allow = ["deck_preview_art"]
+
+[[permission]]
+identifier = "deny-deck-preview-art"
+description = "Denies the deck_preview_art command without any pre-configured scope."
+commands.deny = ["deck_preview_art"]

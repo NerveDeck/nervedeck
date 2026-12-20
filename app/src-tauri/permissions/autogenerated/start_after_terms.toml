@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-after-terms"
+description = "Enables the start_after_terms command without any pre-configured scope."
+commands.allow = ["start_after_terms"]
+
+[[permission]]
+identifier = "deny-start-after-terms"
+description = "Denies the start_after_terms command without any pre-configured scope."
+commands.deny = ["start_after_terms"]

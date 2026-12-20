@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-icon-packs"
+description = "Enables the list_icon_packs command without any pre-configured scope."
+commands.allow = ["list_icon_packs"]
+
+[[permission]]
+identifier = "deny-list-icon-packs"
+description = "Denies the list_icon_packs command without any pre-configured scope."
+commands.deny = ["list_icon_packs"]

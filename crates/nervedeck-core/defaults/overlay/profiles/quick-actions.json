@@ -1,0 +1,179 @@
+{
+  "id": "quick-actions",
+  "name": "Quick Actions",
+  "icon": "sparkles",
+  "keybind": null,
+  "auto_open": null,
+  "placement": {
+    "mode": "cursor"
+  },
+  "anchored": false,
+  "hover_mode": false,
+  "items": [
+    {
+      "id": "item-play",
+      "label": "Play / Pause",
+      "icon": "play",
+      "kind": {
+        "type": "key",
+        "plugin": "nervedeck-actions",
+        "action_type": "play-pause",
+        "inputs": {}
+      }
+    },
+    {
+      "id": "item-copy",
+      "label": "Copy",
+      "icon": "copy",
+      "kind": {
+        "type": "key",
+        "plugin": "nervedeck-actions",
+        "action_type": "keybind",
+        "inputs": {
+          "preset": "ctrl c"
+        }
+      }
+    },
+    {
+      "id": "item-paste",
+      "label": "Paste",
+      "icon": "clipboard-paste",
+      "kind": {
+        "type": "key",
+        "plugin": "nervedeck-actions",
+        "action_type": "keybind",
+        "inputs": {
+          "preset": "ctrl v"
+        }
+      }
+    },
+    {
+      "id": "item-save",
+      "label": "Save",
+      "icon": "save",
+      "kind": {
+        "type": "key",
+        "plugin": "nervedeck-actions",
+        "action_type": "keybind",
+        "inputs": {
+          "preset": "ctrl s"
+        }
+      }
+    },
+    {
+      "id": "item-files",
+      "label": "Files",
+      "icon": "folder-open",
+      "kind": {
+        "type": "folder",
+        "items": [
+          {
+            "id": "item-files-downloads",
+            "label": "Downloads",
+            "icon": "download",
+            "kind": {
+              "type": "key",
+              "plugin": "nervedeck-actions",
+              "action_type": "open-path",
+              "inputs": {
+                "path": "%USERPROFILE%\\Downloads",
+                "isDirectory": true
+              }
+            }
+          },
+          {
+            "id": "item-files-documents",
+            "label": "Documents",
+            "icon": "file-text",
+            "kind": {
+              "type": "key",
+              "plugin": "nervedeck-actions",
+              "action_type": "open-path",
+              "inputs": {
+                "path": "%USERPROFILE%\\Documents",
+                "isDirectory": true
+              }
+            }
+          },
+          {
+            "id": "item-files-desktop",
+            "label": "Desktop",
+            "icon": "monitor",
+            "kind": {
+              "type": "key",
+              "plugin": "nervedeck-actions",
+              "action_type": "open-path",
+              "inputs": {
+                "path": "%USERPROFILE%\\Desktop",
+                "isDirectory": true
+              }
+            }
+          },
+          {
+            "id": "item-files-home",
+            "label": "Home",
+            "icon": "house",
+            "kind": {
+              "type": "key",
+              "plugin": "nervedeck-actions",
+              "action_type": "open-path",
+              "inputs": {
+                "path": "%USERPROFILE%",
+                "isDirectory": true
+              }
+            }
+          },
+          {
+            "id": "item-files-pictures",
+            "label": "Pictures",
+            "icon": "image",
+            "kind": {
+              "type": "key",
+              "plugin": "nervedeck-actions",
+              "action_type": "open-path",
+              "inputs": {
+                "path": "%USERPROFILE%\\Pictures",
+                "isDirectory": true
+              }
+            }
+          },
+          {
+            "id": "item-files-this-pc",
+            "label": "This PC",
+            "icon": "hard-drive",
+            "kind": {
+              "type": "key",
+              "plugin": "nervedeck-actions",
+              "action_type": "open-explorer",
+              "inputs": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "item-lock",
+      "label": "Lock",
+      "icon": "lock",
+      "kind": {
+        "type": "key",
+        "plugin": "nervedeck-actions",
+        "action_type": "lock",
+        "inputs": {}
+      }
+    },
+    {
+      "id": "item-snip",
+      "label": "Snip",
+      "icon": "scissors",
+      "kind": {
+        "type": "key",
+        "plugin": "nervedeck-actions",
+        "action_type": "keybind",
+        "inputs": {
+          "preset": "win shift s"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-execute-overlay-item"
+description = "Enables the execute_overlay_item command without any pre-configured scope."
+commands.allow = ["execute_overlay_item"]
+
+[[permission]]
+identifier = "deny-execute-overlay-item"
+description = "Denies the execute_overlay_item command without any pre-configured scope."
+commands.deny = ["execute_overlay_item"]

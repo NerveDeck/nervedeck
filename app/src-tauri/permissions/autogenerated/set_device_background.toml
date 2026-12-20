@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-device-background"
+description = "Enables the set_device_background command without any pre-configured scope."
+commands.allow = ["set_device_background"]
+
+[[permission]]
+identifier = "deny-set-device-background"
+description = "Denies the set_device_background command without any pre-configured scope."
+commands.deny = ["set_device_background"]

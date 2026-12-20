@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-overlay-index"
+description = "Enables the get_overlay_index command without any pre-configured scope."
+commands.allow = ["get_overlay_index"]
+
+[[permission]]
+identifier = "deny-get-overlay-index"
+description = "Denies the get_overlay_index command without any pre-configured scope."
+commands.deny = ["get_overlay_index"]

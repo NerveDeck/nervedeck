@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fetch-registry-readme"
+description = "Enables the fetch_registry_readme command without any pre-configured scope."
+commands.allow = ["fetch_registry_readme"]
+
+[[permission]]
+identifier = "deny-fetch-registry-readme"
+description = "Denies the fetch_registry_readme command without any pre-configured scope."
+commands.deny = ["fetch_registry_readme"]

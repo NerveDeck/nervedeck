@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-check-match-pattern"
+description = "Enables the check_match_pattern command without any pre-configured scope."
+commands.allow = ["check_match_pattern"]
+
+[[permission]]
+identifier = "deny-check-match-pattern"
+description = "Denies the check_match_pattern command without any pre-configured scope."
+commands.deny = ["check_match_pattern"]

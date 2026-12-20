@@ -1,0 +1,475 @@
+@import "tailwindcss";
+
+/* `dark:` follows the system appearance unless `data-theme` on <html> pins one. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:not(:where([data-theme="light"], [data-theme="light"] *)) { @slot; }
+  }
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+}
+
+/* ── Tokens ───────────────────────────────────────────────────────────────────
+   NerveDeck's own look (UI_PERSONALITY_PLAN.md): brand aqua as the one action
+   colour, neutrals tinted from the brand's graphite and slate (creative/README.md),
+   and one colour per item kind for small marks (chips, badges, halos). The layout
+   still follows the macOS window (sidebar, toolbar, inspector). shadcn token names
+   are kept so every component picks the palette up; the aliases at the bottom of
+   each block serve older call sites and the editor canvases. */
+@theme inline {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Cantarell", "Noto Sans", sans-serif;
+  --font-display: ui-rounded, "SF Pro Rounded", "Nunito Variable", "Nunito", system-ui, sans-serif;
+
+  --color-background:           var(--background);
+  --color-foreground:           var(--foreground);
+  --color-card:                 var(--card);
+  --color-card-foreground:      var(--card-foreground);
+  --color-popover:              var(--popover);
+  --color-popover-foreground:   var(--popover-foreground);
+  --color-primary:              var(--primary);
+  --color-primary-foreground:   var(--primary-foreground);
+  --color-secondary:            var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted:                var(--muted);
+  --color-muted-foreground:     var(--muted-foreground);
+  --color-accent:               var(--accent);
+  --color-accent-foreground:    var(--accent-foreground);
+  --color-destructive:          var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border:               var(--border);
+  --color-input:                var(--input);
+  --color-ring:                 var(--ring);
+
+  --color-sidebar:                    var(--sidebar);
+  --color-sidebar-foreground:         var(--sidebar-foreground);
+  --color-sidebar-primary:            var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent:             var(--sidebar-accent);
+  --color-sidebar-accent-foreground:  var(--sidebar-accent-foreground);
+  --color-sidebar-border:             var(--sidebar-border);
+  --color-sidebar-ring:               var(--sidebar-ring);
+
+  /* App tokens. */
+  --color-window:       var(--window);
+  --color-raised:       var(--raised);
+  --color-stage:        var(--stage);
+  --color-control:      var(--control);
+  --color-field:        var(--field);
+  --color-selection:    var(--selection);
+  --color-subtle:       var(--subtle);
+  --color-primary-soft: var(--primary-soft);
+  --color-spark:        var(--spark);
+  --color-aqua:         var(--aqua);
+  --color-aqua-glow:    var(--aqua-glow);
+  --color-mint:         var(--mint);
+  --color-success:      var(--success);
+  --color-success-foreground: #ffffff;
+  --color-warning:      var(--warning);
+
+  /* Item kinds (lib/kinds.js maps a kind to its token). */
+  --color-kind-key:   var(--kind-key);
+  --color-kind-green:   var(--kind-green);
+  --color-kind-indigo:     var(--kind-indigo);
+  --color-kind-orange:   var(--kind-orange);
+  --color-kind-dial:     var(--kind-dial);
+  --color-kind-pink:  var(--kind-pink);
+  --color-kind-folder:   var(--kind-folder);
+  --color-kind-workflow: var(--kind-workflow);
+  --color-kind-link:     var(--kind-link);
+
+  /* Corners stay under a third of the smallest box that uses them, so a short row or a narrow chip
+     keeps straight sides instead of turning into a capsule. Capsules are asked for: `rounded-full`. */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 2px);
+  --radius-2xl: calc(var(--radius) + 4px);
+
+  --shadow-soft: var(--shadow-soft);
+  --shadow-lift: var(--shadow-lift);
+  --shadow-glow: var(--shadow-glow);
+
+  --animate-fade-in:  fade-in 160ms var(--ease-out) both;
+  --animate-rise-in:  rise-in 260ms var(--ease-out) both;
+  --animate-pop-in:   pop-in 320ms var(--ease-spring) both;
+  --animate-slide-in: slide-in 280ms var(--ease-out) both;
+  --animate-accordion-down: accordion-down 0.2s ease-out;
+  --animate-accordion-up:   accordion-up 0.2s ease-out;
+}
+
+:root {
+  color-scheme: light;
+  --radius: 0.5rem;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Kept as a name for older call sites; nothing overshoots. */
+  --ease-spring: var(--ease-out);
+
+  --background: #fbfcfc;
+  --foreground: #161b20;
+  --card: #ffffff;
+  --card-foreground: #161b20;
+  --popover: #ffffff;
+  --popover-foreground: #161b20;
+  --primary: #13868e;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f3;
+  --secondary-foreground: #161b20;
+  --muted: #eef2f3;
+  --muted-foreground: #5d6873;
+  --accent: #e9eff1;
+  --accent-foreground: #161b20;
+  --destructive: #d93a3a;
+  --destructive-foreground: #ffffff;
+  --border: #e1e7ea;
+  --input: #d6dee2;
+  --ring: #1f9aa3;
+  --sidebar: #f1f4f5;
+  --sidebar-foreground: #161b20;
+  --sidebar-primary: #13868e;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e3eaec;
+  --sidebar-accent-foreground: #161b20;
+  --sidebar-border: #e1e7ea;
+  --sidebar-ring: #1f9aa3;
+
+  --success: #1f9d5c;
+  --warning: #d9861c;
+
+  --kind-key: #1f9aa3;
+  --kind-green: #24a865;
+  --kind-indigo: #5b5fe6;
+  --kind-orange: #e0911f;
+  --kind-dial: #14a7d8;
+  --kind-pink: #e0457f;
+  --kind-folder: #8152e8;
+  --kind-workflow: #e8603f;
+  --kind-link: #2f8fe8;
+
+  --window: var(--background);
+  --raised: #f5f8f9;
+  --stage: #eef2f4;
+  --control: var(--card);
+  --field: #ffffff;
+  --selection: var(--primary-soft);
+  --hover: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --pressed: color-mix(in oklab, var(--foreground) 9%, transparent);
+  --subtle: var(--muted-foreground);
+  --primary-soft: color-mix(in oklab, var(--primary) 12%, transparent);
+  --aqua: #13868e;
+  --aqua-glow: #63e3e9;
+  --spark: var(--aqua);
+  --mint: var(--aqua);
+  /* The filled aqua (primary button, selected tab): deep enough for white text (4.5:1). */
+  --primary-fill: #117c84;
+  --scrim: rgb(14 17 20 / 0.55);
+  --wheel-overlay-active: var(--primary);
+
+  --shadow-soft: 0 1px 2px rgb(22 27 32 / 0.05), 0 2px 8px rgb(22 27 32 / 0.05);
+  --shadow-lift: 0 2px 6px rgb(22 27 32 / 0.06), 0 14px 36px rgb(22 27 32 / 0.12);
+  --shadow-glow: 0 0 0 1px var(--ring);
+
+  /* Preview / overlay surface tokens (wheel + deck skins). */
+  --light-solid-2: #f3f3f2;
+  --light-solid-3: #e7e7e5;
+  --light-solid-7: #5f5f64;
+  --acrylic-light-bg: rgba(248, 248, 247, 0.78);
+  --acrylic-light-border: rgba(17, 17, 18, 0.10);
+  --acrylic-light-fg: rgba(17, 17, 18, 0.92);
+  --acrylic-dark-bg: rgba(22, 22, 23, 0.84);
+  --acrylic-dark-border: rgba(255, 255, 255, 0.10);
+  --acrylic-dark-fg: rgba(255, 255, 255, 0.94);
+  --acrylic-shadow: 0 10px 32px rgba(0, 0, 0, 0.22);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { color-scheme: dark; }
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: #0f1317;
+    --foreground: #eef2f4;
+    --card: #171c21;
+    --card-foreground: #eef2f4;
+    --popover: #1b2127;
+    --popover-foreground: #eef2f4;
+    --primary: #1f9aa3;
+    --primary-foreground: #ffffff;
+    --secondary: #222930;
+    --secondary-foreground: #eef2f4;
+    --muted: #1d2329;
+    --muted-foreground: #8d98a3;
+    --accent: #232a31;
+    --accent-foreground: #eef2f4;
+    --destructive: #f05252;
+    --destructive-foreground: #ffffff;
+    --border: rgb(255 255 255 / 0.08);
+    --input: rgb(255 255 255 / 0.13);
+    --ring: #2bb0b9;
+    --sidebar: #13181d;
+    --sidebar-foreground: #eef2f4;
+    --sidebar-primary: #1f9aa3;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #222a31;
+    --sidebar-accent-foreground: #eef2f4;
+    --sidebar-border: rgb(255 255 255 / 0.07);
+    --sidebar-ring: #2bb0b9;
+    --success: #34c77b;
+    --warning: #f2a93b;
+    --kind-key: #2bb0b9;
+    --kind-green: #34c77b;
+    --kind-indigo: #7c80f5;
+    --kind-orange: #f2a93b;
+    --kind-dial: #3cc0ec;
+    --kind-pink: #f0629a;
+    --kind-folder: #9d74f5;
+    --kind-workflow: #f47a5a;
+    --kind-link: #4ea7f5;
+    --raised: #1a2026;
+    --stage: #0b0e11;
+    --field: #12171b;
+    --aqua: #1f9aa3;
+    --primary-fill: #147f87;
+    --primary-soft: color-mix(in oklab, var(--primary) 20%, transparent);
+    --hover: color-mix(in oklab, var(--foreground) 6%, transparent);
+    --pressed: color-mix(in oklab, var(--foreground) 11%, transparent);
+    --scrim: rgb(0 0 0 / 0.6);
+    --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px rgb(0 0 0 / 0.2);
+    --shadow-lift: 0 2px 6px rgb(0 0 0 / 0.35), 0 16px 40px rgb(0 0 0 / 0.45);
+    --shadow-glow: 0 0 0 1px var(--ring);
+  }
+}
+:root[data-theme="dark"] {
+  --background: #0f1317;
+  --foreground: #eef2f4;
+  --card: #171c21;
+  --card-foreground: #eef2f4;
+  --popover: #1b2127;
+  --popover-foreground: #eef2f4;
+  --primary: #1f9aa3;
+  --primary-foreground: #ffffff;
+  --secondary: #222930;
+  --secondary-foreground: #eef2f4;
+  --muted: #1d2329;
+  --muted-foreground: #8d98a3;
+  --accent: #232a31;
+  --accent-foreground: #eef2f4;
+  --destructive: #f05252;
+  --destructive-foreground: #ffffff;
+  --border: rgb(255 255 255 / 0.08);
+  --input: rgb(255 255 255 / 0.13);
+  --ring: #2bb0b9;
+  --sidebar: #13181d;
+  --sidebar-foreground: #eef2f4;
+  --sidebar-primary: #1f9aa3;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #222a31;
+  --sidebar-accent-foreground: #eef2f4;
+  --sidebar-border: rgb(255 255 255 / 0.07);
+  --sidebar-ring: #2bb0b9;
+  --success: #34c77b;
+  --warning: #f2a93b;
+  --kind-key: #2bb0b9;
+  --kind-green: #34c77b;
+  --kind-indigo: #7c80f5;
+  --kind-orange: #f2a93b;
+  --kind-dial: #3cc0ec;
+  --kind-pink: #f0629a;
+  --kind-folder: #9d74f5;
+  --kind-workflow: #f47a5a;
+  --kind-link: #4ea7f5;
+  --raised: #1a2026;
+  --stage: #0b0e11;
+  --field: #12171b;
+  --aqua: #1f9aa3;
+  --primary-fill: #147f87;
+  --primary-soft: color-mix(in oklab, var(--primary) 20%, transparent);
+  --hover: color-mix(in oklab, var(--foreground) 6%, transparent);
+  --pressed: color-mix(in oklab, var(--foreground) 11%, transparent);
+  --scrim: rgb(0 0 0 / 0.6);
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px rgb(0 0 0 / 0.2);
+  --shadow-lift: 0 2px 6px rgb(0 0 0 / 0.35), 0 16px 40px rgb(0 0 0 / 0.45);
+  --shadow-glow: 0 0 0 1px var(--ring);
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+}
+
+* { box-sizing: border-box; }
+
+/* The type scale follows macOS (13pt body, 11pt captions, 1 CSS px ≈ 1 pt):
+   at 15px a rem, `text-sm` is 13px and `text-xs` 11px. It does not follow the window: a bigger
+   config window zooms the whole page (lib.rs `scale_to_window`). */
+html {
+  font-size: 15px;
+}
+
+html, body {
+  margin: 0;
+  height: 100vh;
+  line-height: 1.43;
+  background: var(--background);
+  color: var(--foreground);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Body text is the macOS 13pt body (`text-sm`). */
+body { font-size: 0.875rem; }
+
+/* Chrome text isn't selectable; fields, text areas and `select-text` are. */
+input, textarea, [contenteditable], .select-text { -webkit-user-select: text; user-select: text; }
+button, [role="button"], a { cursor: default; }
+/* Nothing drags unless it opts in (lib/desktopGuards.js). */
+img, a, svg { -webkit-user-drag: none; }
+[draggable="true"] { -webkit-user-drag: element; }
+
+
+/* ── Scrollbars ─────────────────────────────────────────────────────────── */
+/* `.scroll-thin` is kept as a hook; every scroller gets the overlay style. */
+.scroll-thin { overscroll-behavior: contain; }
+::-webkit-scrollbar { width: 11px; height: 11px; background: transparent; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; background-color: color-mix(in srgb, var(--foreground) 26%, transparent); }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--foreground) 42%, transparent); }
+::-webkit-scrollbar-corner { background: transparent; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* ── Motion ─────────────────────────────────────────────────────────────── */
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes slide-in { from { opacity: 0; transform: translateX(var(--slide-from, 8px)); } to { opacity: 1; transform: none; } }
+@keyframes sheet-in { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes pop-in  { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes accordion-down { from { height: 0; } to { height: var(--radix-accordion-content-height); } }
+@keyframes accordion-up   { from { height: var(--radix-accordion-content-height); } to { height: 0; } }
+/* A row/tile just added marks itself once with a fading selection tint. */
+@keyframes flash { 0% { background-color: var(--primary-soft); } 100% { background-color: transparent; } }
+/* Recording dot. */
+@keyframes pulse-dot { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.7); opacity: 0.55; } }
+/* Keycap press while a binding is recorded. */
+@keyframes key-down { from { transform: translateY(-4px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+
+/* Staggered list entrance: set `--i` on each child; only the first six wait. */
+.stagger > * { animation: rise-in 300ms var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 6) * 40ms); }
+.animate-flash { animation: flash 1200ms var(--ease-out) 1; }
+
+/* Rounded display face for titles (SF Pro Rounded on macOS, Nunito elsewhere). */
+.font-display { font-family: var(--font-display); }
+
+/* Tactile press: anything clickable that should feel physical. */
+.press { transition: transform 140ms var(--ease-out), box-shadow 160ms var(--ease-out), background-color 140ms var(--ease-out), color 140ms var(--ease-out); }
+.press:active:not(:disabled) { transform: scale(0.97); }
+
+/* Brand fill: the aqua LED as a flat key, a faint top highlight and a neutral contact shadow. */
+.btn-brand {
+  background-color: var(--primary-fill);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(0 0 0 / 0.12);
+}
+.btn-brand:hover:not(:disabled) { background-color: color-mix(in oklab, var(--primary-fill) 88%, #000); }
+
+/* Keycaps (bindings): the website's keycap, smaller. */
+.keycap {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 1.45em; height: 1.45em; padding: 0 0.4em;
+  border-radius: 0.38em;
+  font: 600 0.72rem/1 var(--font-sans);
+  color: var(--foreground);
+  background: linear-gradient(180deg, var(--card), color-mix(in oklab, var(--foreground) 6%, var(--card)));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent), 0 1px 0 color-mix(in oklab, var(--foreground) 18%, transparent);
+}
+
+/* Skeleton shimmer for loading cards. */
+.skeleton-shimmer {
+  background: linear-gradient(90deg, var(--muted) 0%, color-mix(in oklab, var(--foreground) 9%, var(--muted)) 50%, var(--muted) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Editor backdrop: a faint dot grid so the canvas reads as a workspace. */
+.canvas-dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--foreground) 8%, transparent) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* ── Deck editor canvas (DeckSurface) ──────────────────────────── */
+.deck-mica-shell { position: relative; width: 100%; height: 100%; padding: 18px; }
+.deck-mica-frame { width: fit-content; max-width: 100%; padding: 16px; }
+.deck-mica-grid  { display: grid; gap: var(--deck-grid-gap, 10px); width: fit-content; }
+
+.deck-mica-cell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  /* Follows the key's size: a fixed radius turns a small key into a circle. */
+  border-radius: min(14px, 22%);
+  /* A key: lit from the top, a lip at the bottom, so the deck reads as hardware. */
+  border: 1px solid color-mix(in oklab, var(--foreground) 12%, transparent);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--foreground) 3%, var(--card)), color-mix(in oklab, var(--foreground) 9%, var(--card)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 2px 0 color-mix(in oklab, var(--foreground) 12%, transparent), 0 6px 14px -6px rgb(0 0 0 / 0.25);
+  color: var(--foreground);
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), transform 220ms var(--ease-spring), box-shadow 220ms var(--ease-out);
+}
+:root[data-theme="dark"] .deck-mica-cell { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 2px 0 rgb(0 0 0 / 0.5), 0 8px 16px -8px rgb(0 0 0 / 0.6); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .deck-mica-cell { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 2px 0 rgb(0 0 0 / 0.5), 0 8px 16px -8px rgb(0 0 0 / 0.6); }
+}
+.deck-mica-cell:hover { transform: translateY(-2px); border-color: color-mix(in oklab, var(--aqua) 55%, transparent); }
+.deck-mica-cell:active { transform: translateY(1px); }
+/* Empty slots: barely there, a "+" on hover, so they read as room to grow. */
+.deck-mica-cell[data-empty="true"] {
+  border-style: dashed;
+  border-color: color-mix(in oklab, var(--foreground) 16%, transparent);
+  background: color-mix(in oklab, var(--foreground) 3%, transparent);
+  box-shadow: none;
+}
+.deck-mica-cell[data-empty="true"]:hover { transform: none; border-color: color-mix(in oklab, var(--aqua) 60%, transparent); background: color-mix(in oklab, var(--aqua) 8%, transparent); }
+.deck-mica-cell[data-empty="true"]::after {
+  content: "+"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font: 300 22px/1 var(--font-sans); color: var(--aqua); opacity: 0; transition: opacity 160ms var(--ease-out), transform 260ms var(--ease-spring); transform: scale(0.6);
+}
+.deck-mica-cell[data-empty="true"]:hover::after { opacity: 0.9; transform: none; }
+
+/* A filled tile is black in either appearance, as a deck's screen is; its text and icons are light. */
+.deck-mica-shell .deck-mica-cell[data-empty="false"]:not(.deck-knob) { background: #000 !important; color: #f8fafc !important; }
+.deck-mica-shell .deck-mica-cell[data-empty="false"] .deck-mica-cell-label { color: #f8fafc; }
+
+/* A hardware layout's display strip: one continuous screen. The frame is its only border; what sits
+   in a section has no border, corners or lift of its own. */
+.deck-strip-frame { outline: 1px solid color-mix(in oklab, var(--foreground) 18%, transparent); }
+.deck-strip .deck-mica-cell { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; transform: none !important; }
+
+.deck-mica-cell-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--foreground);
+}
+
+.deck-mica-slider-root { border-radius: 14px; align-items: center; justify-content: center; }
+.deck-mica-slider-track { position: relative; flex: 1 1 auto; overflow: hidden; border-radius: 999px; background: var(--muted); }
+.deck-mica-slider-range { background: var(--primary); }
+.deck-mica-slider-thumb {
+  width: 18px; height: 18px; border-radius: 999px;
+  border: 2px solid var(--primary); background: var(--card);
+}

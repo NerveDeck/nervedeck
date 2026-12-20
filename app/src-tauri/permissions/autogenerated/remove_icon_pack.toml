@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remove-icon-pack"
+description = "Enables the remove_icon_pack command without any pre-configured scope."
+commands.allow = ["remove_icon_pack"]
+
+[[permission]]
+identifier = "deny-remove-icon-pack"
+description = "Denies the remove_icon_pack command without any pre-configured scope."
+commands.deny = ["remove_icon_pack"]

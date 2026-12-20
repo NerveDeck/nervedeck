@@ -1,0 +1,2538 @@
+##### phone 4x4
+{
+  "rev": 1,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "g",
+  "index": 0,
+  "locked": false,
+  "page": "grid",
+  "back": false,
+  "cols": 4,
+  "rows": 4,
+  "tiles": [
+    {
+      "id": "b1",
+      "col": 0,
+      "row": 0,
+      "kind": "key",
+      "title": "b1"
+    },
+    {
+      "id": "t",
+      "col": 1,
+      "row": 0,
+      "kind": "key",
+      "title": "Off",
+      "icon": "mic-off"
+    },
+    {
+      "id": "h",
+      "col": 2,
+      "row": 0,
+      "kind": "key",
+      "title": "PTT"
+    },
+    {
+      "id": "np",
+      "col": 3,
+      "row": 0,
+      "kind": "key",
+      "title": "Song",
+      "icon": "data:image/png;base64,AAAA"
+    },
+    {
+      "id": "g-e8",
+      "col": 0,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e9",
+      "col": 1,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e10",
+      "col": 2,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e11",
+      "col": 3,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e16",
+      "col": 0,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e17",
+      "col": 1,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e18",
+      "col": 2,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e19",
+      "col": 3,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "f",
+      "col": 0,
+      "row": 3,
+      "kind": "folder",
+      "title": "Folder",
+      "icon": "folder",
+      "badge": "folder"
+    },
+    {
+      "id": "g-e25",
+      "col": 1,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e26",
+      "col": 2,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e27",
+      "col": 3,
+      "row": 3,
+      "kind": "empty"
+    }
+  ]
+}
+##### phone 5x3
+{
+  "rev": 1,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "g",
+  "index": 0,
+  "locked": false,
+  "page": "grid",
+  "back": false,
+  "cols": 5,
+  "rows": 3,
+  "tiles": [
+    {
+      "id": "b1",
+      "col": 0,
+      "row": 0,
+      "kind": "key",
+      "title": "b1"
+    },
+    {
+      "id": "t",
+      "col": 1,
+      "row": 0,
+      "kind": "key",
+      "title": "Off",
+      "icon": "mic-off"
+    },
+    {
+      "id": "h",
+      "col": 2,
+      "row": 0,
+      "kind": "key",
+      "title": "PTT"
+    },
+    {
+      "id": "np",
+      "col": 3,
+      "row": 0,
+      "kind": "key",
+      "title": "Song",
+      "icon": "data:image/png;base64,AAAA"
+    },
+    {
+      "id": "m",
+      "col": 4,
+      "row": 0,
+      "kind": "multi",
+      "title": "Multi"
+    },
+    {
+      "id": "g-e8",
+      "col": 0,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e9",
+      "col": 1,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e10",
+      "col": 2,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e11",
+      "col": 3,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e12",
+      "col": 4,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e16",
+      "col": 0,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e17",
+      "col": 1,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e18",
+      "col": 2,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e19",
+      "col": 3,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e20",
+      "col": 4,
+      "row": 2,
+      "kind": "empty"
+    }
+  ]
+}
+##### phone 8x8
+{
+  "rev": 1,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "g",
+  "index": 0,
+  "locked": false,
+  "page": "grid",
+  "back": false,
+  "cols": 8,
+  "rows": 8,
+  "tiles": [
+    {
+      "id": "b1",
+      "col": 0,
+      "row": 0,
+      "kind": "key",
+      "title": "b1"
+    },
+    {
+      "id": "t",
+      "col": 1,
+      "row": 0,
+      "kind": "key",
+      "title": "Off",
+      "icon": "mic-off"
+    },
+    {
+      "id": "h",
+      "col": 2,
+      "row": 0,
+      "kind": "key",
+      "title": "PTT"
+    },
+    {
+      "id": "np",
+      "col": 3,
+      "row": 0,
+      "kind": "key",
+      "title": "Song",
+      "icon": "data:image/png;base64,AAAA"
+    },
+    {
+      "id": "m",
+      "col": 4,
+      "row": 0,
+      "kind": "multi",
+      "title": "Multi"
+    },
+    {
+      "id": "l",
+      "col": 5,
+      "row": 0,
+      "kind": "link",
+      "title": "Go",
+      "badge": "link"
+    },
+    {
+      "id": "g-e6",
+      "col": 6,
+      "row": 0,
+      "kind": "empty"
+    },
+    {
+      "id": "bad",
+      "col": 7,
+      "row": 0,
+      "kind": "key",
+      "title": "Broken",
+      "error": "plugin offline"
+    },
+    {
+      "id": "g-e8",
+      "col": 0,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e9",
+      "col": 1,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e10",
+      "col": 2,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e11",
+      "col": 3,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e12",
+      "col": 4,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e13",
+      "col": 5,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e14",
+      "col": 6,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e15",
+      "col": 7,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e16",
+      "col": 0,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e17",
+      "col": 1,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e18",
+      "col": 2,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e19",
+      "col": 3,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e20",
+      "col": 4,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e21",
+      "col": 5,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e22",
+      "col": 6,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e23",
+      "col": 7,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "f",
+      "col": 0,
+      "row": 3,
+      "kind": "folder",
+      "title": "Folder",
+      "icon": "folder",
+      "badge": "folder"
+    },
+    {
+      "id": "g-e25",
+      "col": 1,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e26",
+      "col": 2,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e27",
+      "col": 3,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e28",
+      "col": 4,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e29",
+      "col": 5,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e30",
+      "col": 6,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e31",
+      "col": 7,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e32",
+      "col": 0,
+      "row": 4,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e33",
+      "col": 1,
+      "row": 4,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e34",
+      "col": 2,
+      "row": 4,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e35",
+      "col": 3,
+      "row": 4,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e36",
+      "col": 4,
+      "row": 4,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e37",
+      "col": 5,
+      "row": 4,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e38",
+      "col": 6,
+      "row": 4,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e39",
+      "col": 7,
+      "row": 4,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e40",
+      "col": 0,
+      "row": 5,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e41",
+      "col": 1,
+      "row": 5,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e42",
+      "col": 2,
+      "row": 5,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e43",
+      "col": 3,
+      "row": 5,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e44",
+      "col": 4,
+      "row": 5,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e45",
+      "col": 5,
+      "row": 5,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e46",
+      "col": 6,
+      "row": 5,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e47",
+      "col": 7,
+      "row": 5,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e48",
+      "col": 0,
+      "row": 6,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e49",
+      "col": 1,
+      "row": 6,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e50",
+      "col": 2,
+      "row": 6,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e51",
+      "col": 3,
+      "row": 6,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e52",
+      "col": 4,
+      "row": 6,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e53",
+      "col": 5,
+      "row": 6,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e54",
+      "col": 6,
+      "row": 6,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e55",
+      "col": 7,
+      "row": 6,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e56",
+      "col": 0,
+      "row": 7,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e57",
+      "col": 1,
+      "row": 7,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e58",
+      "col": 2,
+      "row": 7,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e59",
+      "col": 3,
+      "row": 7,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e60",
+      "col": 4,
+      "row": 7,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e61",
+      "col": 5,
+      "row": 7,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e62",
+      "col": 6,
+      "row": 7,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e63",
+      "col": 7,
+      "row": 7,
+      "kind": "empty"
+    }
+  ]
+}
+##### phone folder
+{
+  "rev": 2,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "g",
+  "index": 0,
+  "locked": false,
+  "page": "grid",
+  "folder": "f",
+  "back": true,
+  "cols": 4,
+  "rows": 4,
+  "tiles": [
+    {
+      "id": "ft",
+      "col": 0,
+      "row": 0,
+      "kind": "key",
+      "title": "Off",
+      "icon": "mic-off"
+    },
+    {
+      "id": "f-e1",
+      "col": 1,
+      "row": 0,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e2",
+      "col": 2,
+      "row": 0,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e3",
+      "col": 3,
+      "row": 0,
+      "kind": "empty"
+    },
+    {
+      "id": "fb",
+      "col": 0,
+      "row": 1,
+      "kind": "key",
+      "title": "fb"
+    },
+    {
+      "id": "f-e9",
+      "col": 1,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e10",
+      "col": 2,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e11",
+      "col": 3,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e16",
+      "col": 0,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e17",
+      "col": 1,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e18",
+      "col": 2,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e19",
+      "col": 3,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e24",
+      "col": 0,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e25",
+      "col": 1,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e26",
+      "col": 2,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "f-e27",
+      "col": 3,
+      "row": 3,
+      "kind": "empty"
+    }
+  ]
+}
+##### phone locked
+{
+  "rev": 3,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "g",
+  "index": 0,
+  "locked": true,
+  "page": "grid",
+  "back": false,
+  "cols": 4,
+  "rows": 4,
+  "tiles": [
+    {
+      "id": "b1",
+      "col": 0,
+      "row": 0,
+      "kind": "key",
+      "title": "b1"
+    },
+    {
+      "id": "t",
+      "col": 1,
+      "row": 0,
+      "kind": "key",
+      "title": "Off",
+      "icon": "mic-off"
+    },
+    {
+      "id": "h",
+      "col": 2,
+      "row": 0,
+      "kind": "key",
+      "title": "PTT"
+    },
+    {
+      "id": "np",
+      "col": 3,
+      "row": 0,
+      "kind": "key",
+      "title": "Song",
+      "icon": "data:image/png;base64,AAAA"
+    },
+    {
+      "id": "g-e8",
+      "col": 0,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e9",
+      "col": 1,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e10",
+      "col": 2,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e11",
+      "col": 3,
+      "row": 1,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e16",
+      "col": 0,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e17",
+      "col": 1,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e18",
+      "col": 2,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e19",
+      "col": 3,
+      "row": 2,
+      "kind": "empty"
+    },
+    {
+      "id": "f",
+      "col": 0,
+      "row": 3,
+      "kind": "folder",
+      "title": "Folder",
+      "icon": "folder",
+      "badge": "folder"
+    },
+    {
+      "id": "g-e25",
+      "col": 1,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e26",
+      "col": 2,
+      "row": 3,
+      "kind": "empty"
+    },
+    {
+      "id": "g-e27",
+      "col": 3,
+      "row": 3,
+      "kind": "empty"
+    }
+  ]
+}
+##### hardware
+{
+  "rev": 4,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "p1",
+  "index": 1,
+  "locked": false,
+  "page": "grid",
+  "layout": "t-golden-views:keys4x2-dials4",
+  "back": false,
+  "cols": 4,
+  "rows": 4,
+  "tiles": [
+    {
+      "id": "e0",
+      "col": 0,
+      "row": 0,
+      "kind": "empty",
+      "region": "keys"
+    },
+    {
+      "id": "k1",
+      "col": 1,
+      "row": 0,
+      "kind": "key",
+      "region": "keys"
+    },
+    {
+      "id": "k2",
+      "col": 2,
+      "row": 0,
+      "kind": "key",
+      "title": "Off",
+      "icon": "mic-off",
+      "region": "keys"
+    },
+    {
+      "id": "e3",
+      "col": 3,
+      "row": 0,
+      "kind": "empty",
+      "region": "keys"
+    },
+    {
+      "id": "e4",
+      "col": 0,
+      "row": 1,
+      "kind": "empty",
+      "region": "keys"
+    },
+    {
+      "id": "e5",
+      "col": 1,
+      "row": 1,
+      "kind": "empty",
+      "region": "keys"
+    },
+    {
+      "id": "e6",
+      "col": 2,
+      "row": 1,
+      "kind": "empty",
+      "region": "keys"
+    },
+    {
+      "id": "e7",
+      "col": 3,
+      "row": 1,
+      "kind": "empty",
+      "region": "keys"
+    },
+    {
+      "id": "st",
+      "col": 0,
+      "row": 0,
+      "kind": "dial_slot",
+      "title": "V",
+      "icon": "volume-2",
+      "region": "dials",
+      "dial": {
+        "layout": "stack",
+        "index": 0,
+        "count": 2,
+        "item": "v",
+        "all": [
+          {
+            "id": "v",
+            "title": "V",
+            "icon": "volume-2"
+          },
+          {
+            "id": "w",
+            "title": "W",
+            "icon": "mic"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wh",
+      "col": 1,
+      "row": 0,
+      "kind": "dial_slot",
+      "title": "A",
+      "icon": "rocket",
+      "region": "dials",
+      "dial": {
+        "layout": "wheel",
+        "index": 0,
+        "count": 3,
+        "item": "a",
+        "items": [
+          {
+            "id": "c",
+            "title": "C",
+            "icon": "moon"
+          },
+          {
+            "id": "a",
+            "title": "A",
+            "icon": "rocket"
+          },
+          {
+            "id": "np",
+            "title": "Song",
+            "icon": "data:image/png;base64,AAAA"
+          }
+        ],
+        "focus": [
+          1
+        ],
+        "all": [
+          {
+            "id": "a",
+            "title": "A",
+            "icon": "rocket"
+          },
+          {
+            "id": "np",
+            "title": "Song",
+            "icon": "data:image/png;base64,AAAA"
+          },
+          {
+            "id": "c",
+            "title": "C",
+            "icon": "moon"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tr",
+      "col": 2,
+      "row": 0,
+      "kind": "dial_slot",
+      "title": "9",
+      "icon": "check",
+      "region": "dials",
+      "dial": {
+        "layout": "trigger",
+        "index": 0,
+        "count": 3,
+        "item": "pr",
+        "items": [
+          {
+            "id": "l1",
+            "title": "L1",
+            "icon": "arrow-left"
+          },
+          {
+            "id": "pr",
+            "title": "9",
+            "icon": "check"
+          },
+          {
+            "id": "r1",
+            "title": "R1",
+            "icon": "arrow-right"
+          }
+        ],
+        "focus": [
+          1
+        ],
+        "all": [
+          {
+            "id": "l1",
+            "title": "L1",
+            "icon": "arrow-left"
+          },
+          {
+            "id": "pr",
+            "title": "9",
+            "icon": "check"
+          },
+          {
+            "id": "r1",
+            "title": "R1",
+            "icon": "arrow-right"
+          }
+        ]
+      }
+    },
+    {
+      "id": "e11",
+      "col": 3,
+      "row": 0,
+      "kind": "empty",
+      "region": "dials"
+    }
+  ]
+}
+##### preview grid
+{
+  "rev": 5,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "g",
+  "index": 0,
+  "locked": false,
+  "page": "grid",
+  "back": false,
+  "cols": 8,
+  "rows": 8,
+  "tiles": [
+    {
+      "id": "b1",
+      "col": 0,
+      "row": 0,
+      "kind": "key",
+      "title": "b1",
+      "cell": 0
+    },
+    {
+      "id": "t",
+      "col": 1,
+      "row": 0,
+      "kind": "key",
+      "title": "Off",
+      "icon": "mic-off",
+      "cell": 1
+    },
+    {
+      "id": "h",
+      "col": 2,
+      "row": 0,
+      "kind": "key",
+      "title": "PTT",
+      "cell": 2
+    },
+    {
+      "id": "np",
+      "col": 3,
+      "row": 0,
+      "kind": "key",
+      "title": "Song",
+      "icon": "data:image/png;base64,AAAA",
+      "cell": 3
+    },
+    {
+      "id": "m",
+      "col": 4,
+      "row": 0,
+      "kind": "multi",
+      "title": "Multi",
+      "cell": 4
+    },
+    {
+      "id": "l",
+      "col": 5,
+      "row": 0,
+      "kind": "link",
+      "title": "Go",
+      "badge": "link",
+      "cell": 5
+    },
+    {
+      "id": "g-e6",
+      "col": 6,
+      "row": 0,
+      "kind": "empty",
+      "cell": 6
+    },
+    {
+      "id": "bad",
+      "col": 7,
+      "row": 0,
+      "kind": "key",
+      "title": "Broken",
+      "error": "plugin offline",
+      "cell": 7
+    },
+    {
+      "id": "g-e8",
+      "col": 0,
+      "row": 1,
+      "kind": "empty",
+      "cell": 8
+    },
+    {
+      "id": "g-e9",
+      "col": 1,
+      "row": 1,
+      "kind": "empty",
+      "cell": 9
+    },
+    {
+      "id": "g-e10",
+      "col": 2,
+      "row": 1,
+      "kind": "empty",
+      "cell": 10
+    },
+    {
+      "id": "g-e11",
+      "col": 3,
+      "row": 1,
+      "kind": "empty",
+      "cell": 11
+    },
+    {
+      "id": "g-e12",
+      "col": 4,
+      "row": 1,
+      "kind": "empty",
+      "cell": 12
+    },
+    {
+      "id": "g-e13",
+      "col": 5,
+      "row": 1,
+      "kind": "empty",
+      "cell": 13
+    },
+    {
+      "id": "g-e14",
+      "col": 6,
+      "row": 1,
+      "kind": "empty",
+      "cell": 14
+    },
+    {
+      "id": "g-e15",
+      "col": 7,
+      "row": 1,
+      "kind": "empty",
+      "cell": 15
+    },
+    {
+      "id": "g-e16",
+      "col": 0,
+      "row": 2,
+      "kind": "empty",
+      "cell": 16
+    },
+    {
+      "id": "g-e17",
+      "col": 1,
+      "row": 2,
+      "kind": "empty",
+      "cell": 17
+    },
+    {
+      "id": "g-e18",
+      "col": 2,
+      "row": 2,
+      "kind": "empty",
+      "cell": 18
+    },
+    {
+      "id": "g-e19",
+      "col": 3,
+      "row": 2,
+      "kind": "empty",
+      "cell": 19
+    },
+    {
+      "id": "g-e20",
+      "col": 4,
+      "row": 2,
+      "kind": "empty",
+      "cell": 20
+    },
+    {
+      "id": "g-e21",
+      "col": 5,
+      "row": 2,
+      "kind": "empty",
+      "cell": 21
+    },
+    {
+      "id": "g-e22",
+      "col": 6,
+      "row": 2,
+      "kind": "empty",
+      "cell": 22
+    },
+    {
+      "id": "g-e23",
+      "col": 7,
+      "row": 2,
+      "kind": "empty",
+      "cell": 23
+    },
+    {
+      "id": "f",
+      "col": 0,
+      "row": 3,
+      "kind": "folder",
+      "title": "Folder",
+      "icon": "folder",
+      "badge": "folder",
+      "cell": 24
+    },
+    {
+      "id": "g-e25",
+      "col": 1,
+      "row": 3,
+      "kind": "empty",
+      "cell": 25
+    },
+    {
+      "id": "g-e26",
+      "col": 2,
+      "row": 3,
+      "kind": "empty",
+      "cell": 26
+    },
+    {
+      "id": "g-e27",
+      "col": 3,
+      "row": 3,
+      "kind": "empty",
+      "cell": 27
+    },
+    {
+      "id": "g-e28",
+      "col": 4,
+      "row": 3,
+      "kind": "empty",
+      "cell": 28
+    },
+    {
+      "id": "g-e29",
+      "col": 5,
+      "row": 3,
+      "kind": "empty",
+      "cell": 29
+    },
+    {
+      "id": "g-e30",
+      "col": 6,
+      "row": 3,
+      "kind": "empty",
+      "cell": 30
+    },
+    {
+      "id": "g-e31",
+      "col": 7,
+      "row": 3,
+      "kind": "empty",
+      "cell": 31
+    },
+    {
+      "id": "g-e32",
+      "col": 0,
+      "row": 4,
+      "kind": "empty",
+      "cell": 32
+    },
+    {
+      "id": "g-e33",
+      "col": 1,
+      "row": 4,
+      "kind": "empty",
+      "cell": 33
+    },
+    {
+      "id": "g-e34",
+      "col": 2,
+      "row": 4,
+      "kind": "empty",
+      "cell": 34
+    },
+    {
+      "id": "g-e35",
+      "col": 3,
+      "row": 4,
+      "kind": "empty",
+      "cell": 35
+    },
+    {
+      "id": "g-e36",
+      "col": 4,
+      "row": 4,
+      "kind": "empty",
+      "cell": 36
+    },
+    {
+      "id": "g-e37",
+      "col": 5,
+      "row": 4,
+      "kind": "empty",
+      "cell": 37
+    },
+    {
+      "id": "g-e38",
+      "col": 6,
+      "row": 4,
+      "kind": "empty",
+      "cell": 38
+    },
+    {
+      "id": "g-e39",
+      "col": 7,
+      "row": 4,
+      "kind": "empty",
+      "cell": 39
+    },
+    {
+      "id": "g-e40",
+      "col": 0,
+      "row": 5,
+      "kind": "empty",
+      "cell": 40
+    },
+    {
+      "id": "g-e41",
+      "col": 1,
+      "row": 5,
+      "kind": "empty",
+      "cell": 41
+    },
+    {
+      "id": "g-e42",
+      "col": 2,
+      "row": 5,
+      "kind": "empty",
+      "cell": 42
+    },
+    {
+      "id": "g-e43",
+      "col": 3,
+      "row": 5,
+      "kind": "empty",
+      "cell": 43
+    },
+    {
+      "id": "g-e44",
+      "col": 4,
+      "row": 5,
+      "kind": "empty",
+      "cell": 44
+    },
+    {
+      "id": "g-e45",
+      "col": 5,
+      "row": 5,
+      "kind": "empty",
+      "cell": 45
+    },
+    {
+      "id": "g-e46",
+      "col": 6,
+      "row": 5,
+      "kind": "empty",
+      "cell": 46
+    },
+    {
+      "id": "g-e47",
+      "col": 7,
+      "row": 5,
+      "kind": "empty",
+      "cell": 47
+    },
+    {
+      "id": "g-e48",
+      "col": 0,
+      "row": 6,
+      "kind": "empty",
+      "cell": 48
+    },
+    {
+      "id": "g-e49",
+      "col": 1,
+      "row": 6,
+      "kind": "empty",
+      "cell": 49
+    },
+    {
+      "id": "g-e50",
+      "col": 2,
+      "row": 6,
+      "kind": "empty",
+      "cell": 50
+    },
+    {
+      "id": "g-e51",
+      "col": 3,
+      "row": 6,
+      "kind": "empty",
+      "cell": 51
+    },
+    {
+      "id": "g-e52",
+      "col": 4,
+      "row": 6,
+      "kind": "empty",
+      "cell": 52
+    },
+    {
+      "id": "g-e53",
+      "col": 5,
+      "row": 6,
+      "kind": "empty",
+      "cell": 53
+    },
+    {
+      "id": "g-e54",
+      "col": 6,
+      "row": 6,
+      "kind": "empty",
+      "cell": 54
+    },
+    {
+      "id": "g-e55",
+      "col": 7,
+      "row": 6,
+      "kind": "empty",
+      "cell": 55
+    },
+    {
+      "id": "g-e56",
+      "col": 0,
+      "row": 7,
+      "kind": "empty",
+      "cell": 56
+    },
+    {
+      "id": "g-e57",
+      "col": 1,
+      "row": 7,
+      "kind": "empty",
+      "cell": 57
+    },
+    {
+      "id": "g-e58",
+      "col": 2,
+      "row": 7,
+      "kind": "empty",
+      "cell": 58
+    },
+    {
+      "id": "g-e59",
+      "col": 3,
+      "row": 7,
+      "kind": "empty",
+      "cell": 59
+    },
+    {
+      "id": "g-e60",
+      "col": 4,
+      "row": 7,
+      "kind": "empty",
+      "cell": 60
+    },
+    {
+      "id": "g-e61",
+      "col": 5,
+      "row": 7,
+      "kind": "empty",
+      "cell": 61
+    },
+    {
+      "id": "g-e62",
+      "col": 6,
+      "row": 7,
+      "kind": "empty",
+      "cell": 62
+    },
+    {
+      "id": "g-e63",
+      "col": 7,
+      "row": 7,
+      "kind": "empty",
+      "cell": 63
+    }
+  ]
+}
+##### preview folder
+{
+  "rev": 6,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "g",
+  "index": 0,
+  "locked": false,
+  "page": "grid",
+  "folder": "f",
+  "back": true,
+  "cols": 8,
+  "rows": 8,
+  "tiles": [
+    {
+      "id": "ft",
+      "col": 0,
+      "row": 0,
+      "kind": "key",
+      "title": "Off",
+      "icon": "mic-off",
+      "cell": 0
+    },
+    {
+      "id": "f-e1",
+      "col": 1,
+      "row": 0,
+      "kind": "empty",
+      "cell": 1
+    },
+    {
+      "id": "f-e2",
+      "col": 2,
+      "row": 0,
+      "kind": "empty",
+      "cell": 2
+    },
+    {
+      "id": "f-e3",
+      "col": 3,
+      "row": 0,
+      "kind": "empty",
+      "cell": 3
+    },
+    {
+      "id": "f-e4",
+      "col": 4,
+      "row": 0,
+      "kind": "empty",
+      "cell": 4
+    },
+    {
+      "id": "f-e5",
+      "col": 5,
+      "row": 0,
+      "kind": "empty",
+      "cell": 5
+    },
+    {
+      "id": "f-e6",
+      "col": 6,
+      "row": 0,
+      "kind": "empty",
+      "cell": 6
+    },
+    {
+      "id": "f-e7",
+      "col": 7,
+      "row": 0,
+      "kind": "empty",
+      "cell": 7
+    },
+    {
+      "id": "fb",
+      "col": 0,
+      "row": 1,
+      "kind": "key",
+      "title": "fb",
+      "cell": 8
+    },
+    {
+      "id": "f-e9",
+      "col": 1,
+      "row": 1,
+      "kind": "empty",
+      "cell": 9
+    },
+    {
+      "id": "f-e10",
+      "col": 2,
+      "row": 1,
+      "kind": "empty",
+      "cell": 10
+    },
+    {
+      "id": "f-e11",
+      "col": 3,
+      "row": 1,
+      "kind": "empty",
+      "cell": 11
+    },
+    {
+      "id": "f-e12",
+      "col": 4,
+      "row": 1,
+      "kind": "empty",
+      "cell": 12
+    },
+    {
+      "id": "f-e13",
+      "col": 5,
+      "row": 1,
+      "kind": "empty",
+      "cell": 13
+    },
+    {
+      "id": "f-e14",
+      "col": 6,
+      "row": 1,
+      "kind": "empty",
+      "cell": 14
+    },
+    {
+      "id": "f-e15",
+      "col": 7,
+      "row": 1,
+      "kind": "empty",
+      "cell": 15
+    },
+    {
+      "id": "f-e16",
+      "col": 0,
+      "row": 2,
+      "kind": "empty",
+      "cell": 16
+    },
+    {
+      "id": "f-e17",
+      "col": 1,
+      "row": 2,
+      "kind": "empty",
+      "cell": 17
+    },
+    {
+      "id": "f-e18",
+      "col": 2,
+      "row": 2,
+      "kind": "empty",
+      "cell": 18
+    },
+    {
+      "id": "f-e19",
+      "col": 3,
+      "row": 2,
+      "kind": "empty",
+      "cell": 19
+    },
+    {
+      "id": "f-e20",
+      "col": 4,
+      "row": 2,
+      "kind": "empty",
+      "cell": 20
+    },
+    {
+      "id": "f-e21",
+      "col": 5,
+      "row": 2,
+      "kind": "empty",
+      "cell": 21
+    },
+    {
+      "id": "f-e22",
+      "col": 6,
+      "row": 2,
+      "kind": "empty",
+      "cell": 22
+    },
+    {
+      "id": "f-e23",
+      "col": 7,
+      "row": 2,
+      "kind": "empty",
+      "cell": 23
+    },
+    {
+      "id": "f-e24",
+      "col": 0,
+      "row": 3,
+      "kind": "empty",
+      "cell": 24
+    },
+    {
+      "id": "f-e25",
+      "col": 1,
+      "row": 3,
+      "kind": "empty",
+      "cell": 25
+    },
+    {
+      "id": "f-e26",
+      "col": 2,
+      "row": 3,
+      "kind": "empty",
+      "cell": 26
+    },
+    {
+      "id": "f-e27",
+      "col": 3,
+      "row": 3,
+      "kind": "empty",
+      "cell": 27
+    },
+    {
+      "id": "f-e28",
+      "col": 4,
+      "row": 3,
+      "kind": "empty",
+      "cell": 28
+    },
+    {
+      "id": "f-e29",
+      "col": 5,
+      "row": 3,
+      "kind": "empty",
+      "cell": 29
+    },
+    {
+      "id": "f-e30",
+      "col": 6,
+      "row": 3,
+      "kind": "empty",
+      "cell": 30
+    },
+    {
+      "id": "f-e31",
+      "col": 7,
+      "row": 3,
+      "kind": "empty",
+      "cell": 31
+    },
+    {
+      "id": "f-e32",
+      "col": 0,
+      "row": 4,
+      "kind": "empty",
+      "cell": 32
+    },
+    {
+      "id": "f-e33",
+      "col": 1,
+      "row": 4,
+      "kind": "empty",
+      "cell": 33
+    },
+    {
+      "id": "f-e34",
+      "col": 2,
+      "row": 4,
+      "kind": "empty",
+      "cell": 34
+    },
+    {
+      "id": "f-e35",
+      "col": 3,
+      "row": 4,
+      "kind": "empty",
+      "cell": 35
+    },
+    {
+      "id": "f-e36",
+      "col": 4,
+      "row": 4,
+      "kind": "empty",
+      "cell": 36
+    },
+    {
+      "id": "f-e37",
+      "col": 5,
+      "row": 4,
+      "kind": "empty",
+      "cell": 37
+    },
+    {
+      "id": "f-e38",
+      "col": 6,
+      "row": 4,
+      "kind": "empty",
+      "cell": 38
+    },
+    {
+      "id": "f-e39",
+      "col": 7,
+      "row": 4,
+      "kind": "empty",
+      "cell": 39
+    },
+    {
+      "id": "f-e40",
+      "col": 0,
+      "row": 5,
+      "kind": "empty",
+      "cell": 40
+    },
+    {
+      "id": "f-e41",
+      "col": 1,
+      "row": 5,
+      "kind": "empty",
+      "cell": 41
+    },
+    {
+      "id": "f-e42",
+      "col": 2,
+      "row": 5,
+      "kind": "empty",
+      "cell": 42
+    },
+    {
+      "id": "f-e43",
+      "col": 3,
+      "row": 5,
+      "kind": "empty",
+      "cell": 43
+    },
+    {
+      "id": "f-e44",
+      "col": 4,
+      "row": 5,
+      "kind": "empty",
+      "cell": 44
+    },
+    {
+      "id": "f-e45",
+      "col": 5,
+      "row": 5,
+      "kind": "empty",
+      "cell": 45
+    },
+    {
+      "id": "f-e46",
+      "col": 6,
+      "row": 5,
+      "kind": "empty",
+      "cell": 46
+    },
+    {
+      "id": "f-e47",
+      "col": 7,
+      "row": 5,
+      "kind": "empty",
+      "cell": 47
+    },
+    {
+      "id": "f-e48",
+      "col": 0,
+      "row": 6,
+      "kind": "empty",
+      "cell": 48
+    },
+    {
+      "id": "f-e49",
+      "col": 1,
+      "row": 6,
+      "kind": "empty",
+      "cell": 49
+    },
+    {
+      "id": "f-e50",
+      "col": 2,
+      "row": 6,
+      "kind": "empty",
+      "cell": 50
+    },
+    {
+      "id": "f-e51",
+      "col": 3,
+      "row": 6,
+      "kind": "empty",
+      "cell": 51
+    },
+    {
+      "id": "f-e52",
+      "col": 4,
+      "row": 6,
+      "kind": "empty",
+      "cell": 52
+    },
+    {
+      "id": "f-e53",
+      "col": 5,
+      "row": 6,
+      "kind": "empty",
+      "cell": 53
+    },
+    {
+      "id": "f-e54",
+      "col": 6,
+      "row": 6,
+      "kind": "empty",
+      "cell": 54
+    },
+    {
+      "id": "f-e55",
+      "col": 7,
+      "row": 6,
+      "kind": "empty",
+      "cell": 55
+    },
+    {
+      "id": "f-e56",
+      "col": 0,
+      "row": 7,
+      "kind": "empty",
+      "cell": 56
+    },
+    {
+      "id": "f-e57",
+      "col": 1,
+      "row": 7,
+      "kind": "empty",
+      "cell": 57
+    },
+    {
+      "id": "f-e58",
+      "col": 2,
+      "row": 7,
+      "kind": "empty",
+      "cell": 58
+    },
+    {
+      "id": "f-e59",
+      "col": 3,
+      "row": 7,
+      "kind": "empty",
+      "cell": 59
+    },
+    {
+      "id": "f-e60",
+      "col": 4,
+      "row": 7,
+      "kind": "empty",
+      "cell": 60
+    },
+    {
+      "id": "f-e61",
+      "col": 5,
+      "row": 7,
+      "kind": "empty",
+      "cell": 61
+    },
+    {
+      "id": "f-e62",
+      "col": 6,
+      "row": 7,
+      "kind": "empty",
+      "cell": 62
+    },
+    {
+      "id": "f-e63",
+      "col": 7,
+      "row": 7,
+      "kind": "empty",
+      "cell": 63
+    }
+  ]
+}
+##### preview device
+{
+  "rev": 7,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "p1",
+  "index": 1,
+  "locked": false,
+  "page": "grid",
+  "layout": "t-golden-views:keys4x2-dials4",
+  "back": false,
+  "cols": 8,
+  "rows": 8,
+  "tiles": [
+    {
+      "id": "e0",
+      "col": 0,
+      "row": 0,
+      "kind": "empty",
+      "region": "keys",
+      "cell": 0
+    },
+    {
+      "id": "k1",
+      "col": 1,
+      "row": 0,
+      "kind": "key",
+      "region": "keys",
+      "cell": 1
+    },
+    {
+      "id": "k2",
+      "col": 2,
+      "row": 0,
+      "kind": "key",
+      "title": "Off",
+      "icon": "mic-off",
+      "region": "keys",
+      "cell": 2
+    },
+    {
+      "id": "e3",
+      "col": 3,
+      "row": 0,
+      "kind": "empty",
+      "region": "keys",
+      "cell": 3
+    },
+    {
+      "id": "e4",
+      "col": 0,
+      "row": 1,
+      "kind": "empty",
+      "region": "keys",
+      "cell": 4
+    },
+    {
+      "id": "e5",
+      "col": 1,
+      "row": 1,
+      "kind": "empty",
+      "region": "keys",
+      "cell": 5
+    },
+    {
+      "id": "e6",
+      "col": 2,
+      "row": 1,
+      "kind": "empty",
+      "region": "keys",
+      "cell": 6
+    },
+    {
+      "id": "e7",
+      "col": 3,
+      "row": 1,
+      "kind": "empty",
+      "region": "keys",
+      "cell": 7
+    },
+    {
+      "id": "st",
+      "col": 0,
+      "row": 0,
+      "kind": "dial_slot",
+      "title": "V",
+      "icon": "volume-2",
+      "region": "dials",
+      "dial": {
+        "layout": "stack",
+        "index": 0,
+        "count": 2,
+        "item": "v"
+      },
+      "cell": 8
+    },
+    {
+      "id": "wh",
+      "col": 1,
+      "row": 0,
+      "kind": "dial_slot",
+      "title": "A",
+      "icon": "rocket",
+      "region": "dials",
+      "dial": {
+        "layout": "wheel",
+        "index": 0,
+        "count": 3,
+        "item": "a",
+        "items": [
+          {
+            "id": "c",
+            "title": "C",
+            "icon": "moon"
+          },
+          {
+            "id": "a",
+            "title": "A",
+            "icon": "rocket"
+          },
+          {
+            "id": "np",
+            "title": "Song",
+            "icon": "data:image/png;base64,AAAA"
+          }
+        ],
+        "focus": [
+          1
+        ]
+      },
+      "cell": 9
+    },
+    {
+      "id": "tr",
+      "col": 2,
+      "row": 0,
+      "kind": "dial_slot",
+      "title": "9",
+      "icon": "check",
+      "region": "dials",
+      "dial": {
+        "layout": "trigger",
+        "index": 0,
+        "count": 3,
+        "item": "pr",
+        "items": [
+          {
+            "id": "l1",
+            "title": "L1",
+            "icon": "arrow-left"
+          },
+          {
+            "id": "pr",
+            "title": "9",
+            "icon": "check"
+          },
+          {
+            "id": "r1",
+            "title": "R1",
+            "icon": "arrow-right"
+          }
+        ],
+        "focus": [
+          1
+        ]
+      },
+      "cell": 10
+    },
+    {
+      "id": "e11",
+      "col": 3,
+      "row": 0,
+      "kind": "empty",
+      "region": "dials",
+      "cell": 11
+    }
+  ],
+  "matrix": [
+    [
+      "key",
+      "key",
+      "key",
+      "key"
+    ],
+    [
+      "key",
+      "key",
+      "key",
+      "key"
+    ],
+    [
+      "strip",
+      "strip",
+      "strip",
+      "strip"
+    ],
+    [
+      "dial",
+      "dial",
+      "dial",
+      "dial"
+    ]
+  ]
+}
+##### preview slot st
+{
+  "rev": 8,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "p1",
+  "index": 1,
+  "locked": false,
+  "page": "grid",
+  "folder": "st",
+  "back": true,
+  "cols": 4,
+  "rows": 1,
+  "tiles": [
+    {
+      "id": "v",
+      "col": 0,
+      "row": 0,
+      "kind": "dial",
+      "title": "V",
+      "icon": "volume-2",
+      "region": "dials",
+      "cell": 0
+    },
+    {
+      "id": "w",
+      "col": 1,
+      "row": 0,
+      "kind": "dial",
+      "title": "W",
+      "icon": "mic",
+      "region": "dials",
+      "cell": 1
+    },
+    {
+      "id": "st-e2",
+      "col": 2,
+      "row": 0,
+      "kind": "empty",
+      "region": "dials",
+      "cell": 2
+    },
+    {
+      "id": "st-e3",
+      "col": 3,
+      "row": 0,
+      "kind": "empty",
+      "region": "dials",
+      "cell": 3
+    }
+  ],
+  "matrix": [
+    [
+      "strip",
+      "strip",
+      "strip",
+      "strip"
+    ],
+    [
+      "dial",
+      "dial",
+      "dial",
+      "dial"
+    ]
+  ],
+  "slot": "stack"
+}
+##### preview slot wh
+{
+  "rev": 8,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "p1",
+  "index": 1,
+  "locked": false,
+  "page": "grid",
+  "folder": "wh",
+  "back": true,
+  "cols": 4,
+  "rows": 2,
+  "tiles": [
+    {
+      "id": "a",
+      "col": 0,
+      "row": 0,
+      "kind": "key",
+      "title": "A",
+      "icon": "rocket",
+      "cell": 0
+    },
+    {
+      "id": "np",
+      "col": 1,
+      "row": 0,
+      "kind": "key",
+      "title": "Song",
+      "icon": "data:image/png;base64,AAAA",
+      "cell": 1
+    },
+    {
+      "id": "c",
+      "col": 2,
+      "row": 0,
+      "kind": "key",
+      "title": "C",
+      "icon": "moon",
+      "cell": 2
+    },
+    {
+      "id": "wh-e3",
+      "col": 3,
+      "row": 0,
+      "kind": "empty",
+      "cell": 3
+    },
+    {
+      "id": "wh-e8",
+      "col": 0,
+      "row": 1,
+      "kind": "empty",
+      "cell": 8
+    },
+    {
+      "id": "wh-e9",
+      "col": 1,
+      "row": 1,
+      "kind": "empty",
+      "cell": 9
+    },
+    {
+      "id": "wh-e10",
+      "col": 2,
+      "row": 1,
+      "kind": "empty",
+      "cell": 10
+    },
+    {
+      "id": "wh-e11",
+      "col": 3,
+      "row": 1,
+      "kind": "empty",
+      "cell": 11
+    }
+  ],
+  "slot": "wheel"
+}
+##### preview slot tr
+{
+  "rev": 8,
+  "profiles": [
+    {
+      "id": "g",
+      "name": "Grid",
+      "icon": "grid"
+    },
+    {
+      "id": "p1",
+      "name": "P"
+    }
+  ],
+  "profile": "p1",
+  "index": 1,
+  "locked": false,
+  "page": "grid",
+  "folder": "tr",
+  "back": true,
+  "cols": 3,
+  "rows": 1,
+  "tiles": [
+    {
+      "id": "l1",
+      "col": 0,
+      "row": 0,
+      "kind": "key",
+      "title": "L1",
+      "icon": "arrow-left",
+      "cell": 0
+    },
+    {
+      "id": "pr",
+      "col": 1,
+      "row": 0,
+      "kind": "key",
+      "title": "9",
+      "icon": "check",
+      "cell": 1
+    },
+    {
+      "id": "r1",
+      "col": 2,
+      "row": 0,
+      "kind": "key",
+      "title": "R1",
+      "icon": "arrow-right",
+      "cell": 2
+    }
+  ],
+  "slot": "trigger"
+}

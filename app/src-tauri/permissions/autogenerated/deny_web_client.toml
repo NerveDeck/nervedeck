@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deny-web-client"
+description = "Enables the deny_web_client command without any pre-configured scope."
+commands.allow = ["deny_web_client"]
+
+[[permission]]
+identifier = "deny-deny-web-client"
+description = "Denies the deny_web_client command without any pre-configured scope."
+commands.deny = ["deny_web_client"]

@@ -1,0 +1,257 @@
+/* NerveDeck Daylight: a light overlay in the style of native macOS menus. White material, hairline
+   edges, soft layered shadows, and the hovered item filled with the system accent colour like a
+   selected menu item. NerveDeck's own theme (CC0-1.0). Colours come from theme.json. */
+
+/* WebKit (the macOS overlay window) exposes the user's accent colour; elsewhere it falls back to blue. */
+:root,
+:host {
+  --system-accent: #007aff;
+}
+@supports (color: -apple-system-control-accent) {
+  :root,
+  :host {
+    --system-accent: -apple-system-control-accent;
+  }
+}
+
+.menu-node {
+  --child-distance: 110px;
+  --center-size: 90px;
+  --child-size: 50px;
+  --connector-width: 3px;
+
+  /* The macOS sheet / popover curve. */
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --menu-transition: all 360ms var(--ease);
+  --fade: opacity 160ms ease;
+  --ring-distance: max(var(--child-distance), 10.5px * var(--sibling-count));
+
+  transition: var(--menu-transition);
+
+  &.child {
+    transform: translate(calc(var(--ring-distance) * var(--dir-x)), calc(var(--ring-distance) * var(--dir-y)));
+  }
+
+  &.active > .child.hovered {
+    transform: scale(1.06) translate(calc(var(--ring-distance) * var(--dir-x)), calc(var(--ring-distance) * var(--dir-y)));
+  }
+
+  &.dragged {
+    transition: none;
+  }
+
+  /* Material ----------------------------------------------------------------------- */
+
+  .material {
+    position: absolute;
+    border-radius: 50%;
+    background: var(--material-color);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    box-shadow:
+      inset 0 0 0 0.5px var(--edge-color),
+      inset 0 1px 0 var(--highlight-color),
+      0 1px 2px var(--shadow-near-color),
+      0 8px 24px var(--shadow-far-color);
+    transition: var(--menu-transition), background-color 100ms ease;
+    z-index: 1;
+  }
+
+  .icon-container {
+    color: var(--icon-color);
+    opacity: 0;
+    transition: var(--fade), color 100ms ease;
+  }
+
+  &.active > .material,
+  &.parent > .material,
+  &.child > .material {
+    & > .icon-container {
+      opacity: 1;
+    }
+  }
+
+  &.active > .material {
+    top: calc(var(--center-size) / -2);
+    left: calc(var(--center-size) / -2);
+    width: var(--center-size);
+    height: var(--center-size);
+  }
+
+  &.active:has(> .hovered) > .material > .icon-container {
+    opacity: 0;
+  }
+
+  &.parent > .material,
+  &.child > .material {
+    top: calc(var(--child-size) / -2);
+    left: calc(var(--child-size) / -2);
+    width: var(--child-size);
+    height: var(--child-size);
+  }
+
+  /* Hovered: filled with the accent, like a selected menu item. */
+  &.child.hovered > .material,
+  &.parent.hovered > .material {
+    background: var(--accent-color, var(--system-accent));
+    box-shadow:
+      inset 0 0 0 0.5px rgba(0, 0, 0, 0.08),
+      0 2px 6px var(--shadow-near-color),
+      0 10px 28px var(--shadow-far-color);
+
+    & > .icon-container {
+      color: var(--icon-selected-color);
+    }
+
+    /* A Lucide glyph is drawn once in icon-ink (dark): on the accent it turns white. Pictures keep theirs. */
+    & img.icon-glyph {
+      filter: brightness(0) invert(1);
+    }
+  }
+
+  &.active.hovered > .material {
+    background: var(--material-hover-color);
+  }
+
+  &.hovered.clicked > .material {
+    transform: scale(0.93);
+  }
+
+  /* Connectors --------------------------------------------------------------------- */
+
+  .connector {
+    height: var(--connector-width);
+    top: calc(var(--connector-width) / -2);
+    border-radius: 2px;
+    background: var(--line-color);
+    transition: var(--menu-transition);
+  }
+
+  &:has(.dragged) > .connector {
+    transition: none;
+  }
+
+  &.active > .connector {
+    background: var(--accent-color, var(--system-accent));
+  }
+}
+
+
+/* Dynamic rings (plugin-filled, often many items): the center grows with the
+   ring (the engine sets --dynamic-center-size from theme.json `dynamicCenter`)
+   so the hovered item's title and content get room. ------------------------- */
+
+.menu-node.dynamic-menu.active > .material {
+  --center-size: var(--dynamic-center-size, 92px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  & > .icon-container {
+    width: 92px;
+  }
+}
+
+/* ── Dial items: a gear edge ──
+   A dial reads as a knob: its item (and the knob of an open scale) has a cog outline
+   instead of the plain disc. The disc itself goes clear; ::before fills the gear and ::after
+   strokes its edge, both cut by an SVG mask (only the mask's alpha counts, so the colours
+   stay theme variables). */
+
+.menu-node.dial-menu {
+  --gear-shape: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='M43.86 8.45L45.44 1.72A48.5 48.5 0 0 1 54.56 1.72L56.14 8.45A42 42 0 0 1 65.46 10.95L70.19 5.90A48.5 48.5 0 0 1 78.10 10.47L76.09 17.08A42 42 0 0 1 82.92 23.91L89.53 21.90A48.5 48.5 0 0 1 94.10 29.81L89.05 34.54A42 42 0 0 1 91.55 43.86L98.28 45.44A48.5 48.5 0 0 1 98.28 54.56L91.55 56.14A42 42 0 0 1 89.05 65.46L94.10 70.19A48.5 48.5 0 0 1 89.53 78.10L82.92 76.09A42 42 0 0 1 76.09 82.92L78.10 89.53A48.5 48.5 0 0 1 70.19 94.10L65.46 89.05A42 42 0 0 1 56.14 91.55L54.56 98.28A48.5 48.5 0 0 1 45.44 98.28L43.86 91.55A42 42 0 0 1 34.54 89.05L29.81 94.10A48.5 48.5 0 0 1 21.90 89.53L23.91 82.92A42 42 0 0 1 17.08 76.09L10.47 78.10A48.5 48.5 0 0 1 5.90 70.19L10.95 65.46A42 42 0 0 1 8.45 56.14L1.72 54.56A48.5 48.5 0 0 1 1.72 45.44L8.45 43.86A42 42 0 0 1 10.95 34.54L5.90 29.81A48.5 48.5 0 0 1 10.47 21.90L17.08 23.91A42 42 0 0 1 23.91 17.08L21.90 10.47A48.5 48.5 0 0 1 29.81 5.90L34.54 10.95A42 42 0 0 1 43.86 8.45Z' fill='%23000'/></svg>");
+  --gear-edge: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='M43.86 8.45L45.44 1.72A48.5 48.5 0 0 1 54.56 1.72L56.14 8.45A42 42 0 0 1 65.46 10.95L70.19 5.90A48.5 48.5 0 0 1 78.10 10.47L76.09 17.08A42 42 0 0 1 82.92 23.91L89.53 21.90A48.5 48.5 0 0 1 94.10 29.81L89.05 34.54A42 42 0 0 1 91.55 43.86L98.28 45.44A48.5 48.5 0 0 1 98.28 54.56L91.55 56.14A42 42 0 0 1 89.05 65.46L94.10 70.19A48.5 48.5 0 0 1 89.53 78.10L82.92 76.09A42 42 0 0 1 76.09 82.92L78.10 89.53A48.5 48.5 0 0 1 70.19 94.10L65.46 89.05A42 42 0 0 1 56.14 91.55L54.56 98.28A48.5 48.5 0 0 1 45.44 98.28L43.86 91.55A42 42 0 0 1 34.54 89.05L29.81 94.10A48.5 48.5 0 0 1 21.90 89.53L23.91 82.92A42 42 0 0 1 17.08 76.09L10.47 78.10A48.5 48.5 0 0 1 5.90 70.19L10.95 65.46A42 42 0 0 1 8.45 56.14L1.72 54.56A48.5 48.5 0 0 1 1.72 45.44L8.45 43.86A42 42 0 0 1 10.95 34.54L5.90 29.81A48.5 48.5 0 0 1 10.47 21.90L17.08 23.91A42 42 0 0 1 23.91 17.08L21.90 10.47A48.5 48.5 0 0 1 29.81 5.90L34.54 10.95A42 42 0 0 1 43.86 8.45Z' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'/></svg>");
+}
+
+.menu-node.dial-menu > .material,
+.menu-node.dial-menu.hovered > .material {
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  /* The shadow follows the gear (box-shadow would stay round). */
+  filter: drop-shadow(0 1px 1px var(--shadow-near-color)) drop-shadow(0 6px 10px var(--shadow-far-color));
+}
+
+.menu-node.dial-menu > .material::before,
+.menu-node.dial-menu > .material::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--gear-fill);
+  -webkit-mask: var(--gear-shape) center / 100% 100% no-repeat;
+  mask: var(--gear-shape) center / 100% 100% no-repeat;
+  transition: background-color 120ms ease;
+}
+
+.menu-node.dial-menu > .material::after {
+  background: var(--gear-line);
+  -webkit-mask-image: var(--gear-edge);
+  mask-image: var(--gear-edge);
+}
+
+.menu-node.dial-menu > .material {
+  --gear-fill: var(--material-color);
+  --gear-line: var(--edge-color);
+}
+
+.menu-node.dial-menu.child.hovered > .material,
+.menu-node.dial-menu.parent.hovered > .material {
+  --gear-fill: var(--accent-color, var(--system-accent));
+  --gear-line: rgba(0, 0, 0, 0.08);
+}
+
+.menu-node.dial-menu.active.hovered > .material {
+  --gear-fill: var(--material-hover-color);
+}
+
+/* Center text -------------------------------------------------------------------------- */
+
+.center-text {
+  color: var(--text-color);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: -0.005em;
+  transition: var(--fade);
+}
+
+/* Selection wedges ------------------------------------------------------------------------ */
+
+.selection-wedges {
+  mask: radial-gradient(circle at var(--center-x) var(--center-y), #000 96px, transparent 50%);
+  background: var(--wedge-color);
+
+  &.hovered {
+    --width: calc(var(--end-angle) - var(--start-angle));
+    background: conic-gradient(
+      from var(--start-angle) at var(--center-x) var(--center-y),
+      var(--wedge-highlight-color) var(--width),
+      var(--wedge-color) var(--width)
+    );
+  }
+}
+
+.wedge-separators .separator {
+  background: linear-gradient(90deg, transparent 46px, var(--line-color) 46px, transparent 160px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-node,
+  .menu-node .material {
+    transition: none;
+  }
+}
+
+/* The open dial (overlay.css .nd-dial): the menu material, its ink and the accent. */
+.nd-dial {
+  --lit: var(--accent-color, var(--system-accent));
+  --ink: var(--text-color);
+  --dim: rgba(0, 0, 0, 0.38);
+  background: var(--material-color);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: inset 0 0 0 0.5px var(--edge-color), 0 2px 6px var(--shadow-near-color), 0 10px 28px var(--shadow-far-color);
+}

@@ -1,0 +1,5 @@
+# NerveDeck reads keyboards, mice and macro pads through evdev so overlay keybinds
+# work under X11 and every Wayland compositor. uaccess gives the user logged in
+# at the seat an ACL on the input devices; logind applies it immediately, so no
+# `input` group membership (and no re-login) is needed.
+SUBSYSTEM=="input", KERNEL=="event*", TAG+="uaccess"

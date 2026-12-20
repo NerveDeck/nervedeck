@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-execute-dynamic-slice"
+description = "Enables the execute_dynamic_slice command without any pre-configured scope."
+commands.allow = ["execute_dynamic_slice"]
+
+[[permission]]
+identifier = "deny-execute-dynamic-slice"
+description = "Denies the execute_dynamic_slice command without any pre-configured scope."
+commands.deny = ["execute_dynamic_slice"]

@@ -1,0 +1,10 @@
+# pacman's udev hook reloads and triggers the rules in /usr/lib/udev/rules.d;
+# uinput still has to be loaded for the virtual keyboard until the next boot
+# (modules-load.d covers boots after that).
+post_install() {
+  modprobe uinput 2>/dev/null || true
+}
+
+post_upgrade() {
+  post_install
+}

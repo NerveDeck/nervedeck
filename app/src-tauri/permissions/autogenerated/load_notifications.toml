@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-notifications"
+description = "Enables the load_notifications command without any pre-configured scope."
+commands.allow = ["load_notifications"]
+
+[[permission]]
+identifier = "deny-load-notifications"
+description = "Denies the load_notifications command without any pre-configured scope."
+commands.deny = ["load_notifications"]

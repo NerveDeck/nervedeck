@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fetch-overlay-theme-registry"
+description = "Enables the fetch_overlay_theme_registry command without any pre-configured scope."
+commands.allow = ["fetch_overlay_theme_registry"]
+
+[[permission]]
+identifier = "deny-fetch-overlay-theme-registry"
+description = "Denies the fetch_overlay_theme_registry command without any pre-configured scope."
+commands.deny = ["fetch_overlay_theme_registry"]

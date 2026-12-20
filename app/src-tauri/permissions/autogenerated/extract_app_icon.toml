@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-extract-app-icon"
+description = "Enables the extract_app_icon command without any pre-configured scope."
+commands.allow = ["extract_app_icon"]
+
+[[permission]]
+identifier = "deny-extract-app-icon"
+description = "Denies the extract_app_icon command without any pre-configured scope."
+commands.deny = ["extract_app_icon"]

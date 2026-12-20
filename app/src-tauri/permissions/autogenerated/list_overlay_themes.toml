@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-overlay-themes"
+description = "Enables the list_overlay_themes command without any pre-configured scope."
+commands.allow = ["list_overlay_themes"]
+
+[[permission]]
+identifier = "deny-list-overlay-themes"
+description = "Denies the list_overlay_themes command without any pre-configured scope."
+commands.deny = ["list_overlay_themes"]

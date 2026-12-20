@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>NerveDeck controls Finder, Terminal and System Events to run actions such as Empty Trash, Shut Down and Run in Terminal, and asks Finder which files are selected for actions that use them.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>NerveDeck accepts connections from your phone on the local network so it can be used as a control deck.</string>
+</dict>
+</plist>
