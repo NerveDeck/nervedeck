@@ -118,7 +118,7 @@ function UpdatesGroup({ autoUpdates, onAutoUpdatesChange }) {
   const line = !status.supported ? t.unsupported
     : phase === "checking" ? t.checking
     : phase === "up_to_date" ? t.up_to_date.replace("{v}", status.current)
-    : phase === "available" ? (status.action === "store" ? t.available_store : t.available.replace("{v}", v))
+    : phase === "available" ? t.available.replace("{v}", v)
     : phase === "downloading" ? (v ? t.downloading.replace("{v}", v) : t.installing)
     : phase === "ready" ? t.ready.replace("{v}", v)
     : phase === "error" ? withError(t.error, status.error)
@@ -232,7 +232,7 @@ function AboutGroup() {
       const plugins = (JSON.parse(await api.getPlugins()).plugins ?? [])
         .map((p) => `${p.manifest?.name ?? p.manifest?.id} ${p.manifest?.version ?? ""}`.trim());
       const text = [
-        `NerveDeck ${d.version} (${d.packaged ? "packaged" : "unpackaged"})`,
+        `NerveDeck ${d.version}`,
         d.os,
         `Plugins: ${plugins.join(", ") || "none"}`,
         "--- last log lines ---",

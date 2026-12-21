@@ -1049,7 +1049,6 @@ const en = {
     up_to_date:         "NerveDeck {v} is the latest version",
     not_checked:        "Version {v}",
     available:          "Version {v} is available",
-    available_store:    "An update is waiting in the Microsoft Store",
     downloading:        "Downloading {v}…",
     ready:              "Version {v} is ready, restart to finish",
     error:              "Couldn't check for updates. {err}",
@@ -1069,7 +1068,6 @@ const en = {
     move_button:        "Move",
     toast_ready:        "NerveDeck {v} is ready to install.",
     toast_available:    "NerveDeck {v} is available.",
-    toast_available_store: "A NerveDeck update is waiting in the Microsoft Store.",
     toast_view:         "View",
   },
 

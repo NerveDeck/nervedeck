@@ -8,7 +8,7 @@ NerveDeck is free software (GNU AGPL 3.0). It has no accounts, no telemetry and 
 
 | System | How |
 |---|---|
-| **Windows** | From the Microsoft Store (search for NerveDeck), or `winget install --source msstore NerveDeck`. The Store keeps it up to date. |
+| **Windows** 10+ (x64) | Download `NerveDeck_<version>_x64-setup.exe` from the [latest release](https://github.com/NerveDeck/nervedeck/releases/latest). It installs for your user only and the app updates itself from GitHub. The installer is unsigned, so Windows SmartScreen may warn: choose "More info", then "Run anyway". |
 | **macOS** 13+ (Apple silicon and Intel) | `curl -fsSL https://raw.githubusercontent.com/NerveDeck/nervedeck/master/install.sh \| sh` |
 | **Linux** x86_64, GNOME or KDE Plasma (deb, rpm or Arch) | the same command |
 

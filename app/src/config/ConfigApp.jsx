@@ -247,13 +247,12 @@ export function ConfigApp() {
       const st = ev.payload ?? {};
       if (st.phase !== "available" && st.phase !== "ready") return;
       // Auto-download on macOS: skip "available", the "ready" toast follows.
-      if (st.phase === "available" && st.action === "install" && appSettingsRef.current.updates?.auto !== false && !st.move_to_applications) return;
+      if (IS_MAC && st.phase === "available" && st.action === "install" && appSettingsRef.current.updates?.auto !== false && !st.move_to_applications) return;
       const key = `${st.phase}:${st.version ?? st.action}`;
       if (seen.has(key)) return;
       seen.add(key);
       const t = strings.updates;
       const msg = st.phase === "ready" ? t.toast_ready.replace("{v}", st.version)
-        : st.action === "store" ? t.toast_available_store
         : t.toast_available.replace("{v}", st.version ?? "");
       sonnerToast.info(msg, {
         duration: 15000,

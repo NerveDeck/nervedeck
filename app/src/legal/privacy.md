@@ -14,8 +14,8 @@ you to paste where you choose.
 
 ## What the app connects to
 
-- **Updates** (macOS and Linux): the app asks GitHub for the latest release of
-  `NerveDeck/nervedeck` and downloads it from GitHub. On Windows, the Microsoft Store delivers updates.
+- **Updates**: the app asks GitHub for the latest release of
+  `NerveDeck/nervedeck` and downloads it from GitHub.
 - **Plugin and theme registry**: when you open those pages the app downloads the list from GitHub Pages
   (`nervedeck.github.io`) and the files from GitHub releases. The Stream Deck plugin catalogue comes from
   the OpenAction project (`openactionapi.github.io`).

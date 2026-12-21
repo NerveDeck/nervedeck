@@ -1,8 +1,8 @@
 # NerveDeck — working rules
 
 NerveDeck is a Tauri app (Rust backend in `crates/` and `app/src-tauri/`, React UI in `app/src/`) for
-**Windows, macOS and Linux**. Releases: `.github/workflows/release.yml` (GitHub releases and `install.sh`;
-the Microsoft Store for Windows).
+**Windows, macOS and Linux**. Releases: `.github/workflows/release.yml` (GitHub releases; `install.sh` on macOS and Linux,
+the unsigned NSIS installer on Windows).
 
 ## Rule 1: keystrokes are the last resort
 
