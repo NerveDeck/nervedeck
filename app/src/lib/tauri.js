@@ -146,7 +146,7 @@ export const api = {
   // ── Updates (updates.rs) ───────────────────────────────────────────────────
   /// `{ phase, current, version, notes, action, url, error, move_to_applications, supported }`.
   /// `phase`: idle | checking | up_to_date | available | downloading | ready | error.
-  /// `action`: "install" (macOS in place) | "store" | "open" (a download link). Changes also
+  /// `action`: "install" (macOS: swap the bundle; Windows: run the installer) | "package" (Linux) | "open" (a download link). Changes also
   /// arrive as the `update-status` event.
   getUpdateStatus: () => invoke("get_update_status"),
   /// Check now; resolves with the new status. Rejects in builds without updates.

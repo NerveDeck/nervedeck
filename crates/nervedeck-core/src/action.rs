@@ -142,7 +142,7 @@ fn execute_inner(action: &ActionDef) -> Result<()> {
             "Plugin: {:?} {:?} (cwd={:?})",
             action.executable, action.params, action.cwd
         );
-        // Third-party program: under the Shell, outside NerveDeck's MSIX package and process tree.
+        // Third-party program: under the Shell, outside NerveDeck's process tree.
         #[cfg(target_os = "windows")]
         nervedeck_os::launch::run(
             &action.executable,
@@ -172,10 +172,10 @@ fn execute_inner(action: &ActionDef) -> Result<()> {
 // ── LaunchApp ─────────────────────────────────────────────────────────────────
 
 /// Start `path` as the desktop's own launcher would (`nervedeck_os::launch`), never as NerveDeck's
-/// child: Windows creates it under Explorer with Explorer's token (outside NerveDeck's package,
+/// child: Windows creates it under Explorer with Explorer's token (outside NerveDeck's process tree,
 /// with a fresh user environment), macOS goes through LaunchServices, Linux through `gio launch`
 /// or a systemd scope of its own. A spawned child would be grouped under NerveDeck in Task Manager,
-/// run inside its MSIX package and environment, and on macOS start a second copy of a running app.
+/// run inside its environment, and on macOS start a second copy of a running app.
 /// `cwd`, when given, is the folder to start in (apps such as OBS find their files relative to it).
 fn launch_app(path: &str, args: &[String], cwd: Option<&str>) -> Result<()> {
     info!("LaunchApp: {:?} {:?} cwd={:?}", path, args, cwd);
@@ -944,8 +944,7 @@ fn run_command(command: &str, visible: bool) -> Result<()> {
         if !env.is_empty() {
             args.insert(0, "/V:ON".into()); // delayed expansion reads the values after parsing
         }
-        // Under the Shell, like a Start menu launch: outside NerveDeck's MSIX package (so the
-        // command's files and registry writes are the user's real ones) and its process tree.
+        // Under the Shell, like a Start menu launch: outside NerveDeck's process tree.
         let shell = std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".into());
         run(&shell, &args, None, console, &env).map_err(|e| anyhow::anyhow!("failed to run command {command:?}: {e}"))?;
     }

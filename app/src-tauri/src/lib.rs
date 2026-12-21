@@ -52,7 +52,8 @@ mod mcp;
 #[cfg(target_os = "macos")]
 mod macos_window;
 mod native_compiler;
-mod packaging;
+#[cfg(target_os = "windows")]
+mod win_startup;
 mod updates;
 mod plugins;
 mod noise_link;
@@ -697,9 +698,6 @@ pub fn run() {
             let start_minimized = settings["start_minimized"].as_bool().unwrap_or(false);
             // Settings → "Don't let built-in actions read the selection or clipboard".
             nervedeck_core::placeholders::set_private(settings["private_context"].as_bool().unwrap_or(false));
-            #[cfg(target_os = "windows")]
-            let started_by_login = packaging::launched_by_startup_task();
-            #[cfg(not(target_os = "windows"))]
             let started_by_login = std::env::args().any(|a| a == "--autostart");
             // Linux: without the AppIndicator library there's no tray to come back
             // from, so never start hidden (a relaunch shows the window too).

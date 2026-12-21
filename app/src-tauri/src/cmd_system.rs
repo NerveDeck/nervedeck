@@ -479,7 +479,6 @@ pub fn get_diagnostics() -> serde_json::Value {
     serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "os": os,
-        "packaged": crate::packaging::is_packaged(),
         "log_tail": log_tail,
     })
 }
@@ -487,10 +486,8 @@ pub fn get_diagnostics() -> serde_json::Value {
 /// Return `true` if NerveDeck is registered to start on login.
 #[tauri::command]
 pub async fn get_autostart() -> bool {
-    // Async command + blocking thread: the WinRT calls block on a callback that a
-    // sync command's main (STA) thread can never receive.
     #[cfg(target_os = "windows")]
-    return tauri::async_runtime::spawn_blocking(crate::packaging::startup_enabled).await.unwrap_or(false);
+    return crate::win_startup::startup_enabled();
     #[cfg(not(target_os = "windows"))]
     launch_agent::exists()
 }
@@ -500,9 +497,7 @@ pub async fn get_autostart() -> bool {
 pub async fn set_autostart(enabled: bool) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        tauri::async_runtime::spawn_blocking(move || crate::packaging::set_startup(enabled))
-            .await
-            .map_err(|e| e.to_string())??;
+        crate::win_startup::set_startup(enabled)?;
         log::info!("Autostart {}", if enabled { "enabled" } else { "disabled" });
         Ok(())
     }
@@ -670,15 +665,8 @@ pub fn get_mcp_setup(app: AppHandle) -> serde_json::Value {
     })
 }
 
-/// A path that keeps working after updates: the MSIX execution alias on Windows (the package
-/// folder changes with every version), the AppImage file rather than its temporary mount on Linux.
+/// A path that keeps working after updates: the AppImage file rather than its temporary mount on Linux.
 fn mcp_command() -> String {
-    #[cfg(target_os = "windows")]
-    if crate::packaging::is_packaged() {
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            return std::path::Path::new(&local).join("Microsoft").join("WindowsApps").join("nervedeck.exe").display().to_string();
-        }
-    }
     #[cfg(target_os = "linux")]
     if let Some(image) = std::env::var_os("APPIMAGE") {
         return std::path::PathBuf::from(image).display().to_string();

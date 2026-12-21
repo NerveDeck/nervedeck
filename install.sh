@@ -14,7 +14,7 @@
 #
 # macOS: NerveDeck.app goes to /Applications (or ~/Applications without write access there).
 # Linux (x86_64, GNOME or KDE): the .deb (apt), .rpm (dnf/zypper) or Arch package (pacman).
-# Windows: install NerveDeck from the Microsoft Store instead.
+# Windows: download the installer from the latest release page instead.
 set -eu
 
 REPO="NerveDeck/nervedeck"
@@ -207,7 +207,7 @@ esac
 
 case "$OS" in
   Darwin | Linux) ;;
-  *) fail "on Windows, install NerveDeck from the Microsoft Store" ;;
+  *) fail "on Windows, download NerveDeck_<version>_x64-setup.exe from https://github.com/$REPO/releases/latest" ;;
 esac
 
 if [ -n "${NERVEDECK_VERSION:-}" ]; then

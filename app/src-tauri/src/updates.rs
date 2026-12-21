@@ -4,9 +4,9 @@
 //!   downloaded, checked against the release's `SHA256SUMS.txt`, unpacked next to the running bundle
 //!   and swapped in on restart (or on quit). Builds are ad-hoc signed, so there is no signature to
 //!   check beyond the checksum.
-//! - **Windows (Store package):** we ask the Store whether an update is waiting; applying it runs
-//!   `winget upgrade --source msstore`, or opens the Store page when that fails. Builds that aren't
-//!   the Store package don't check.
+//! - **Windows:** the latest release's `NerveDeck_<version>_x64-setup.exe` (the per-user NSIS
+//!   installer) is downloaded, checked against `SHA256SUMS.txt` and run silently once the app has
+//!   quit; it relaunches the new version. The installer is unsigned, like every build.
 //! - **Linux:** the package manager that owns our binary picks the release's `.deb`, `.rpm` or
 //!   `.pkg.tar.zst`; applying downloads it, checks it against `SHA256SUMS.txt` and installs it through
 //!   `pkexec` (one polkit prompt), then restarts. Not installed from a package: a link to the release.
@@ -21,19 +21,17 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// `owner/repo` whose GitHub releases are the updates.
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 const REPO: &str = match option_env!("NERVEDECK_RELEASES_REPO") {
     Some(r) if !r.is_empty() => r,
     _ => "NerveDeck/nervedeck",
 };
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 const SUMS: &str = "SHA256SUMS.txt";
 const FIRST_CHECK: Duration = Duration::from_secs(20);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 
 #[derive(Serialize, Clone, Default, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // Downloading/Ready: macOS only
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // Ready: macOS only
 pub enum Phase {
     #[default]
     Idle,
@@ -53,14 +51,14 @@ pub struct Status {
     pub current: String,
     pub version: Option<String>,
     pub notes: Option<String>,
-    /// `install` (macOS in place), `store` (winget, else the Store page), `package` (Linux: the
+    /// `install` (macOS: swap the bundle; Windows: run the installer), `package` (Linux: the
     /// distro package through the package manager), `open` (open `url`, the release page).
     pub action: Option<&'static str>,
     pub url: Option<String>,
     pub error: Option<String>,
     /// macOS: running from the dmg or a translocated copy, where an in-place update can't work.
     pub move_to_applications: bool,
-    /// False for dev builds and Windows builds that aren't the Store package.
+    /// False for dev builds.
     pub supported: bool,
 }
 
@@ -71,6 +69,8 @@ pub struct UpdateState {
     pending: Mutex<Option<mac::Pending>>,
     #[cfg(target_os = "linux")]
     package: Mutex<Option<linux::Package>>,
+    #[cfg(target_os = "windows")]
+    installer: Mutex<Option<win::Installer>>,
 }
 
 fn set<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce(&mut Status)) {
@@ -84,7 +84,6 @@ fn set<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce(&mut Status)) {
 }
 
 /// `1.2.10` > `1.2.9`; pre-release suffixes are ignored.
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn newer(candidate: &str, current: &str) -> bool {
     nervedeck_core::plugin::version_newer(candidate, current)
 }
@@ -97,22 +96,17 @@ fn auto_install() -> bool {
 
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
     app.manage(UpdateState::default());
-    // The Windows app updates through the Store; a build that isn't the Store package has no route.
-    #[cfg(target_os = "windows")]
-    let supported = crate::packaging::is_packaged();
-    #[cfg(not(target_os = "windows"))]
-    let supported = true;
     #[cfg(target_os = "macos")]
     let move_to_applications = mac::needs_move();
     #[cfg(not(target_os = "macos"))]
     let move_to_applications = false;
     set(app, |s| {
         s.current = app.package_info().version.to_string();
-        s.supported = supported && !cfg!(debug_assertions);
+        s.supported = !cfg!(debug_assertions);
         s.move_to_applications = move_to_applications;
     });
-    if cfg!(debug_assertions) || !supported {
-        return; // dev builds and unpackaged Windows builds never check
+    if cfg!(debug_assertions) {
+        return; // dev builds never check
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -150,17 +144,7 @@ async fn check_os<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 async fn check_os<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    let found = tauri::async_runtime::spawn_blocking(win::store_has_update).await.map_err(|e| e.to_string())??;
-    set(app, |s| match found {
-        true => {
-            s.phase = Phase::Available;
-            s.version = None; // the Store doesn't say which version
-            s.action = Some("store");
-            s.url = Some(win::store_url());
-        }
-        false => s.phase = Phase::UpToDate,
-    });
-    Ok(())
+    win::check(app).await
 }
 
 #[cfg(target_os = "linux")]
@@ -193,7 +177,6 @@ async fn check_os<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 
 /// The newest published release: its version (tag without `v`), notes, page and files.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(crate) struct Release {
     pub version: String,
     pub notes: Option<String>,
@@ -202,7 +185,6 @@ pub(crate) struct Release {
     pub assets: Vec<(String, String)>,
 }
 
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 impl Release {
     pub fn asset(&self, name: &str) -> Option<&str> {
         self.assets.iter().find(|(n, _)| n == name).map(|(_, u)| u.as_str())
@@ -215,7 +197,6 @@ impl Release {
 }
 
 /// A `releases/latest` answer. None when it has no tag.
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn parse_release(v: &serde_json::Value) -> Option<Release> {
     let tag = v["tag_name"].as_str().filter(|t| !t.is_empty())?;
     let assets = v["assets"]
@@ -235,7 +216,6 @@ fn parse_release(v: &serde_json::Value) -> Option<Release> {
 }
 
 /// `<sha256>  <file>` lines (sha256sum / shasum output; `*` marks binary mode) → the file's digest.
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn sha256_in(sums: &str, file: &str) -> Option<String> {
     sums.lines().find_map(|line| {
         let (hash, name) = line.trim().split_once(char::is_whitespace)?;
@@ -244,13 +224,11 @@ fn sha256_in(sums: &str, file: &str) -> Option<String> {
     })
 }
 
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn user_agent() -> String {
     format!("NerveDeck/{}", env!("CARGO_PKG_VERSION"))
 }
 
 /// The newest published release, or None when the repository has none yet.
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 async fn latest_release() -> Result<Option<Release>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let res = crate::http()
@@ -270,14 +248,12 @@ async fn latest_release() -> Result<Option<Release>, String> {
 }
 
 /// The SHA-256 the release's `SHA256SUMS.txt` gives for `file`.
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 async fn release_sha256(release: &Release, file: &str) -> Result<String, String> {
     let url = release.asset(SUMS).ok_or_else(|| format!("The release has no {SUMS}, so its files can't be checked."))?;
     let sums = download(url, Duration::from_secs(20)).await?;
     sha256_in(&String::from_utf8_lossy(&sums), file).ok_or_else(|| format!("{SUMS} doesn't list {file}."))
 }
 
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 async fn download(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
     let res = crate::http()
         .get(url)
@@ -291,7 +267,6 @@ async fn download(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
 }
 
 /// `bytes` match the expected lowercase hex SHA-256.
-#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn sha256_ok(bytes: &[u8], expected: &str) -> bool {
     use sha2::{Digest, Sha256};
     let digest: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
@@ -320,8 +295,9 @@ pub async fn check_for_update(app: AppHandle) -> Result<Status, String> {
     Ok(get_update_status(app))
 }
 
-/// macOS: install the update (downloading it first if needed) and restart. Windows: winget, else
-/// the Store page. Linux: install the package and restart. Otherwise open the download link.
+/// macOS: swap in the update (downloading it first if needed) and restart. Windows: download the
+/// installer, run it once the app has quit. Linux: install the package and restart. Otherwise open
+/// the download link.
 #[tauri::command]
 pub async fn apply_update(app: AppHandle) -> Result<(), String> {
     let status = get_update_status(app.clone());
@@ -337,14 +313,12 @@ pub async fn apply_update(app: AppHandle) -> Result<(), String> {
             result
         }
         #[cfg(target_os = "windows")]
-        Some("store") => {
-            set(&app, |s| s.phase = Phase::Downloading);
-            let upgraded = tauri::async_runtime::spawn_blocking(win::winget_upgrade).await.unwrap_or(false);
-            if upgraded {
-                app.restart();
+        Some("install") => {
+            let result = win::install_and_restart(&app).await;
+            if result.is_err() {
+                set(&app, |s| s.phase = Phase::Available);
             }
-            set(&app, |s| s.phase = Phase::Available);
-            nervedeck_core::action::open_target(&win::store_url()).map_err(|e| e.to_string())
+            result
         }
         Some(_) => {
             let url = status.url.ok_or("No download link for this update.")?;
@@ -376,53 +350,76 @@ pub fn on_exit<R: Runtime>(app: &AppHandle<R>) {
 
 #[cfg(target_os = "windows")]
 mod win {
-    use windows::Services::Store::StoreContext;
+    use super::{download, latest_release, newer, release_sha256, set, sha256_ok, Phase, UpdateState};
+    use std::os::windows::process::CommandExt;
+    use std::time::Duration;
+    use tauri::{AppHandle, Manager, Runtime};
 
-    /// The Store product id (Partner Center → Product identity → Store ID), set at build time.
-    fn store_id() -> Option<&'static str> {
-        option_env!("NERVEDECK_STORE_ID").filter(|id| !id.trim().is_empty())
+    /// A verified-to-be-listed installer: downloaded and checked only when the user applies it.
+    #[derive(Clone, Debug)]
+    pub struct Installer {
+        pub url: String,
+        pub sha256: String,
+        pub name: String,
     }
 
-    pub fn store_url() -> String {
-        match store_id() {
-            Some(id) => format!("ms-windows-store://pdp/?ProductId={id}"),
-            None => "ms-windows-store://downloadsandupdates".into(),
-        }
+    /// The release file for Windows: the x64 NSIS installer.
+    pub fn is_setup(name: &str) -> bool {
+        name.starts_with("NerveDeck_") && name.ends_with("_x64-setup.exe") && !name.contains(['/', '\\'])
     }
 
-    /// `winget upgrade` from the Store source, without a console window. False when winget is
-    /// missing, there's no Store id, or it fails (the caller then opens the Store page).
-    /// Blocking.
-    pub fn winget_upgrade() -> bool {
-        use std::os::windows::process::CommandExt;
+    pub async fn check<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+        let current = app.package_info().version.to_string();
+        let Some(release) = latest_release().await?.filter(|r| newer(&r.version, &current)) else {
+            set(app, |s| s.phase = Phase::UpToDate);
+            return Ok(());
+        };
+        let installer = match release.find(is_setup).filter(|_| std::env::consts::ARCH == "x86_64") {
+            Some((name, url)) => Some(Installer { sha256: release_sha256(&release, &name).await?, url, name }),
+            None => None, // a release without a Windows build: point at it
+        };
+        let action = if installer.is_some() { "install" } else { "open" };
+        set(app, |s| {
+            s.phase = Phase::Available;
+            s.version = Some(release.version.clone());
+            s.notes = release.notes.clone();
+            s.action = Some(action);
+            s.url = Some(release.page.clone());
+        });
+        *app.state::<UpdateState>().installer.lock().unwrap() = installer;
+        Ok(())
+    }
+
+    /// Download, verify, then quit and let the installer replace the running files: a detached
+    /// `cmd` waits a moment for this process to exit, runs the installer silently (per-user, so no
+    /// prompt) and starts the app again from the same folder.
+    pub async fn install_and_restart<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let Some(id) = store_id() else { return false };
-        let status = std::process::Command::new("winget")
-            .args(["upgrade", "--id", id, "--exact", "--source", "msstore", "--silent", "--disable-interactivity"])
-            .args(["--accept-package-agreements", "--accept-source-agreements"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status();
-        match status {
-            Ok(s) if s.success() => true,
-            Ok(s) => {
-                log::warn!("winget upgrade failed ({s}); opening the Store");
-                false
-            }
-            Err(e) => {
-                log::warn!("winget isn't available ({e}); opening the Store");
-                false
-            }
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        let installer = app.state::<UpdateState>().installer.lock().unwrap().clone().ok_or("No update is available.")?;
+        set(app, |s| s.phase = Phase::Downloading);
+        let bytes = download(&installer.url, Duration::from_secs(600)).await?;
+        if !sha256_ok(&bytes, &installer.sha256) {
+            return Err("The download is damaged (checksum mismatch). Try again later.".into());
         }
-    }
-
-    /// Asks the Store whether an update for this package is waiting. Blocking (WinRT `.get()`).
-    pub fn store_has_update() -> Result<bool, String> {
-        let ctx = StoreContext::GetDefault().map_err(|e| e.to_string())?;
-        let updates = ctx
-            .GetAppAndOptionalStorePackageUpdatesAsync()
-            .and_then(|op| op.get())
-            .map_err(|e| format!("The Microsoft Store didn't answer ({e})"))?;
-        Ok(updates.Size().map_err(|e| e.to_string())? > 0)
+        let dir = tempfile::Builder::new().prefix("nervedeck-update-").tempdir().map_err(|e| format!("Couldn't save the update: {e}"))?;
+        let setup = dir.path().join(&installer.name);
+        std::fs::write(&setup, &bytes).map_err(|e| format!("Couldn't save the update: {e}"))?;
+        let setup = setup.display().to_string();
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
+        // cmd strips the outer quotes of /C "<line>"; ping is the delay (timeout needs a console).
+        let line = format!("\"ping -n 3 127.0.0.1 >nul & \"{setup}\" /S & start \"\" \"{exe}\"\"");
+        let shell = std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".into());
+        std::process::Command::new(shell)
+            .raw_arg("/C")
+            .raw_arg(line)
+            .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+            .spawn()
+            .map_err(|e| format!("Couldn't start the installer: {e}"))?;
+        // The folder is left for the installer to read; the temp folder is cleaned by the OS.
+        let _ = dir.keep();
+        app.exit(0);
+        Ok(())
     }
 }
 

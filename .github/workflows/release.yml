@@ -1,21 +1,20 @@
 # Builds a release and attaches it to a draft GitHub release. Everything a user installs comes from
 # GitHub: macOS and Linux through install.sh and the in-app updater (both read the latest published
-# release and its SHA256SUMS.txt), Windows through the Microsoft Store.
+# release and its SHA256SUMS.txt); Windows downloads the installer from the release page and updates
+# in the app the same way.
 #
 #   1. Bump the version in app/src-tauri/tauri.conf.json, merge, then push the tag vX.Y.Z on that
 #      commit (git tag v0.6.0 && git push origin v0.6.0). The push starts this workflow, which makes
 #      a draft release for the tag (notes generated from the merged pull requests; edit them, they
 #      become the in-app release notes) and builds every platform into it.
-#   2. Download the UNSIGNED .msixupload from the draft, submit it in Partner Center, then delete the
-#      UNSIGNED files and the certification report from the draft.
-#   3. Publish the draft. Installed Mac and Linux apps see it within 6 hours.
+#   2. Publish the draft. Installed apps see it within 6 hours.
 #
 # Nothing is ever published by this workflow: the release stays a draft until you publish it.
 # Actions -> Release -> Run workflow with the tag rebuilds the platforms you tick (to re-run only what
 # failed); it also makes the draft if the tag has none yet.
 #
 # Nothing is signed with a personal certificate: macOS builds are ad-hoc signed, Linux packages are
-# unsigned, and the Store signs the MSIX. Each file has a SHA-256 in SHA256SUMS.txt and a build
+# and the Windows installer is unsigned (SmartScreen warns on a browser download). Each file has a SHA-256 in SHA256SUMS.txt and a build
 # provenance attestation (`gh attestation verify <file> --repo NerveDeck/nervedeck`).
 name: Release
 on:
@@ -29,7 +28,7 @@ on:
       # A platform left unchecked is skipped and the release keeps the files an earlier run
       # attached (re-run only what failed). A checked one replaces its files on the release.
       windows:
-        description: Build Windows (unsigned MSIX for the Store)
+        description: Build Windows (unsigned NSIS installer)
         type: boolean
         default: true
       macos:
@@ -68,7 +67,7 @@ jobs:
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes --title "NerveDeck ${TAG#v}"
           fi
 
-  msix:
+  windows:
     needs: draft
     if: github.event_name == 'push' || inputs.windows
     runs-on: windows-latest
@@ -95,49 +94,38 @@ jobs:
       - run: npm ci
         working-directory: app
       - run: cargo test --workspace
-      # Identity values come from Partner Center -> Product identity. They are
-      # public strings, so plain repository variables are enough (no secrets).
-      - name: Build unsigned MSIX
-        shell: pwsh
-        run: ./scripts/package-msix.ps1
-        env:
-          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
-          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
-          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
-          # Partner Center -> Product identity -> Store ID; the in-app update notice opens its page.
-          NERVEDECK_STORE_ID: ${{ vars.NERVEDECK_STORE_ID }}
-      # The Windows App Certification Kit needs an installed package, which needs
-      # a signature, so it runs on a self-signed copy that is never published.
-      - name: Windows App Certification Kit
-        shell: pwsh
+      # Per-user NSIS installer (tauri.windows.conf.json): no admin prompt, so the in-app updater can
+      # run it silently. Unsigned.
+      - name: Build the installer
+        working-directory: app
+        run: npm run build
+      - name: Collect the installer
+        shell: bash
         run: |
-          $msix = (Get-ChildItem dist-msix/*.msix).FullName
-          $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe" | Select-Object -First 1
-          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
-          $pub = (Select-Xml -Path dist-msix/layout/AppxManifest.xml -XPath '/*[local-name()="Package"]/*[local-name()="Identity"]/@Publisher').Node.Value
-          $cert = New-SelfSignedCertificate -Type Custom -Subject $pub -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}')
-          $signed = Join-Path $env:RUNNER_TEMP 'cert-copy.msix'
-          Copy-Item $msix $signed
-          & $sdk.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $signed
-          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\c.cer" | Out-Null
-          Import-Certificate -FilePath "$env:RUNNER_TEMP\c.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
-          Add-AppxPackage $signed
-          $name = (Select-Xml -Path dist-msix/layout/AppxManifest.xml -XPath '/*[local-name()="Package"]/*[local-name()="Identity"]/@Name').Node.Value
-          & $kit.FullName reset
-          & $kit.FullName test -apptype windowsstoreapp -packagefullname (Get-AppxPackage $name).PackageFullName -reportoutputpath "$env:RUNNER_TEMP\wack.xml"
-          Copy-Item "$env:RUNNER_TEMP\wack.xml" dist-msix/NerveDeck_wack.xml
-      # For Partner Center only (the Store re-signs it): not checksummed or attested, and deleted from
-      # the draft once submitted.
+          mkdir -p out
+          cp target/release/bundle/nsis/NerveDeck_*_x64-setup.exe out/
+          ls -l out
+      # One checksum list per job; the checksums job merges them into SHA256SUMS.txt.
+      - name: Checksums
+        id: files
+        shell: bash
+        run: |
+          cd out
+          ls -1 *-setup.exe > "$RUNNER_TEMP/files.txt"
+          cat "$RUNNER_TEMP/files.txt"
+          xargs sha256sum < "$RUNNER_TEMP/files.txt" > "$GITHUB_WORKSPACE/SHA256SUMS-windows.txt"
+          {
+            echo "list<<EOF"
+            sed 's#^#out/#' "$RUNNER_TEMP/files.txt"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ${{ steps.files.outputs.list }}
       - name: Attach to the draft release
-        shell: pwsh
-        run: |
-          $v = "$env:TAG".TrimStart('v')
-          $msix = (Get-ChildItem dist-msix/*.msix).FullName
-          $upload = (Get-ChildItem dist-msix/*.msixupload).FullName
-          Copy-Item $msix "dist-msix/NerveDeck_$($v)_x64-UNSIGNED-for-store-upload.msix"
-          Copy-Item $upload "dist-msix/NerveDeck_$($v)_x64-UNSIGNED-for-store-upload.msixupload"
-          gh release upload $env:TAG "dist-msix/NerveDeck_$($v)_x64-UNSIGNED-for-store-upload.msix" "dist-msix/NerveDeck_$($v)_x64-UNSIGNED-for-store-upload.msixupload" dist-msix/NerveDeck_wack.xml --clobber
-          if ($LASTEXITCODE) { throw 'gh release upload failed' }
+        shell: bash
+        run: gh release upload "$TAG" out/* SHA256SUMS-windows.txt --clobber
 
   macos:
     needs: draft
@@ -311,8 +299,8 @@ jobs:
   # against it). It covers the files on the release, so a platform skipped in this run keeps the
   # checksums an earlier run gave it.
   checksums:
-    needs: [macos, linux, arch]
-    if: ${{ !cancelled() && (needs.macos.result == 'success' || needs.linux.result == 'success') }}
+    needs: [windows, macos, linux, arch]
+    if: ${{ !cancelled() && (needs.windows.result == 'success' || needs.macos.result == 'success' || needs.linux.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - name: One SHA256SUMS.txt
@@ -328,6 +316,5 @@ jobs:
           for f in "${parts[@]}"; do gh release delete-asset "$TAG" "$f" -y -R "$GITHUB_REPOSITORY"; done
           {
             echo "## Draft $TAG is ready"
-            echo "1. Submit the UNSIGNED .msixupload in Partner Center, then delete the UNSIGNED files and NerveDeck_wack.xml from the draft."
-            echo "2. Publish the draft. Mac and Linux installs pick it up from GitHub."
+            echo "Publish the draft. Installed apps pick it up from GitHub."
           } >> "$GITHUB_STEP_SUMMARY"
