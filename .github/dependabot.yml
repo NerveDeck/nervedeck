@@ -22,3 +22,8 @@ updates:
     groups:
       npm-minor:
         update-types: [minor, patch]
+    # @tauri-apps/api must stay on the same major.minor as the `tauri` crate or `tauri build` refuses
+    # to run. Bump the two together by hand (the crate is held back by the gtk 0.18 pin).
+    ignore:
+      - dependency-name: "@tauri-apps/api"
+        update-types: ["version-update:semver-minor"]
