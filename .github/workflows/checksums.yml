@@ -1,0 +1,38 @@
+# Rebuilds a release's SHA256SUMS.txt from the files on it, for a file attached by hand after the
+# release workflow ran (the Store-signed .msix from Partner Center). Actions -> Refresh checksums ->
+# Run workflow with the tag. The UNSIGNED Store-upload files and the certification report are left
+# out, as the release workflow leaves them out.
+name: Refresh checksums
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Tag of the release (e.g. v0.5.0)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  checksums:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.version }}
+    steps:
+      - name: SHA256SUMS.txt for every file on the release
+        run: |
+          mkdir files && cd files
+          names=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' |
+            grep -v -e '^SHA256SUMS' -e 'UNSIGNED' -e '_wack\.xml$' || true)
+          [ -n "$names" ] || { echo "::error::$TAG has no files to checksum"; exit 1; }
+          for n in $names; do gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$n"; done
+          sha256sum $names | sort -k2 > ../SHA256SUMS.txt
+          cd .. && cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --clobber
+          { echo "## SHA256SUMS.txt for $TAG"; echo '```'; cat SHA256SUMS.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
