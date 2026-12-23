@@ -43,13 +43,16 @@ export function PluginSettingsFrame({ pluginId, actionId, instanceId, className 
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = page.key === key;
+  const capped = height.key === key && height.px === MAX_HEIGHT;
   return (
     // Settings pages are drawn for a dark host (the Stream Deck app), in either appearance.
     <div className={cn("relative flex min-w-0 shrink-0 overflow-hidden bg-[#2d2d2d]", className)}
       style={{ height: (height.key === key && height.px) || DEFAULT_HEIGHT }}>
       {ready && page.url ? (
         // `color-scheme: normal`: a page without its own background shows this one, not white.
-        <iframe ref={frame} key={page.url} src={page.url} title={strings.sliceConfig.plugin_settings_title}
+        // No scrollbar while the frame fits its page: one drawn over a rounding error narrows the
+        // page, which changes its height again. (Engines read `scrolling` as the frame is made.)
+        <iframe ref={frame} key={`${page.url} ${capped}`} src={page.url} scrolling={capped ? "auto" : "no"} title={strings.sliceConfig.plugin_settings_title}
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
           className="size-full border-0" style={{ colorScheme: "normal" }} />
       ) : ready ? (

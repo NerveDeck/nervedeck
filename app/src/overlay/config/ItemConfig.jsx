@@ -120,12 +120,14 @@ function ItemKeyRow({ item, ring, numberKeys, commit, children }) {
 
 /// A button as a keycap that opens the icon picker, its title drawn on it. `active`: for a
 /// multi-state key, whether this one's state is the one being edited (`caption` names it).
-function Keycap({ value, onChange, contextKey, title, caption, active, onActivate }) {
+function Keycap({ value, onChange, contextKey, title, caption, active, onActivate, small = false }) {
   return (
     <div className="flex shrink-0 flex-col items-center gap-1" onClickCapture={onActivate}>
       <IconPicker value={value ?? null} onChange={onChange} contextKey={contextKey} side="right" align="end"
-        imageClassName={cn("size-8", title && "-mt-3")}
-        className={cn("group relative size-[84px] min-w-[84px] overflow-visible rounded-2xl border-0 bg-card p-0 shadow-[inset_0_0_0_1px_var(--border),inset_0_-3px_0_var(--cap-lip),var(--shadow-soft)] hover:bg-card",
+        /* The size a deck key draws it at. */
+        imageClassName={cn(small ? "size-8" : "size-11", title && "-mt-3")}
+        className={cn("group relative overflow-visible rounded-2xl border-0 bg-card p-0 shadow-[inset_0_0_0_1px_var(--border),inset_0_-3px_0_var(--cap-lip),var(--shadow-soft)] hover:bg-card",
+          small ? "size-16 min-w-16" : "size-[84px] min-w-[84px]",
           active && "outline-2 outline-offset-2 outline-[var(--select)]", active === false && "opacity-70")}>
         {title && <span className="absolute inset-x-1.5 bottom-2 truncate text-center text-[11px] font-semibold leading-tight text-foreground">{title}</span>}
         <span aria-hidden className="cap absolute -bottom-1.5 -right-1.5 flex size-6 items-center justify-center rounded-lg opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"><Pencil className="size-3.5" /></span>
@@ -137,8 +139,9 @@ function Keycap({ value, onChange, contextKey, title, caption, active, onActivat
 
 /// The settings of one action, as cells of the right panel's grid: its declared fields, then its
 /// plugin's own page. `children`: rows the item adds after the action's (a dial's range).
+const hasPluginPage = (def) => !!def?.inputs?.some((f) => f.type === "plugin_settings");
 function ActionSettings({ def, inputs, setInput, onCommitField, instanceId, children }) {
-  const page = !!def?.inputs?.some((f) => f.type === "plugin_settings");
+  const page = hasPluginPage(def);
   const fields = !!def?.inputs?.some((f) => f.type !== "plugin_settings" && inputVisible(f, inputs)) || !!children;
   return (
     <>
@@ -240,6 +243,8 @@ export function ItemConfig({ item, extra = null }) {
   const pluginName = def?.pluginId !== "nervedeck-actions" ? def?.pluginName : null;
   const showTitle = model.titleToggle ? (item.show_title == null ? !!profile.show_labels : !!item.show_title) : false;
   const keycapProps = (idx) => ({ title: showTitle ? (idx === 0 ? item.label : states?.[idx]?.label) : null });
+  // A plugin's page is drawn for the Stream Deck app's wider panel: it gets the room the looks can spare.
+  const wide = hasPluginPage(def);
   const color = def ? actionColor(def) : kindColor(type);
   const TypeIcon = model.TYPE_ICONS[type];
   return (
@@ -257,18 +262,18 @@ export function ItemConfig({ item, extra = null }) {
         <div className="flex min-h-0 flex-1 gap-2 px-3 pb-3">
           {/* How the button looks. */}
           <section aria-label={s.look_label}
-            className="flex max-h-full w-[296px] shrink-0 flex-col gap-2 self-start overflow-y-auto rounded-xl bg-[color-mix(in_oklab,var(--c)_9%,var(--card))] p-3 scroll-thin dark:bg-[color-mix(in_oklab,var(--c)_12%,var(--card))]">
+            className={cn("flex max-h-full shrink-0 flex-col gap-2 self-start overflow-y-auto rounded-xl bg-[color-mix(in_oklab,var(--c)_9%,var(--card))] p-3 scroll-thin dark:bg-[color-mix(in_oklab,var(--c)_12%,var(--card))]", wide ? "w-[236px]" : "w-[296px]")}>
             {states && (
-              <div role="group" aria-label={s.icons_label} className="flex gap-4 overflow-x-auto p-1 scroll-thin">
+              <div role="group" aria-label={s.icons_label} className="flex shrink-0 gap-4 overflow-x-auto p-1 scroll-thin">
                 {states.map((_, idx) => (
-                  <Keycap key={idx} {...keycapProps(idx)} value={idx === 0 ? item.icon : states[idx]?.icon} onChange={(v) => setStateField(idx, "icon", v)}
+                  <Keycap key={idx} small={wide} {...keycapProps(idx)} value={idx === 0 ? item.icon : states[idx]?.icon} onChange={(v) => setStateField(idx, "icon", v)}
                     contextKey={`overlay:${item.id}:state:${idx}`} caption={caption(idx)} active={activeState === idx} onActivate={() => setActiveState(idx)} />
                 ))}
               </div>
             )}
-            <div className="flex items-center gap-4">
+            <div className={cn("flex gap-4", wide ? "flex-col gap-2" : "items-center")}>
               {!states && <Keycap {...keycapProps(0)} value={item.icon} onChange={(v) => commit(() => { item.icon = v; })} contextKey={`overlay:${item.id}:icon`} />}
-              <Row label={titleLabel} className="flex-1">
+              <Row label={titleLabel} className={wide ? "w-full" : "flex-1"}>
                 <Input aria-label={titleLabel} className="w-full" value={titleValue ?? ""} placeholder={def?.label ?? s.title_label}
                   spellCheck={false} onChange={(e) => setTitle(e.target.value)} />
               </Row>
@@ -292,7 +297,7 @@ export function ItemConfig({ item, extra = null }) {
           </section>
 
           {/* What the action does. */}
-          <section aria-label={s.settings_title} className="@container flex min-w-0 flex-1 flex-col overflow-y-auto px-3 pt-1 scroll-thin">
+          <section aria-label={s.settings_title} className={cn("@container flex min-w-0 flex-1 flex-col overflow-y-auto scroll-thin", !wide && "px-3 pt-1")}>
             <div className="grid grid-cols-1 content-start gap-x-6 gap-y-4 @md:grid-cols-2">
               {def?.disabled && <p className="col-span-full text-destructive">{s.disabled_by_nervedeck.replace("{reason}", def.disabled)}</p>}
               {filter && def && <div className="col-span-full empty:hidden"><ActionNeeds pluginId={def.pluginId} openPluginSetup={configStore?.openPluginSetup} openPlugin={configStore?.openPlugin} /></div>}
@@ -314,14 +319,16 @@ export function ItemConfig({ item, extra = null }) {
 function DialRange({ kind, commit }) {
   const t = strings.overlay;
   const num = (label, key, fallback) => (
-    <Row label={label}>
+    <Row label={label} className="flex-1">
       <NumberField className="w-full" label={label} value={kind[key] ?? fallback} onChange={(n) => commit(() => { kind[key] = n; })} />
     </Row>
   );
   return (
     <>
-      {num(t.dial_min, "min", 0)}
-      {num(t.dial_max, "max", 100)}
+      <div className="col-span-full flex gap-3">
+        {num(t.dial_min, "min", 0)}
+        {num(t.dial_max, "max", 100)}
+      </div>
       <Row label={t.dial_unit}>
         <Input aria-label={t.dial_unit} className="w-full" value={kind.unit ?? ""}
           onChange={(e) => commit(() => { kind.unit = e.target.value || null; })} />

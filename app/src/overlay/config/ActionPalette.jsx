@@ -63,7 +63,7 @@ function Group({ title, icon, extra, children }) {
     <section className="pb-3">
       <div className="sticky top-0 z-10 flex h-9 items-center gap-2 bg-panel px-2">
         {icon && <IconWell value={icon} className="size-5 rounded-md" glyphClassName="size-4" />}
-        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h3>
+        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
         {extra}
       </div>
       <div className="grid grid-cols-3 gap-1">{children}</div>

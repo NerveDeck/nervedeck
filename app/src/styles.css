@@ -451,7 +451,8 @@ img, a, svg { -webkit-user-drag: none; }
 
 /* The canvas has the keyboard: a ring inside the mat's edge. */
 .canvas-list { outline: none; }
-.canvas-list:focus-visible { box-shadow: inset 0 0 0 3px var(--select), inset 0 0 0 5px var(--select-edge); }
+/* The whole mat shows it: what lies on the mat would cover a ring of the list's own. */
+.desk-mat:has(.canvas-list:focus-visible)::before { inset: 0; border: 3px solid var(--select); border-radius: inherit; box-shadow: inset 0 0 0 2px var(--select-edge); }
 
 /* ── Deck editor canvas (DeckSurface) ──────────────────────────── */
 .deck-mica-shell { position: relative; width: 100%; height: 100%; padding: 18px; }

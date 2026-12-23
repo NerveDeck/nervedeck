@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { AutoOpenRules } from "./AutoOpenRules";
 import { BigIconTile } from "./ItemConfig";
 import { ButtonGroup, Chip, FIELD, FormSection, Hero, Row, SwitchRow } from "./form";
-import { Star } from "lucide-react";
+import { Star, X } from "lucide-react";
 import { profileColor } from "@/lib/kinds";
 import { Keycaps } from "@/components/Keycaps";
 import { useSwallowKeys } from "@/lib/swallowKeys";
@@ -73,12 +73,15 @@ function useBindingRecorder({ onChange, onClear }) {
   return { recording, error, record, clear };
 }
 
+/// Clear is there whenever there is something to clear, so a trigger can be removed without
+/// recording first (the keyboard is the recording's while one runs).
 function RecorderButtons({ label, name, recording, record, clear, onClear, className }) {
   return (
     <div className={cn("flex min-w-0 items-center gap-1.5", className)}>
       <RecordButton recording={recording} label={label} name={name} placeholder={strings.topBar.keybind_placeholder} onClick={record} />
-      {recording && onClear && (
-        <Button variant="destructive" size="sm" title={strings.overlay.clear_keybind} onClick={clear}>{strings.common.clear}</Button>
+      {(recording || label) && onClear && (
+        <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={strings.overlay.clear_keybind} title={strings.overlay.clear_keybind}
+          onClick={(e) => { e.currentTarget.previousElementSibling?.focus(); clear(); /* this button goes with the keybind */ }}><X /></Button>
       )}
     </div>
   );

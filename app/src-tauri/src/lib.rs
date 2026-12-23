@@ -420,7 +420,7 @@ pub(crate) fn ensure_main_window(app: &AppHandle) -> Option<tauri::WebviewWindow
         .decorations(true)
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(20.0, 20.0))
+        .traffic_light_position(tauri::LogicalPosition::new(20.0, 22.0))
         .transparent(true)
         .effects(
             tauri::window::EffectsBuilder::new()
