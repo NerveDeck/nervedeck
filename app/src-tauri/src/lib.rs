@@ -628,7 +628,6 @@ pub fn run() {
                 .insert(tauri::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, tauri::http::HeaderValue::from_static("*"));
             response
         })
-        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // A second instance tried to launch — bring the existing config window
@@ -838,6 +837,7 @@ pub fn run() {
             terms::get_terms_status,
             terms::start_after_terms,
             cmd_system::open_logs_folder,
+            cmd_system::open_external,
             app_log::log_ui,
             app_log::read_app_log,
             app_log::save_app_log,

@@ -584,17 +584,22 @@ fn open_external(url: &str) {
         warn!("plugin runtime: refused to open {url:?}");
         return;
     }
-    #[cfg(target_os = "linux")]
-    let r = Command::new("xdg-open").arg(url).spawn();
-    #[cfg(target_os = "macos")]
-    let r = Command::new("open").arg(url).spawn();
     #[cfg(windows)]
-    let r = {
+    {
         use std::os::windows::process::CommandExt;
-        Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).creation_flags(0x0800_0000).spawn()
-    };
-    if let Err(e) = r {
-        warn!("plugin runtime: could not open {url}: {e}");
+        if let Err(e) = Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).creation_flags(0x0800_0000).spawn() {
+            warn!("plugin runtime: could not open {url}: {e}");
+        }
+    }
+    // On its own thread: the opener is waited for, and this one runs the plugin's session.
+    #[cfg(not(windows))]
+    {
+        let url = url.to_owned();
+        std::thread::spawn(move || {
+            if let Err(e) = nervedeck_core::action::open_target(&url) {
+                warn!("plugin runtime: could not open {url}: {e:#}");
+            }
+        });
     }
 }
 

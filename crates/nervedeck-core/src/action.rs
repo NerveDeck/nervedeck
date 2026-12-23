@@ -154,16 +154,8 @@ fn execute_inner(action: &ActionDef) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("failed to spawn plugin {:?}: {e}", action.executable))?;
         #[cfg(not(target_os = "windows"))]
         {
-            #[cfg(target_os = "linux")]
-            let mut cmd = crate::linux::command(&action.executable);
-            #[cfg(not(target_os = "linux"))]
-            let mut cmd = std::process::Command::new(&action.executable);
-            cmd.args(&action.params);
-            if let Some(cwd) = &action.cwd {
-                cmd.current_dir(cwd);
-            }
-            cmd.spawn()
-                .with_context(|| format!("failed to spawn plugin {:?}", action.executable))?;
+            let argv: Vec<String> = std::iter::once(&action.executable).chain(&action.params).cloned().collect();
+            detach(&argv, &action.executable, action.cwd.as_deref()).with_context(|| format!("failed to spawn plugin {:?}", action.executable))?;
         }
         Ok(())
     }
@@ -171,10 +163,22 @@ fn execute_inner(action: &ActionDef) -> Result<()> {
 
 // ── LaunchApp ─────────────────────────────────────────────────────────────────
 
+/// macOS and Linux: run a program or shell command as its own process, not our child
+/// (`nervedeck_os::launch::detach`), without the variables NerveDeck set only for itself.
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn detach(argv: &[String], id: &str, cwd: Option<&str>) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    let env_remove = crate::linux::own_env();
+    #[cfg(not(target_os = "linux"))]
+    let env_remove: Vec<&str> = Vec::new();
+    let cwd = cwd.filter(|d| !d.is_empty()).map(std::path::Path::new);
+    nervedeck_os::launch::detach(argv, id, cwd, &env_remove).map_err(|e| anyhow::anyhow!("{e}"))
+}
+
 /// Start `path` as the desktop's own launcher would (`nervedeck_os::launch`), never as NerveDeck's
 /// child: Windows creates it under Explorer with Explorer's token (outside NerveDeck's process tree,
 /// with a fresh user environment), macOS goes through LaunchServices, Linux through `gio launch`
-/// or a systemd scope of its own. A spawned child would be grouped under NerveDeck in Task Manager,
+/// in a systemd scope of the app's own. A spawned child would be grouped under NerveDeck in Task Manager,
 /// run inside its environment, and on macOS start a second copy of a running app.
 /// `cwd`, when given, is the folder to start in (apps such as OBS find their files relative to it).
 fn launch_app(path: &str, args: &[String], cwd: Option<&str>) -> Result<()> {
@@ -953,21 +957,17 @@ fn run_command(command: &str, visible: bool) -> Result<()> {
 
     // Hidden: the user's login shell, so their PATH (Homebrew etc.) applies
     // even though GUI apps start with a minimal one. Visible: a Terminal tab.
+    // Either way it is its own process: quitting or updating NerveDeck doesn't end it.
     #[cfg(target_os = "macos")]
     {
         if visible {
             let escaped = command.replace('\\', "\\\\").replace('"', "\\\"");
-            std::process::Command::new("/usr/bin/osascript")
-                .args(["-e", &format!("tell application \"Terminal\" to do script \"{escaped}\""),
-                       "-e", "tell application \"Terminal\" to activate"])
-                .spawn()
-                .with_context(|| format!("failed to run command {:?} in Terminal", command))?;
+            let argv = ["/usr/bin/osascript", "-e", &format!("tell application \"Terminal\" to do script \"{escaped}\""),
+                        "-e", "tell application \"Terminal\" to activate"].map(str::to_owned);
+            detach(&argv, "terminal", None).with_context(|| format!("failed to run command {:?} in Terminal", command))?;
         } else {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-            std::process::Command::new(shell)
-                .args(["-lc", command])
-                .spawn()
-                .with_context(|| format!("failed to run command {:?}", command))?;
+            detach(&[shell, "-lc".into(), command.clone()], "command", None).with_context(|| format!("failed to run command {:?}", command))?;
         }
     }
 
@@ -977,9 +977,8 @@ fn run_command(command: &str, visible: bool) -> Result<()> {
         if visible {
             crate::linux::run_in_terminal(command)?;
         } else {
-            let mut cmd = crate::linux::command(crate::linux::user_shell());
-            cmd.args(["-lc", command]);
-            crate::linux::spawn_and_reap(cmd).with_context(|| format!("failed to run command {:?}", command))?;
+            detach(&[crate::linux::user_shell(), "-lc".into(), command.clone()], "command", None)
+                .with_context(|| format!("failed to run command {:?}", command))?;
         }
     }
 
@@ -1008,6 +1007,33 @@ mod tests {
         ActionDef {
             cwd: Some(cwd.into()),
             ..make(executable, params)
+        }
+    }
+
+    /// A hidden command is its own process: not our child, and on a systemd desktop not in our
+    /// cgroup, so quitting NerveDeck (or stopping its service) leaves it running.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_run_command_is_not_ours() {
+        let dir = std::env::temp_dir().join(format!("nervedeck_run_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("out");
+        let (tmp, path) = (dir.join("tmp").display().to_string(), out.display().to_string());
+        run_command(&format!("{{ awk '{{print $4}}' /proc/self/stat; pwd; cat /proc/self/cgroup; }} > '{tmp}' && mv '{tmp}' '{path}'"), false).unwrap();
+        let mut text = String::new();
+        for _ in 0..250 {
+            if let Ok(s) = std::fs::read_to_string(&out) {
+                text = s;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut lines = text.lines();
+        assert_ne!(lines.next().expect("the command did not run"), std::process::id().to_string());
+        assert_eq!(lines.next(), std::env::var("HOME").ok().as_deref(), "starts in the home folder");
+        if nervedeck_os::launch::scoped(vec!["true".into()], "x").len() > 1 {
+            assert_ne!(lines.collect::<Vec<_>>().join("\n"), std::fs::read_to_string("/proc/self/cgroup").unwrap().trim());
         }
     }
 

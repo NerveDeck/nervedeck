@@ -51,7 +51,7 @@ pub fn prepare_environment() {
 /// overlay's web process gains ~25 threads while the overlay is used and grew by ~4 MB per open,
 /// mostly in those arenas (measured on KDE + NVIDIA: 20 opens, +110 MB; with two arenas,
 /// +30 MB). The web processes inherit this from the app; launched apps get the user's own
-/// environment back (`nervedeck_core::linux::command`).
+/// environment back (`nervedeck_core::linux::own_env`).
 fn limit_web_process_arenas() {
     if std::env::var_os("MALLOC_ARENA_MAX").is_none() {
         // SAFETY: single-threaded at this point (before the Tauri runtime).

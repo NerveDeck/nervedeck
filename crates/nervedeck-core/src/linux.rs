@@ -238,32 +238,6 @@ pub fn own_env() -> Vec<&'static str> {
     out
 }
 
-/// A `Command` for a third-party program: its own process group (so it
-/// outlives NerveDeck and never gets our terminal's signals), with the
-/// environment NerveDeck set only for its own webviews removed.
-pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
-    use std::os::unix::process::CommandExt;
-    let mut cmd = Command::new(program);
-    cmd.process_group(0);
-    if std::env::var_os("NERVEDECK_FORCED_GDK_BACKEND").is_some() {
-        cmd.env_remove("GDK_BACKEND").env_remove("NERVEDECK_FORCED_GDK_BACKEND");
-    }
-    if std::env::var_os("NERVEDECK_FORCED_WEBKIT_SHM").is_some() {
-        cmd.env_remove("WEBKIT_DMABUF_RENDERER_FORCE_SHM").env_remove("NERVEDECK_FORCED_WEBKIT_SHM");
-    }
-    strip_forced_malloc_env(&mut cmd);
-    cmd
-}
-
-/// Spawn and reap in the background, so finished children don't linger as zombies.
-pub fn spawn_and_reap(mut cmd: Command) -> std::io::Result<()> {
-    let mut child = cmd.stdin(Stdio::null()).spawn()?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
-}
-
 pub use nervedeck_os::linux::desktop::in_path;
 
 /// `~` and `~/…` are the user's home folder.
@@ -276,12 +250,20 @@ pub fn expand_home(path: &str) -> String {
 
 /// Open a URL, URI or path with the desktop's handler (`xdg-open`).
 pub fn open(target: &str) -> Result<()> {
+    use std::os::unix::process::CommandExt;
     let target = expand_home(target);
-    let mut child = command("xdg-open")
-        .arg(&target)
-        .stdin(Stdio::null())
-        .spawn()
-        .context("failed to run xdg-open (is xdg-utils installed?)")?;
+    if in_path("xdg-open").is_none() {
+        bail!("failed to run xdg-open (is xdg-utils installed?)");
+    }
+    // In a scope of its own: a browser or file manager that isn't running yet is started by it, and
+    // would otherwise live in NerveDeck's service and end with it.
+    let argv = nervedeck_os::launch::scoped(vec!["xdg-open".into(), target.clone()], "open");
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+    for var in own_env() {
+        cmd.env_remove(var);
+    }
+    let mut child = cmd.spawn().context("failed to run xdg-open")?;
     // xdg-open usually exits at once; when it falls back to running the
     // handler itself it keeps running, which is fine.
     for _ in 0..30 {
@@ -396,35 +378,12 @@ pub fn run_in_terminal(command: &str) -> Result<()> {
     let shell = user_shell();
     let script = format!("{command}\nexec \"{shell}\"");
     let argv = terminal_argv(Some(&[shell.clone(), "-lc".into(), script]))?;
-    spawn_and_reap({
-        let mut c = self::command(&argv[0]);
-        c.args(&argv[1..]);
-        c
-    })
-    .with_context(|| format!("failed to start terminal {:?}", argv[0]))
+    crate::action::detach(&argv, "terminal", None).with_context(|| format!("failed to start terminal {:?}", argv[0]))
 }
 
 // ── Desktop entries ─────────────────────────────────────────────────────────
 
 pub use nervedeck_os::linux::desktop::{data_dirs, desktop_entries, split_exec, DesktopEntry};
-
-/// Start the app a desktop entry describes.
-pub fn launch_entry(e: &DesktopEntry, extra: &[String], cwd: Option<&str>) -> Result<()> {
-    let mut argv = e.argv(extra);
-    if argv.is_empty() {
-        bail!("{} has an empty Exec line", e.path.display());
-    }
-    if e.terminal {
-        argv = terminal_argv(Some(&argv))?;
-    }
-    let mut cmd = command(&argv[0]);
-    cmd.args(&argv[1..]);
-    if let Some(dir) = cwd.filter(|d| !d.is_empty()).map(str::to_owned).or_else(|| e.working_dir.clone()) {
-        cmd.current_dir(expand_home(&dir));
-    }
-    info!("Launching {} as {:?}", e.path.display(), argv);
-    spawn_and_reap(cmd).with_context(|| format!("failed to launch {:?}", argv[0]))
-}
 
 // ── Icons ───────────────────────────────────────────────────────────────────
 

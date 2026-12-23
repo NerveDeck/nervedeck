@@ -97,6 +97,7 @@ const COMMANDS: &[&str] = &[
     "get_terms_status",
     "start_after_terms",
     "open_logs_folder",
+    "open_external",
     "log_ui",
     "read_app_log",
     "save_app_log",

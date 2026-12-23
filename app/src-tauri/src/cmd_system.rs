@@ -425,17 +425,22 @@ mod launch_agent {
 
 /// Show the logs folder. Plain `explorer.exe` (still inside the package) so the
 /// redirected `%APPDATA%\NerveDeck\logs` path resolves.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_logs_folder() -> Result<(), String> {
     let dir = nervedeck_core::config::logs_dir().map_err(|e| e.to_string())?;
     #[cfg(target_os = "windows")]
-    let opener = "explorer.exe";
-    #[cfg(target_os = "macos")]
-    let opener = "/usr/bin/open";
-    #[cfg(target_os = "linux")]
-    return nervedeck_core::linux::open(&dir.to_string_lossy()).map_err(|e| e.to_string());
-    #[cfg(not(target_os = "linux"))]
-    std::process::Command::new(opener).arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+    return std::process::Command::new("explorer.exe").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string());
+    #[cfg(not(target_os = "windows"))]
+    blocking(|| nervedeck_core::action::open_target(&dir.to_string_lossy())).map_err(|e| e.to_string())
+}
+
+/// Open a web or mail link from the config window in the user's own app for it.
+#[tauri::command(async)]
+pub fn open_external(url: String) -> Result<(), String> {
+    if !["https://", "http://", "mailto:"].iter().any(|scheme| url.starts_with(scheme)) {
+        return Err("Only web and mail links can be opened".into());
+    }
+    blocking(|| nervedeck_core::action::open_target(&url)).map_err(|e| e.to_string())
 }
 
 /// Facts for a support email. The UI adds the plugin list.
