@@ -123,7 +123,7 @@ function IconButton({ title, children, ...props }) {
 ///   page), notifications, Settings, and the inspector button in an editor or Plugins.
 /// `view` null: an empty, draggable bar (splash and first run).
 export function TopBar({
-  view, onNavigate,
+  view, onToggleSettings,
   saveStatus, saveError, developerMode, notifications, onClearNotifications,
   inStudio, onShare, onUndo, onRedo, canUndo, canRedo,
   sidebarHidden, onToggleSidebar, noSidebar = false,
@@ -173,7 +173,7 @@ export function TopBar({
               title={strings.nav.settings}
               aria-pressed={view === "settings"}
               className={cn(view === "settings" && "bg-accent text-accent-foreground")}
-              onClick={() => onNavigate(view === "settings" ? "overlays" : "settings")}
+              onClick={onToggleSettings}
             >
               <Settings />
             </IconButton>

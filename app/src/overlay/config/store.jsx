@@ -3,6 +3,7 @@
 // The deck runs the same store over its own `api` and `model`.
 import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { createAutosave } from "@/lib/autosave";
 import { createHistory } from "@/lib/history";
 import { isItem, overlayModel, ringItems } from "./items";
 import { userError } from "@/lib/userError";
@@ -35,9 +36,10 @@ export function useOverlayEditorState({ onError, api = overlayApi, model = overl
   const [targetId, setTargetId] = useState(null);
   const setSelectedId = useCallback((id) => { setTargetId(null); setSelectedIdRaw(id); }, []);
   const [saveStatus, setSaveStatus] = useState("saved");
+  // Why the last save failed (it is tried again on the next edit, undo or change of profile).
+  const [saveError, setSaveError] = useState(null);
   const [, bump] = useReducer((x) => x + 1, 0);
   const profileRef = useRef(null);
-  const saveTimer = useRef(null);
   const histories = useRef(new Map());
   profileRef.current = profile;
 
@@ -49,27 +51,25 @@ export function useOverlayEditorState({ onError, api = overlayApi, model = overl
   // A ref, so a new onError each parent render doesn't churn every callback below.
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
-  const fail = useCallback((e) => {
-    setSaveStatus("dirty");
-    onErrorRef.current?.(userError(e));
-  }, []);
+  const fail = useCallback((e) => { onErrorRef.current?.(userError(e)); }, []);
 
-  const flush = useCallback(async () => {
-    if (!saveTimer.current) return;
-    clearTimeout(saveTimer.current);
-    saveTimer.current = null;
-    const p = profileRef.current;
-    if (!p) return;
-    setSaveStatus("saving");
-    try {
-      await api.saveProfile(p);
-      history(p.id).record(JSON.stringify(p));
+  const autosave = useRef(null);
+  autosave.current ??= createAutosave({
+    delay: SAVE_DELAY_MS,
+    save: (p) => api.saveProfile(p),
+    onSaved: async (p, snapshot) => {
+      history(p.id).record(snapshot);
       setIndex(await api.getIndex());
-      setSaveStatus("saved");
-    } catch (e) {
-      fail(e);
-    }
-  }, [fail]);
+    },
+    onStatus: (status, error) => {
+      setSaveStatus(status);
+      if (status === "saving") return;
+      if (error) fail(error);
+      if (error || status === "saved") setSaveError(error ? userError(error) : null);
+    },
+  });
+  /// Save what is unsaved. False: it couldn't be saved, and is still held here.
+  const flush = useCallback(() => autosave.current.flush(), []);
 
   /// Mutate the open profile, then save it after a short pause.
   const commit = useCallback((mutate) => {
@@ -77,17 +77,17 @@ export function useOverlayEditorState({ onError, api = overlayApi, model = overl
     if (!p) return;
     mutate(p);
     bump();
-    setSaveStatus("dirty");
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(flush, SAVE_DELAY_MS);
-  }, [flush]);
+    autosave.current.touch();
+  }, []);
 
   const openProfile = useCallback(async (id) => {
-    await flush();
+    // Edits that couldn't be saved stay on screen rather than vanish with a change of profile.
+    if (!(await flush())) return;
     try {
       const p = await api.getProfile(id);
       history(p.id).record(JSON.stringify(p));
       try { localStorage.setItem(lastKey, p.id); } catch { /* not remembered */ }
+      autosave.current.open(p);
       setProfile(p);
       setPath([]);
       setSelectedId(null);
@@ -110,21 +110,18 @@ export function useOverlayEditorState({ onError, api = overlayApi, model = overl
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stepHistory = useCallback(async (dir) => {
-    await flush();
+    if (!(await flush())) return;
     const p = profileRef.current;
     if (!p) return;
     const snap = history(p.id)[dir]();
     if (!snap) return;
     const next = JSON.parse(snap);
+    autosave.current.open(next);
     setProfile(next);
     setPath((cur) => (ringItems(next, cur, key) ? cur : []));
-    try {
-      await api.saveProfile(next);
-      setIndex(await api.getIndex());
-    } catch (e) {
-      fail(e);
-    }
-  }, [flush, fail]);
+    autosave.current.touch();
+    await flush();
+  }, [flush]);
 
   const saveIndex = useCallback(async (mutate) => {
     const next = structuredClone(index);
@@ -134,7 +131,7 @@ export function useOverlayEditorState({ onError, api = overlayApi, model = overl
   }, [index, fail]);
 
   const createProfile = useCallback(async (base) => {
-    await flush();
+    if (!(await flush())) return;
     try {
       await api.saveProfile(base);
       setIndex(await api.getIndex());
@@ -166,10 +163,8 @@ export function useOverlayEditorState({ onError, api = overlayApi, model = overl
   const deleteProfile = async (id) => {
     if ((index?.profiles?.length ?? 0) <= 1) return;
     try {
-      if (profileRef.current?.id === id) {
-        clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-      }
+      // Nothing of it is worth saving any more.
+      if (profileRef.current?.id === id) autosave.current.open(null);
       await api.deleteProfile(id);
       const next = await api.getIndex();
       setIndex(next);
@@ -207,7 +202,7 @@ export function useOverlayEditorState({ onError, api = overlayApi, model = overl
   return {
     model, index, profile, path, setPath, ring, selected, selectedId: current, setSelectedId,
     target, setTargetId,
-    saveStatus, commit, openProfile, saveIndex, stepHistory,
+    saveStatus, saveError, commit, openProfile, saveIndex, stepHistory,
     canUndo: !!profile && (saveStatus === "dirty" || history(profile.id).canUndo()),
     canRedo: !!profile && history(profile.id).canRedo(),
     addProfile, duplicateProfile, deleteProfile, reloadIndex, flush,

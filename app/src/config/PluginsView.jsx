@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Blocks, ChevronLeft, Download, FileText, FolderOpen, LayoutGrid, Play, RefreshCw, Settings2, Square, X } from "lucide-react";
+import { Blocks, ChevronLeft, Download, FileText, FolderOpen, LayoutGrid, Play, RefreshCw, Settings2, Square } from "lucide-react";
 import { CardGrid, ChipBar, GetButton, HeroCarousel, HeroSlide, Shelf, ShelfTitle, StoreCard, StoreHeader, StorePage, StoreTabs } from "@/components/store";
 import { profileColor } from "@/lib/kinds";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -21,7 +15,7 @@ import { Icon, InkIcon } from "@/components/Icon";
 import { isCustomIcon } from "@/lib/icons";
 import { KnobLoader } from "@/components/KnobLoader";
 import { Markdown } from "@/components/Markdown";
-import { Page, PageHeader, SettingsGroup, SettingsRow, StatusBadge, groupBoxClass } from "@/components/app-ui";
+import { SettingsGroup, SettingsRow, StatusBadge, groupBoxClass } from "@/components/app-ui";
 import { SidebarBody, SidebarCard, SidebarItem, SidebarPortal, SidebarSection, WithRightPanel } from "@/components/shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfigStore } from "@/config/store";
@@ -71,13 +65,6 @@ function PluginAvatar({ plugin, className = "size-10" }) {
       )}
     </div>
   );
-}
-
-/// The line for a plugin NerveDeck's policy disabled or withdrew (`policy` from `get_plugins`).
-function policyNote(policy) {
-  if (policy?.disabled) return strings.plugins.disabled_by_nervedeck.replace("{reason}", policy.disabled);
-  if (policy?.yanked) return strings.plugins.version_withdrawn.replace("{reason}", policy.yanked);
-  return null;
 }
 
 function unsupportedText() {
@@ -781,7 +768,7 @@ export function PluginsView() {
   const [selectedPluginId, setSelectedPluginIdRaw] = useState(null);
   const [focusId, setFocusId] = useState(null);
   const setSelectedPluginId = (id) => { setSelectedPluginIdRaw(id); if (id) setFocusId(id); };
-  const { showInspector, setPluginPageOpen, pendingSetup, clearPendingSetup, pendingOpen, clearPendingOpen, developerMode } = useConfigStore();
+  const { showInspector, setPluginPageOpen, pendingOpen, clearPendingOpen, developerMode } = useConfigStore();
   const liveCompanions = usePluginCompanions();
   const [search, setSearch] = useState("");
   const [installingId, setInstallingId] = useState(null);

@@ -70,14 +70,14 @@ export function stepRing(ring, selectedId, dir) {
 /// open; `active` says whether this one is on screen (keys, toolbar history).
 export function useOverlayStudio({ active, page, onPage, onHistory, onError, overlaySettings, onOverlaySettingsChange }) {
   const store = useOverlayEditorState({ onError });
-  const { stepHistory, canUndo, canRedo, saveStatus, selected, commit, path, setPath, setSelectedId, model, flush } = store;
+  const { stepHistory, canUndo, canRedo, saveStatus, saveError, selected, commit, path, setPath, setSelectedId, model, flush } = store;
   const profileId = store.profile?.id;
 
   useEffect(() => {
     if (!active) return;
     const share = profileId ? () => shareProfile("overlay", profileId, flush) : null;
-    onHistory?.({ step: stepHistory, canUndo, canRedo, saveStatus, share });
-  }, [active, onHistory, stepHistory, canUndo, canRedo, saveStatus, profileId, flush]);
+    onHistory?.({ step: stepHistory, canUndo, canRedo, saveStatus, saveError, share });
+  }, [active, onHistory, stepHistory, canUndo, canRedo, saveStatus, saveError, profileId, flush]);
 
   const undoToast = useUndoToast(stepHistory);
   useEditorKeys({

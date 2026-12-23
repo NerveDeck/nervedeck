@@ -8,7 +8,7 @@
 //
 // The pairing panel is also the first-run "phone" step (`PhonePairing`).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Cpu, Image as ImageIcon, Palette, Pencil, Power, QrCode, Smartphone, Trash2, Wifi, X } from "lucide-react";
+import { Check, Cpu, Image as ImageIcon, Palette, Pencil, Power, QrCode, Smartphone, Wifi, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";

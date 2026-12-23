@@ -9,11 +9,10 @@ import { strings } from "@/lib/i18n";
 import { useEditorKeys, useUndoToast } from "@/components/editor";
 import { ProfileBar } from "@/overlay/config/ProfileBar";
 import { DECK_COLS } from "@/lib/deck";
-import { ButtonGroup, Row, Stepper } from "@/overlay/config/form";
 import { neighbourIn, typeIdOf, typeInfo } from "@/lib/profileTypes";
 import { isItem, pathFolders, ringItems } from "@/overlay/config/items";
 import { AutoOpenMeta, ProfileList } from "@/overlay/config/ProfileList";
-import { useOverlayEditor, useOverlayEditorState } from "@/overlay/config/store";
+import { useOverlayEditorState } from "@/overlay/config/store";
 import { clearCell } from "./cells";
 import { opensInside } from "./dialSlot";
 import { GridCanvas } from "./GridCanvas";
@@ -29,15 +28,15 @@ const rowMeta = (p) => <AutoOpenMeta profile={p} />;
 /// `useOverlayStudio`. `active`: the deck is the editor on screen.
 export function useDeckStudio({ active, page, onPage, onHistory, onError }) {
   const store = useOverlayEditorState({ onError, api: deckApi, model: deckModel });
-  const { stepHistory, canUndo, canRedo, saveStatus, selected, commit, path, setSelectedId, flush } = store;
+  const { stepHistory, canUndo, canRedo, saveStatus, saveError, selected, commit, path, setSelectedId, flush } = store;
   const profileId = store.profile?.id;
   const refuse = (key) => onError?.(strings.configApp[key] ?? key);
 
   useEffect(() => {
     if (!active) return;
     const share = profileId ? () => shareProfile("deck", profileId, flush) : null;
-    onHistory?.({ step: stepHistory, canUndo, canRedo, saveStatus, share });
-  }, [active, onHistory, stepHistory, canUndo, canRedo, saveStatus, profileId, flush]);
+    onHistory?.({ step: stepHistory, canUndo, canRedo, saveStatus, saveError, share });
+  }, [active, onHistory, stepHistory, canUndo, canRedo, saveStatus, saveError, profileId, flush]);
 
   const undoToast = useUndoToast(stepHistory);
   // Arrows move over the 8-wide grid, or over a device layout's controls.

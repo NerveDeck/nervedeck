@@ -11,7 +11,7 @@ describe("config window shell", () => {
   it("top bar and settings render", () => {
     // The surface switch is its own control (centred in the window); the bar holds the actions.
     expect(render(<NavSwitch value="overlays" onChange={noop} />)).toContain("Deck");
-    expect(render(<TopBar view="overlays" onNavigate={noop} saveStatus="saved" notifications={[]} />)).toContain('aria-label="Settings"');
+    expect(render(<TopBar view="overlays" onToggleSettings={noop} saveStatus="saved" notifications={[]} />)).toContain('aria-label="Settings"');
     const settings = render(<SettingsView />);
     expect(settings).toContain("General");
     expect(settings).not.toContain("Default Profile");

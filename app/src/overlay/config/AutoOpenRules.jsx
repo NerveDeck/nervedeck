@@ -101,7 +101,7 @@ function useSignals() {
 
 /// A signal condition's value: pick from the options of an enum signal, type for text, a number
 /// with a comparison, or yes / no.
-function SignalCondition({ cond, decl, onChange, detecting, onDetect }) {
+export function SignalCondition({ cond, decl, onChange, detecting, onDetect }) {
   const t = strings.overlay;
   if (!decl) return <p className="text-xs text-muted-foreground">{t.rule_signal_missing.replace("{id}", cond.signal)}</p>;
   if (decl.kind === "enum") {
@@ -137,16 +137,10 @@ function SignalCondition({ cond, decl, onChange, detecting, onDetect }) {
       </>
     );
   }
-  return (
-    <>
-      <TextCondition cond={cond} onChange={onChange} detecting={detecting} onDetect={onDetect} />
-      {nowLine}
-    </>
-  );
+  return <TextCondition cond={cond} onChange={onChange} detecting={detecting} onDetect={onDetect} />;
 }
 
 const pct = (v) => Math.round((v ?? 0) * 100);
-
 
 /// The Area row (a preset or Custom…), then one row per edge for a custom area.
 function ScreenCondition({ cond, onChange }) {

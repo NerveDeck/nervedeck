@@ -42,7 +42,7 @@ export {
 } from "./plugins/index.js";
 
 import {
-  getAction, withDefaults, DEFAULT_ACTION_TYPE, defaultActionOfType, resolveIconRef,
+  getAction, withDefaults, DEFAULT_ACTION_TYPE, defaultActionOfType,
 } from "./plugins/index.js";
 
 // ── Slice factories ───────────────────────────────────────────────────────────

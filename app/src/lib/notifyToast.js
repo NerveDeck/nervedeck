@@ -6,7 +6,7 @@ let sink = null;
 export const setNotifySink = (fn) => { sink = fn; };
 
 const route = (level, fallback) => (message, ...rest) =>
-  sink ? sink(level, String(message)) : fallback(message, ...rest);
+  sink ? sink(level, String(message), ...rest) : fallback(message, ...rest);
 
 export const toast = {
   success: route("success", sonner.success),

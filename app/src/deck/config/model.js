@@ -2,7 +2,7 @@
 // a fixed 64-cell `slices` grid at every level, folders one level deep.
 import { invoke } from "@tauri-apps/api/core";
 import { Disc3, Layers, ChevronsLeftRight, RefreshCcw } from "lucide-react";
-import { getAction, keyKind, newDialSlice, withDefaults } from "@/lib/actions";
+import { getAction, keyKind, withDefaults } from "@/lib/actions";
 import { DECK_SIZE } from "@/lib/deck";
 import { strings } from "@/lib/i18n";
 import { ensureBackSlice } from "@/lib/utils";

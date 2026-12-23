@@ -78,30 +78,6 @@ const en = {
   back_to_decks:     "← Decks",
   },
 
-  // ── WebClientsDrawer (config/WebClientsDrawer.jsx) ───────────────────────────
-  webClients: {
-    button_title:        "Devices",
-    sheet_title:         "Web devices",
-    description:         "Scan the QR code with the NerveDeck Android app to connect this device.",
-    qr_label:            "Scan with NerveDeck",
-    qr_hint:             "Point the NerveDeck app at this code to connect over your local network.",
-    gateway_off:         "Phone remote is off or not running. Turn it on in Settings → General.",
-    refresh:             "Refresh",
-    section_pending:     "Pending",
-    approve_title:       "Approve",
-    deny_title:          "Deny",
-    section_approved:    "Approved",
-    empty_approved:      "No approved devices yet.",
-    status_connected:    "connected",
-    status_offline:      "offline",
-    revoke_title:        "Revoke",
-    toast_approved:      "Device approved",
-    toast_deny_failed:   "Couldn't decline the device. {err}",
-    toast_revoked:       "Device revoked",
-    toast_approve_failed:"Couldn't approve the device. {err}",
-    toast_revoke_failed: "Couldn't remove the device. {err}",
-  },
-
   // ── IconPicker (components/IconPicker.jsx) ───────────────────────────────────
   iconPicker: {
     controlled_tooltip: "Icon is controlled by the plugin",
@@ -265,7 +241,6 @@ const en = {
     get:                         "Get",
     open:                        "Open",
     set_up:                      "Set up",
-    update:                      "Update",
     update_all:                  "Update all",
     badge_nervedeck:              "NerveDeck",
     badge_new:                   "New",
