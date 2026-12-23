@@ -110,7 +110,9 @@ or none (never reported, cleared, plugin not running): a rule never holds on "no
 Every screen that draws a tile or overlay item gets a **processed image**, never a ref: the host
 (`crates/nervedeck-icons`, `app/src-tauri/src/icon_assets.rs`) renders Lucide/SVG live in the ink the
 screen needs and processes every imported image once (a PNG atlas: frames side by side, GIF is the only
-animation, 20 frames max). Screens draw descriptors (`app/src/lib/iconImage.js`, the phone's `AtlasIcon`);
+animation, 20 frames max). A file whose glyph is drawn small, with room for a title (Stream Deck key art), is
+sent as its glyph, sized like a Lucide icon, and a plain white or black one is redrawn where it would vanish; what a
+plugin pushes as it runs keeps its own framing. Screens draw descriptors (`app/src/lib/iconImage.js`, the phone's `AtlasIcon`);
 do not add ref/format/tint logic to a consumer. New import paths go through `save_custom_icon`.
 The ink of the overlay and the phone decks is the theme's `colors."icon-ink"` (a preset may override it), read by the host (`icon_assets::theme_ink`); a screen never reports or sends one. The overlay/deck editor previews keep their own ink.
 The phone fetches images by id over the link's binary mode (`get_icon_assets`). The config window's chrome

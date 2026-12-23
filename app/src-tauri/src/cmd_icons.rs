@@ -130,15 +130,18 @@ pub fn get_icons_for_refs(
     serde_json::to_string(&map).map_err(|e| e.to_string())
 }
 
+/// A redrawn vector's size in the config window: sharp in its largest keycap on a 2x display.
+const CHROME_PX: u32 = 128;
+
 /// Origin of the `nervedeck-icon` scheme as the webview sees it (WebView2 maps custom
 /// schemes to `http://<scheme>.localhost`).
 const ICON_ORIGIN: &str = if cfg!(windows) { "http://nervedeck-icon.localhost" } else { "nervedeck-icon://localhost" };
 
-/// The URL a custom icon is served at (`lib.rs` answers it with [`icon_response`]). SVGs get
-/// the surface's ink for `currentColor`, as the `data:` path does.
+/// The URL a custom icon is served at (`lib.rs` answers it with [`icon_response`]), with the
+/// surface's ink: for an SVG's `currentColor`, and for a plain glyph that would be lost there.
 fn icon_url(value: &str, dark: bool) -> String {
     let path: Vec<String> = value.split('/').map(percent_encode).collect();
-    let ink = if image_ext(value).as_deref() == Some("svg") { if dark { "?ink=f5f5f5" } else { "?ink=111111" } } else { "" };
+    let ink = if dark { "?ink=f5f5f5" } else { "?ink=111111" };
     format!("{ICON_ORIGIN}/{}{ink}", path.join("/"))
 }
 
@@ -161,7 +164,8 @@ fn percent_encode(segment: &str) -> String {
 
 /// Answer a `nervedeck-icon:` request: `/<icon value>[?ink=<hex>]`. Only images inside the
 /// icons folder are served (the same check as stored values); `ink` recolours a
-/// single-colour SVG.
+/// single-colour SVG, and redraws a white glyph on a light surface or a black one on a dark one
+/// (`nervedeck_icons::keep_visible`). Key art comes back as its glyph, as every screen draws it.
 pub fn icon_response(value: &str, query: Option<&str>) -> Result<(Vec<u8>, &'static str), u16> {
     let path = custom_icon_path(value).ok_or(400u16)?;
     let ext = image_ext(value).ok_or(400u16)?;
@@ -170,9 +174,26 @@ pub fn icon_response(value: &str, query: Option<&str>) -> Result<(Vec<u8>, &'sta
         .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("ink=")))
         .map(|h| format!("#{h}"))
         .filter(|c| is_hex_color(c));
-    if let (Some(ink), "svg") = (ink, ext.as_str()) {
-        if let Ok(svg) = String::from_utf8(bytes.clone()) {
-            bytes = svg.replace("currentColor", &ink).into_bytes();
+    if let Some(ink) = ink {
+        let small = bytes.len() <= crate::icon_assets::MAX_DATA_BYTES;
+        if let Some(mut atlas) = small.then(|| nervedeck_icons::key_art_glyph(&bytes, ext == "svg", Some(&ink))).flatten() {
+            nervedeck_icons::keep_visible(&mut atlas, &ink);
+            return Ok((atlas.encode_png(), "image/png"));
+        }
+        let drawn = if ext == "svg" {
+            if let Ok(svg) = String::from_utf8(bytes.clone()) {
+                bytes = svg.replace("currentColor", &ink).into_bytes();
+            }
+            std::str::from_utf8(&bytes).ok().and_then(|svg| nervedeck_icons::render_svg(svg, None, CHROME_PX).ok())
+        } else if ext == "png" && small {
+            nervedeck_icons::decode(&bytes).ok()
+        } else {
+            None
+        };
+        if let Some(mut atlas) = drawn {
+            if nervedeck_icons::keep_visible(&mut atlas, &ink) {
+                return Ok((atlas.encode_png(), "image/png"));
+            }
         }
     }
     Ok((bytes, mime_for(&ext)))
@@ -801,9 +822,9 @@ mod tests {
     }
 
     #[test]
-    fn icon_urls_encode_paths_and_ink_svgs() {
+    fn icon_urls_encode_paths_and_name_the_ink() {
         assert_eq!(icon_url("imports/discord/mute.svg", true), format!("{ICON_ORIGIN}/imports/discord/mute.svg?ink=f5f5f5"));
-        assert_eq!(icon_url("imports/my logo.png", false), format!("{ICON_ORIGIN}/imports/my%20logo.png"));
+        assert_eq!(icon_url("imports/my logo.png", false), format!("{ICON_ORIGIN}/imports/my%20logo.png?ink=111111"));
         assert_eq!(icon_response("../x.png", None), Err(400));
         assert_eq!(icon_response("imports/missing-icon-for-test.png", None), Err(404));
     }

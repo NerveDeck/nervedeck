@@ -266,6 +266,108 @@ fn check_dims(w: u32, h: u32) -> Result<(), Error> {
     Ok(())
 }
 
+// ── Key art ─────────────────────────────────────────────────────────────────
+
+/// Where plugins that follow Stream Deck's layout draw a key's glyph: half its size, high up, over
+/// the room left for the title (`x, y, side` as parts of the image's side).
+const KEY_ART: (f32, f32, f32) = (0.25, 6.0 / 72.0, 0.5);
+/// A glyph this big in its image (or bigger) has the size its author gave it.
+const PADDED: f32 = 0.62;
+/// Less than this is a mark placed on purpose, not a glyph.
+const SPECK: f32 = 0.2;
+/// The part of its square a glyph takes (Lucide: 20 of 24).
+const GLYPH: f32 = 20.0 / 24.0;
+
+/// The square (`x, y, side`) of a see-through image that its glyph should be drawn from, when the
+/// glyph is small in it: the layout's own box if it lies there (so it comes out just as the built-in
+/// icon it often is), else the glyph with a built-in icon's margin around it.
+fn glyph_square(img: &RgbaImage) -> Option<(f32, f32, f32)> {
+    let side = img.width().max(img.height()) as f32;
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, _) in img.enumerate_pixels().filter(|(_, _, p)| p.0[3] >= 24) {
+        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+    }
+    let long = x1.saturating_sub(x0).max(y1.saturating_sub(y0)) as f32;
+    if x0 == u32::MAX || long < side * SPECK || long > side * PADDED || classify(img).0 != Mode::Glyph {
+        return None;
+    }
+    let (ax, ay, a) = (KEY_ART.0 * side, KEY_ART.1 * side, KEY_ART.2 * side);
+    let slack = side / 72.0;
+    let inside = |lo: u32, hi: u32, at: f32| lo as f32 >= at - slack && hi as f32 <= at + a + slack;
+    if img.width() == img.height() && inside(x0, x1, ax) && inside(y0, y1, ay) {
+        return Some((ax, ay, a));
+    }
+    let s = long / GLYPH;
+    Some(((x0 + x1) as f32 / 2.0 - s / 2.0, (y0 + y1) as f32 / 2.0 - s / 2.0, s))
+}
+
+/// `square` of `img` at [`ICON_PX`] (it may reach outside the image: that part is see-through).
+fn cut(img: &RgbaImage, (x, y, side): (f32, f32, f32)) -> Atlas {
+    let n = (side.round() as u32).max(1);
+    let mut part = RgbaImage::new(n, n);
+    image::imageops::replace(&mut part, img, -(x.round() as i64), -(y.round() as i64));
+    Atlas { frames: vec![square(&part)], delays_ms: Vec::new(), mode: Mode::Glyph, fill: None }
+}
+
+/// A key's artwork as the plain glyph in it: a file whose glyph is drawn small, with room for a title
+/// under it. Every screen adds that room itself, so it would be left twice and the glyph come out
+/// tiny. None for anything else (an image that fills its frame, an animation).
+pub fn key_art_glyph(bytes: &[u8], svg: bool, tint: Option<&str>) -> Option<Atlas> {
+    if svg {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let (_, _, side) = glyph_square(render_svg(text, tint, ICON_PX).ok()?.frames.first()?)?;
+        // Drawn again as large as it takes for the cut to be sharp.
+        let drawn = render_svg(text, tint, (ICON_PX as f32 * ICON_PX as f32 / side).ceil() as u32).ok()?;
+        let img = drawn.frames.first()?;
+        return Some(cut(img, glyph_square(img)?));
+    }
+    let format = image::guess_format(bytes).ok().filter(|f| *f != ImageFormat::Gif)?;
+    let (w, h) = peek_dims(bytes, format);
+    check_dims(w, h).ok()?;
+    let img = image::load_from_memory_with_format(bytes, format).ok()?.to_rgba8();
+    Some(cut(&img, glyph_square(&img)?))
+}
+
+/// Perceived lightness of a colour, 0 to 255.
+fn lightness(p: [u8; 3]) -> u32 {
+    (u32::from(p[0]) * 299 + u32::from(p[1]) * 587 + u32::from(p[2]) * 114) / 1000
+}
+
+fn hex_rgb(c: &str) -> Option<[u8; 3]> {
+    let h = c.strip_prefix('#').filter(|_| is_hex_color(c))?;
+    let n = u32::from_str_radix(h, 16).ok()?;
+    Some(if h.len() == 3 { [(n >> 8) as u8 * 17, (n >> 4 & 15) as u8 * 17, (n & 15) as u8 * 17] } else { [(n >> 16) as u8, (n >> 8) as u8, n as u8] })
+}
+
+/// The colour to redraw `img` in, when it would vanish where icons are drawn in `ink`: a
+/// see-through glyph in plain white (what Stream Deck plugins ship) where the ink is dark, or one
+/// in plain black where it is light. Anything with a colour, a grey or a background is a picture
+/// and stays as it is.
+fn lost_glyph(img: &RgbaImage, ink: &str) -> Option<[u8; 3]> {
+    let ink = hex_rgb(ink)?;
+    let dark_ink = lightness(ink) < 128;
+    let mut drawn = 0u32;
+    for p in img.pixels().map(|p| p.0).filter(|p| p[3] >= 32) {
+        let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
+        if hi - lo > 16 || if dark_ink { lo < 216 } else { hi > 40 } {
+            return None;
+        }
+        drawn += 1;
+    }
+    (drawn > 0 && classify(img).0 == Mode::Glyph).then_some(ink)
+}
+
+/// Redraw a still in `ink` if it would be lost there (white on light, black on dark). True if
+/// it was redrawn.
+pub fn keep_visible(atlas: &mut Atlas, ink: &str) -> bool {
+    let [frame] = atlas.frames.as_mut_slice() else { return false };
+    let Some([r, g, b]) = lost_glyph(frame, ink) else { return false };
+    for p in frame.pixels_mut() {
+        p.0 = [r, g, b, p.0[3]];
+    }
+    true
+}
+
 /// Decode a PNG, ICO, WebP, JPEG or GIF to [`ICON_PX`] frames. A GIF keeps every frame composed (up
 /// to [`MAX_FRAMES`], spaced at least [`MIN_FRAME_MS`] apart); anything else is one frame.
 pub fn decode(bytes: &[u8]) -> Result<Atlas, Error> {

@@ -157,3 +157,56 @@ fn a_long_animation_of_a_large_gif_is_20_frames_of_72_px() {
     assert_eq!((sheet.width(), sheet.height()), (ICON_PX * 20, ICON_PX));
     assert_eq!(atlas_cols(5000, 20), 1);
 }
+
+#[test]
+fn a_plain_white_glyph_is_redrawn_where_the_ink_is_dark() {
+    let white = MIC.replace("currentColor", "#fff");
+    let drawn = |svg: &str, ink: &str| {
+        let mut a = render_image_svg(svg, Some(ink)).unwrap();
+        let redrawn = keep_visible(&mut a, ink);
+        (redrawn, a.frames[0].pixels().filter(|p| p[3] > 200).map(|p| [p[0], p[1], p[2]]).next().unwrap())
+    };
+    assert_eq!(drawn(&white, "#111111"), (true, [17, 17, 17]));
+    assert_eq!(drawn(&white, "#f5f5f5"), (false, [255, 255, 255]), "it reads there: untouched");
+    assert_eq!(drawn(&MIC.replace("currentColor", "#000"), "#f5f5f5"), (true, [245, 245, 245]));
+    // Colour is meaning, and a filled image is a picture.
+    assert!(!drawn(&MIC.replace("currentColor", "#1db954"), "#111111").0);
+    let mut tile = decode(&png(72, 72, [255, 255, 255, 255])).unwrap();
+    assert!(!keep_visible(&mut tile, "#111111"));
+    let mut empty = decode(&png(72, 72, [255, 255, 255, 0])).unwrap();
+    assert!(!keep_visible(&mut empty, "#111111"));
+}
+
+#[test]
+fn key_art_with_room_for_a_title_comes_out_like_a_built_in_icon() {
+    const CLOCK: &str = r##"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"##;
+    let svg = |size: u32, place: &str| {
+        format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}"><g transform="{place}" fill="none" stroke="#fff" stroke-width="2">{CLOCK}</g></svg>"##)
+    };
+    let bounds = |a: &Atlas| {
+        let on: Vec<(u32, u32)> = a.frames[0].enumerate_pixels().filter(|(_, _, p)| p.0[3] >= 64).map(|(x, y, _)| (x, y)).collect();
+        let (xs, ys) = (on.iter().map(|p| p.0), on.iter().map(|p| p.1));
+        [xs.clone().min().unwrap(), ys.clone().min().unwrap(), xs.max().unwrap() + 1, ys.max().unwrap() + 1]
+    };
+    let near = |a: [u32; 4], b: [u32; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2);
+    let built_in = bounds(&render_svg(&svg(24, ""), None, ICON_PX).unwrap());
+    let art = svg(72, "translate(18 6) scale(1.5)");
+    let fitted = key_art_glyph(art.as_bytes(), true, None).unwrap();
+    assert_eq!(fitted.size(), (ICON_PX, ICON_PX));
+    assert!(near(bounds(&fitted), built_in), "{:?} is not {built_in:?}", bounds(&fitted));
+    // The same art as a @2x PNG, and a small glyph somewhere else in its frame.
+    let big = render_svg(&art, None, 144).unwrap().encode_png();
+    assert!(near(bounds(&key_art_glyph(&big, false, None).unwrap()), built_in));
+    let centred = svg(72, "translate(18 18) scale(1.5)");
+    let b = bounds(&key_art_glyph(centred.as_bytes(), true, None).unwrap());
+    assert!(b[0].abs_diff(72 - b[2]) <= 1 && b[1].abs_diff(72 - b[3]) <= 1 && b[2] - b[0] >= 54, "{b:?}");
+}
+
+#[test]
+fn an_image_that_fills_its_frame_keeps_its_size() {
+    let full = MIC.replace("currentColor", "#fff").replace("M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z", "M2 2h20v20h-20z");
+    assert!(key_art_glyph(full.as_bytes(), true, None).is_none());
+    assert!(key_art_glyph(&png(72, 72, [200, 30, 30, 255]), false, None).is_none(), "a tile");
+    assert!(key_art_glyph(&png(72, 72, [0, 0, 0, 0]), false, None).is_none(), "nothing drawn");
+    assert!(key_art_glyph(b"junk", false, None).is_none());
+}
