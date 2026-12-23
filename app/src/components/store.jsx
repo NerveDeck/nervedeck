@@ -84,11 +84,12 @@ export function GetButton({ state = "get", label, onClick, disabled, className, 
   const busy = state === "busy";
   return (
     <button type="button" disabled={disabled || busy} onClick={(e) => { e.stopPropagation(); onClick?.(e); }}
-      className={cn("press relative z-10 inline-flex shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60",
+      className={cn("press relative z-10 inline-flex shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
         large ? "h-10 min-w-[104px] px-5 text-[13px]" : "h-7 min-w-[64px] px-3 text-xs",
         state === "setup" ? "bg-warning/15 text-warning hover:bg-warning/25"
           : state === "done" ? "bg-success/15 text-success"
-          : "bg-secondary text-primary hover:bg-accent",
+          : state === "update" ? "btn-brand"
+          : "bg-secondary text-foreground hover:bg-accent",
         className)}>
       {busy ? <KnobLoader size={large ? 18 : 14} /> : state === "done" ? <Check className="size-3.5 animate-fade-in" /> : null}
       {!busy && label}
@@ -155,7 +156,7 @@ export function HeroCarousel({ slides, interval = 7000 }) {
   const at = i % n;
   return (
     <section className="relative" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
-      <div className="relative h-[216px] overflow-hidden rounded-3xl bg-card shadow-soft">
+      <div className="relative h-[232px] overflow-hidden rounded-3xl bg-card shadow-soft">
         {slides.map((s, k) => (
           <div key={s.key} inert={k === at ? undefined : ""}
             className={cn("absolute inset-0 transition-opacity duration-500 ease-[var(--ease-out)]", k === at ? "opacity-100" : "pointer-events-none opacity-0")}>
@@ -179,9 +180,9 @@ export function HeroCarousel({ slides, interval = 7000 }) {
 export function HeroSlide({ eyebrow = "Featured", title, text, meta, action, art, color }) {
   return (
     <div className="grid h-full grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,40%)]">
-      <div className="flex min-w-0 flex-col justify-center gap-2 px-8 pb-8">
+      <div className="flex min-w-0 flex-col justify-center gap-2 px-8 pb-6 pt-2">
         <span className="text-xs text-muted-foreground">{eyebrow}</span>
-        <h2 className="font-display text-[28px] font-semibold leading-tight">{title}</h2>
+        <h2 className="text-[28px] font-bold leading-tight">{title}</h2>
         {text && <p className="line-clamp-2 max-w-[520px] text-sm text-muted-foreground">{text}</p>}
         {meta && <p className="text-xs text-muted-foreground">{meta}</p>}
         {action && <div className="mt-2">{action}</div>}
