@@ -48,13 +48,11 @@ export function InkIcon({ value, className = "size-4", fallback = null }) {
   return <span aria-hidden className={cn("inline-block shrink-0 bg-current", className)} style={{ WebkitMask: mask, mask }} />;
 }
 
-/// A profile's badge: its icon in white on a tile of the profile's colour (lib/kinds.js).
+/// A profile's badge: its icon on a solid keycap of the profile's colour (lib/kinds.js).
 export function ProfileTile({ profile, className, iconClassName = "size-[14px]" }) {
-  const c = profileColor(profile);
   return (
-    <span aria-hidden
-      className={cn("flex size-6 shrink-0 items-center justify-center rounded-[7px] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_1px_2px_rgb(0_0_0/0.18)]", className)}
-      style={{ background: `linear-gradient(180deg, color-mix(in oklab, ${c} 78%, white), ${c})` }}>
+    <span aria-hidden style={{ "--c": profileColor(profile) }}
+      className={cn("cap-solid flex size-6 shrink-0 items-center justify-center rounded-lg", className)}>
       <InkIcon value={profile?.icon} className={iconClassName}
         fallback={<span className="text-[11px] font-bold leading-none">{(profile?.name || "?").trim().slice(0, 1).toUpperCase()}</span>} />
     </span>

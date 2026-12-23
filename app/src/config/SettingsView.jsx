@@ -31,13 +31,17 @@ const LINUX_UINPUT_RULE_CMD =
 
 export function PermissionsGroup() {
   const [perms, setPerms] = useState(null);
+  // They are given outside this window, which nothing announces: looked at every 2 s until both are
+  // there, and whenever the window comes back to the front.
+  const granted = !!perms?.accessibility && !!perms?.input_monitoring;
   useEffect(() => {
     let alive = true;
     const load = () => api.getInputPermissions().then((p) => alive && setPerms(p)).catch(() => {});
     load();
-    const timer = setInterval(load, 2000);
-    return () => { alive = false; clearInterval(timer); };
-  }, []);
+    window.addEventListener("focus", load);
+    const timer = granted ? null : setInterval(() => { if (!document.hidden) load(); }, 2000);
+    return () => { alive = false; clearInterval(timer); window.removeEventListener("focus", load); };
+  }, [granted]);
   const t = strings.settingsDrawer;
   // Linux: access comes from udev rules. Allow installs them through polkit;
   // the command stays as a fallback (no polkit agent).
@@ -302,7 +306,7 @@ export function SettingsView({ startMinimized, onStartMinimizedChange, autoUpdat
 
   const sections = [
     {
-      id: "general", icon: SlidersHorizontal, title: strings.settingsDrawer.section_general, description: strings.settingsDrawer.general_description,
+      id: "general", color: "key", icon: SlidersHorizontal, title: strings.settingsDrawer.section_general, description: strings.settingsDrawer.general_description,
       body: (
         <SettingsGroup>
           <SettingsRow label={strings.settingsDrawer.start_on_boot} hint={strings.settingsDrawer.start_on_boot_hint} htmlFor="start-on-boot">
@@ -324,32 +328,32 @@ export function SettingsView({ startMinimized, onStartMinimizedChange, autoUpdat
       ),
     },
     ...(IS_MAC || IS_LINUX ? [{
-      id: "permissions", icon: ShieldCheck, title: strings.settingsDrawer.section_permissions,
+      id: "permissions", color: "green", icon: ShieldCheck, title: strings.settingsDrawer.section_permissions,
       description: IS_LINUX ? strings.settingsDrawer.permissions_description_linux : strings.settingsDrawer.permissions_description,
       body: <PermissionsGroup />,
     }] : []),
     // The local API and MCP are for people wiring up their own tools: shown with Developer options,
     // and while the API is on (so it can always be turned off).
     ...(developerMode || controlApi ? [{
-      id: "automation", icon: Bot, title: strings.settingsDrawer.section_automation, description: strings.settingsDrawer.automation_description,
+      id: "automation", color: "folder", icon: Bot, title: strings.settingsDrawer.section_automation, description: strings.settingsDrawer.automation_description,
       body: <AutomationGroup enabled={controlApi} onChange={onControlApiChange} />,
     }] : []),
     {
-      id: "updates", icon: Download, title: strings.updates.section, description: strings.updates.description,
+      id: "updates", color: "orange", icon: Download, title: strings.updates.section, description: strings.updates.description,
       body: <UpdatesGroup autoUpdates={autoUpdates} onAutoUpdatesChange={onAutoUpdatesChange} />,
     },
-    { id: "about", icon: Info, title: strings.about.section_about, description: strings.about.about_description, body: <AboutGroup /> },
+    { id: "about", color: "pink", icon: Info, title: strings.about.section_about, description: strings.about.about_description, body: <AboutGroup /> },
   ];
 
   const current = sections.find((x) => x.id === pane) ?? sections[0];
 
   return (
-    <div className="min-h-0 flex-1 overflow-hidden">
+    <main className="min-h-0 flex-1 overflow-hidden">
       <SidebarPortal>
         <SidebarBody>
           <SidebarSection title={strings.nav.settings}>
-            {sections.map(({ id, icon: Glyph, title }) => (
-              <SidebarItem key={id} selected={id === current.id} onClick={() => choose(id)} icon={<Glyph />} title={title} />
+            {sections.map(({ id, color, icon: Glyph, title }) => (
+              <SidebarItem key={id} selected={id === current.id} onClick={() => choose(id)} icon={<Glyph />} color={`var(--kind-${color})`} title={title} />
             ))}
           </SidebarSection>
         </SidebarBody>
@@ -358,6 +362,6 @@ export function SettingsView({ startMinimized, onStartMinimizedChange, autoUpdat
         <PageHeader title={current.title} description={current.description} />
         {current.body}
       </Page>
-    </div>
+    </main>
   );
 }

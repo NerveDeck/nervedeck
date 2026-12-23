@@ -400,10 +400,15 @@ fn emit_preview(app: &AppHandle, device: &str, view: &DeckView, ink: &str) {
     let _ = app.emit("deck-preview", json!({ "client": client, "view": preview_json(view, ink) }));
 }
 
-/// The ink a device's icons are drawn in: the theme's, for tiles and profile cards alike. What the
-/// device names (`tint`, `card_tint`) is ignored: the PC owns the ink.
-fn wire_ink() -> (String, String) {
-    let ink = crate::icon_assets::theme_ink();
+/// The ink of a hardware deck: its keys are lit screens, drawn on black whatever the theme is (a
+/// light theme's dark ink would be lost on them).
+const KEY_INK: &str = "#ffffff";
+
+/// The ink a device's icons are drawn in, for tiles and profile cards alike: the theme's on a
+/// phone, [`KEY_INK`] on a plugin's device. What the device names (`tint`, `card_tint`) is ignored:
+/// the PC owns the ink.
+fn wire_ink(device: &str) -> (String, String) {
+    let ink = if crate::plugin_devices::record(device).is_some() { KEY_INK.to_owned() } else { crate::icon_assets::theme_ink() };
     (ink.clone(), ink)
 }
 
@@ -443,7 +448,7 @@ fn open_assets(app: &AppHandle, device: &str, cols: usize, rows: usize) -> Resul
         // Locked to a profile that is gone.
         set_lock(device, None);
     }
-    let wire_tint = inner.atlas.contains(device).then(wire_ink);
+    let wire_tint = inner.atlas.contains(device).then(|| wire_ink(device));
     let mut entry = Entry { scope, state, rev, sent: None, open: true, wire_tint, icons: HashMap::new(), preview: None };
     let view = entry.build(&whole, &mut inner.snap, &rt);
     let (out, assets) = wire(&mut entry, serde_json::to_value(&view).map_err(|e| e.to_string())?, true);
@@ -539,7 +544,7 @@ fn set_tint(app: &AppHandle, device: &str, _tint: (Option<&str>, Option<&str>)) 
         let views = views(app);
         let mut guard = views.inner.lock().unwrap();
         let inner = &mut *guard;
-        let ink = inner.atlas.contains(device).then(wire_ink);
+        let ink = inner.atlas.contains(device).then(|| wire_ink(device));
         let entry = inner.devices.get_mut(device).ok_or("the deck view is not open")?;
         if let Some((wired, assets)) = resend_if_current(entry, ink.as_ref()) {
             return Ok((json!({ "view": wired }), assets));
@@ -553,7 +558,7 @@ fn set_tint(app: &AppHandle, device: &str, _tint: (Option<&str>, Option<&str>)) 
     let atlas = inner.atlas.contains(device);
     let entry = inner.devices.get_mut(device).ok_or("the deck view is not open")?;
     if atlas {
-        entry.wire_tint = Some(wire_ink());
+        entry.wire_tint = Some(wire_ink(device));
     }
     let view = entry.build(&doc, &mut inner.snap, &rt);
     entry.sent = Some(view.clone());
@@ -564,17 +569,20 @@ fn set_tint(app: &AppHandle, device: &str, _tint: (Option<&str>, Option<&str>)) 
 /// The theme changed: every open atlas device whose icons are drawn in another ink gets its view again.
 pub fn refresh_ink(app: &AppHandle) {
     let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
-    let ink = wire_ink();
     let doc = app.state::<ProfileStore>().snapshot();
     let rt = runtime(app);
     let mut guard = views.inner.lock().unwrap();
     let inner = &mut *guard;
     let atlas = inner.atlas.clone();
     for (device, entry) in inner.devices.iter_mut() {
-        if !entry.open || !atlas.contains(device) || entry.wire_tint.as_ref() == Some(&ink) {
+        if !entry.open || !atlas.contains(device) {
             continue;
         }
-        entry.wire_tint = Some(ink.clone());
+        let ink = Some(wire_ink(device));
+        if entry.wire_tint == ink {
+            continue;
+        }
+        entry.wire_tint = ink;
         let view = entry.build(&doc, &mut inner.snap, &rt);
         entry.sent = Some(view.clone());
         let wired = wire(entry, serde_json::to_value(&view).unwrap_or_default(), true);
@@ -858,7 +866,7 @@ pub async fn deck_preview_art(profile: Value, container: Option<String>, app: Ap
             }
         }
         // The wire form a device gets, with every image it names, in the ink a device gets.
-        let mut entry = Entry { scope: Scope::grid(), state, rev: 1, sent: None, open: true, wire_tint: Some(wire_ink()), icons: HashMap::new(), preview: None };
+        let mut entry = Entry { scope: Scope::grid(), state, rev: 1, sent: None, open: true, wire_tint: Some((KEY_INK.into(), KEY_INK.into())), icons: HashMap::new(), preview: None };
         let (view, assets) = wire(&mut entry, serde_json::to_value(&view).map_err(|e| e.to_string())?, true);
         crate::plugin_devices::preview(&app, &plugin, &layout, view, assets.into_iter().map(|a| (a.name, a.bytes)).collect())
     })

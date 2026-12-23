@@ -1,5 +1,6 @@
 // Kando-style editor preview: the open ring drawn by the real menu engine in the default
-// overlay theme, inside a shadow root, so it looks exactly like the overlay. It is static:
+// overlay theme (Daylight or Midnight, as the system appearance), inside a shadow root, so it looks
+// exactly like the overlay. It is static:
 // the engine never sees pointer input (no hover growth, no wedge or pointer tracking).
 // An input layer on top hit-tests the engine's nodes and turns pointer actions into edits:
 //   click an item (folders too) → select it ·
@@ -16,8 +17,9 @@
 // to replace with a palette card, and a dynamic ring shows placeholder items around it.
 import { useEffect, useRef, useState } from "react";
 import { ClipboardPaste, Copy, CopyPlus, FolderOpen, Lock, LockOpen, Scissors, Trash2 } from "lucide-react";
-import { profileColor } from "@/lib/kinds";
-import { Breadcrumb, CanvasActions, CanvasFrame, SELECTION_RING, useEditorClipboard, useEditorKeys, useOverlayViews, useUndoToast } from "@/components/editor";
+import { profileMat } from "@/lib/kinds";
+import { announce } from "@/lib/announce";
+import { Breadcrumb, CanvasActions, canvasList, CanvasFrame, MatNote, optionId, SELECTION_RING, useEditorClipboard, useEditorKeys, useOverlayViews, useUndoToast } from "@/components/editor";
 import { applyIconMode, createIconElement, probeInk } from "@/lib/iconImage";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -26,7 +28,7 @@ import engineCss from "../runtime/overlay.css?inline";
 import * as math from "../runtime/math";
 import { Menu } from "../runtime/menu";
 import { ButtonState } from "../runtime/pointer-input";
-import { CenterText, MenuTheme, themeUrl } from "../runtime/theme";
+import { AUTO_THEME, CenterText, MenuTheme, onSchemeChange, resolveTheme, themeUrl } from "../runtime/theme";
 import { applyStates, collectIcons, profileToRoot } from "../runtime/tree";
 import { createGlyph, glyphText } from "../runtime/glyph";
 import { overlayOpenedAction } from "@/lib/soleAction";
@@ -51,7 +53,8 @@ const MIN_ZOOM = 0.5;
 // at screen resolution. Under scale() WebKit drew those layers at 1× and stretched them, which
 // blurred the whole preview on large canvases. getBoundingClientRect still reports screen px.
 
-// The selected item grows and gets a solid ring; it's the only node that changes size.
+// The selected item grows and gets a solid ring (with an edge, so it shows on any mat); it's the
+// only node that changes size.
 // Its size changes at once (this predates the zoom above: under scale(k) the animating
 // layer was drawn unmagnified and stretched for the theme's 280 ms transition).
 // Other theme transitions (colours, fades) still run.
@@ -67,7 +70,7 @@ const editorCss = `
   transform: scale(${SELECTED_SCALE});
   outline: calc(${SELECTION_RING.width}px / var(--editor-scale, 1)) solid ${SELECTION_RING.color};
   outline-offset: calc(${SELECTION_RING.offset}px / var(--editor-scale, 1));
-  box-shadow: 0 0 calc(28px / var(--editor-scale, 1)) rgb(99 227 233 / 0.5) !important;
+  box-shadow: 0 0 0 calc(${SELECTION_RING.offset + SELECTION_RING.width + 2}px / var(--editor-scale, 1)) ${SELECTION_RING.edge} !important;
 }
 /* A locked item's badge, on its upper right edge (--editor-node-r: its icon's radius). */
 .menu-node > .editor-lock-badge {
@@ -92,41 +95,26 @@ const editorCss = `
   top: calc(var(--editor-node-r, 27px) * ${-0.72 * SELECTED_SCALE});
 }
 .menu-node > .editor-lock-badge svg { width: 62%; height: 62%; }
-/* Just selected (or just added): a springy pop. */
+/* Just selected (or just added): it grows into place. */
 .menu-node.editor-pop > .nd-icon-layer {
-  animation: editor-pop 460ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: editor-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-@keyframes editor-pop {
-  0% { transform: scale(0.7); }
-  55% { transform: scale(${SELECTED_SCALE + 0.14}); }
-  100% { transform: scale(${SELECTED_SCALE}); }
-}
-/* A profile or folder just opened: its items bloom out of the middle one by one. */
+@keyframes editor-pop { from { transform: scale(1); } to { transform: scale(${SELECTED_SCALE}); } }
+/* A profile or folder just opened: its items fan out of the middle one by one. */
 .editor-bloom .menu-node > .nd-icon-layer {
-  animation: editor-bloom 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
-  animation-delay: calc(var(--bloom-i, 0) * 28ms);
+  animation: editor-bloom 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--bloom-i, 0) * 24ms);
 }
-@keyframes editor-bloom {
-  from { transform: scale(0.2); opacity: 0; }
-  to { opacity: 1; }
-}
+@keyframes editor-bloom { from { transform: scale(0.6); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .menu-node.editor-pop > .nd-icon-layer, .editor-bloom .menu-node > .nd-icon-layer { animation: none; }
 }`;
 
-/// The editor's overlay theme (Midnight) brings its own backdrop (theme.json previewBackground);
-/// the canvas stage wears it, so the ring looks as it does over a desktop.
-const MIDNIGHT_BACKDROP_FALLBACK = "radial-gradient(circle at 30% 25%, #3a4150, #11141a 70%)";
-let backdropPromise = null;
-function useThemeBackdrop() {
-  const [bg, setBg] = useState(MIDNIGHT_BACKDROP_FALLBACK);
-  useEffect(() => {
-    let live = true;
-    backdropPromise ??= fetch(`${themeUrl("nervedeck-dark")}/theme.json`).then((r) => r.json()).then((t) => t.previewBackground || MIDNIGHT_BACKDROP_FALLBACK).catch(() => MIDNIGHT_BACKDROP_FALLBACK);
-    backdropPromise.then((v) => live && setBg(v));
-    return () => { live = false; };
-  }, []);
-  return bg;
+/// The default theme as the system appearance has it now: Midnight or Daylight.
+function useDefaultTheme() {
+  const [id, setId] = useState(() => resolveTheme(AUTO_THEME));
+  useEffect(() => onSchemeChange(() => setId(resolveTheme(AUTO_THEME))), []);
+  return id;
 }
 
 const LOCK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
@@ -185,7 +173,7 @@ async function loadIcons(refs, ink) {
 /// The theme (once per engine), and the colour it gives an item's icon.
 function ensureTheme(engine) {
   engine.themeReady ??= (async () => {
-    await engine.theme.load(themeUrl("nervedeck-dark"));
+    await engine.theme.load(themeUrl(engine.themeId));
     engine.centerText.setDiameter(engine.theme.centerTextWrapWidth);
     engine.ink = probeInk(engine.container);
     engine.themeLoaded = true;
@@ -206,8 +194,9 @@ function createIcon(item, ink) {
   return box;
 }
 
-/// The engine's theme and container, in a shadow root on `hostRef`.
-function useEngine(hostRef) {
+/// The engine in theme `themeId` and its container, in a shadow root on `hostRef`; a new one when
+/// the theme changes, so nothing of the last theme (its ink, sizes, measured text) stays behind.
+function useEngine(hostRef, themeId) {
   const [engine, setEngine] = useState(null);
   useEffect(() => {
     const host = hostRef.current;
@@ -222,13 +211,14 @@ function useEngine(hostRef) {
     const theme = new MenuTheme(root);
     theme.createIcon = (item) => createIcon(item, engine.ink);
     const centerText = new CenterText(container);
-    const engine = { theme, centerText, container, menu: null, themeLoaded: false, themeReady: null, ink: null };
+    const engine = { theme, themeId, centerText, container, menu: null, themeLoaded: false, themeReady: null, ink: null };
     setEngine(engine);
     return () => {
       engine.menu?.destroy();
+      for (const name of theme.appliedColors) host.style.removeProperty(`--${name}`);
       setEngine(null);
     };
-  }, [hostRef]);
+  }, [hostRef, themeId]);
   return engine;
 }
 
@@ -315,7 +305,7 @@ function Canvas({ overlaySettings, toolbar }) {
   const wrapRef = useRef(null);
   const hostRef = useRef(null);
   const trashRef = useRef(null);
-  const engine = useEngine(hostRef);
+  const engine = useEngine(hostRef, useDefaultTheme());
   // What the items show, with their icons drawn in the theme's ink: asked once that is known.
   const [ink, setInk] = useState(null);
   useEffect(() => {
@@ -337,7 +327,6 @@ function Canvas({ overlaySettings, toolbar }) {
   const gesture = useRef(null);
   // The action the profile opens directly (drawn as the root), else null.
   const sole = path.length ? null : overlayOpenedAction(profile);
-  const backdrop = useThemeBackdrop();
   const undoToast = useUndoToast();
   // Bloom when another profile or folder opens (not on every edit).
   const bloomKey = `${profile?.id}|${path.join("/")}`;
@@ -375,7 +364,7 @@ function Canvas({ overlaySettings, toolbar }) {
         engine.container.classList.remove("editor-bloom");
         void engine.container.offsetWidth;
         engine.container.classList.add("editor-bloom");
-        setTimeout(() => engine.container.classList.remove("editor-bloom"), 520 + nodes.length * 28);
+        setTimeout(() => engine.container.classList.remove("editor-bloom"), 320 + nodes.length * 24);
       }
     })();
     return () => { cancelled = true; };
@@ -419,7 +408,7 @@ function Canvas({ overlaySettings, toolbar }) {
     if (selectedId && lastSelected.current !== selectedId) {
       const div = (node ?? (sole ? menu.centerItem : null))?.renderData?.nodeDiv;
       div?.classList.add("editor-pop");
-      setTimeout(() => div?.classList.remove("editor-pop"), 480);
+      setTimeout(() => div?.classList.remove("editor-pop"), 220);
     }
     lastSelected.current = selectedId;
     const measure = () => setSel(node ? { pos: nodeCenter(node), d: nodeRadius(node) * 2 * SELECTED_SCALE, angle: node.renderData.computedAngle } : null);
@@ -473,9 +462,26 @@ function Canvas({ overlaySettings, toolbar }) {
   };
   const cut = () => { if (!selected) return; clip.set(selected); remove(); };
   const openFolder = () => { setPath([...path, selectedId]); setSelectedId(null); };
-  useEditorKeys({ onCopy: copy, onCut: cut, onPaste: paste, onDuplicate: duplicate });
-
   const t = strings.overlay;
+  /// Ctrl/⌘ arrows: the item itself goes one place round the ring; a locked one turns instead.
+  const move = (dir) => {
+    if (!selected || sole) return;
+    const by = dir === "left" || dir === "up" ? -1 : 1;
+    const at = ring.indexOf(selected);
+    const name = selected.label || strings.common.unnamed;
+    if (selected.angle != null) {
+      const angle = (selected.angle + by * ANGLE_SNAP + 360) % 360;
+      commit((p) => { const items = ringItems(p, path); setLockedAngle(items, items[at], angle); });
+      announce(t.turned_to.replace("{name}", name).replace("{angle}", angle));
+      return;
+    }
+    const to = (at + by + ring.length) % ring.length;
+    if (to === at) return;
+    commit((p) => { const items = ringItems(p, path); items.splice(to, 0, ...items.splice(at, 1)); });
+    announce(t.moved_to.replace("{name}", name).replace("{place}", t.place_of.replace("{n}", to + 1).replace("{total}", ring.length)));
+  };
+  useEditorKeys({ onCopy: copy, onCut: cut, onPaste: paste, onDuplicate: duplicate, onMove: move });
+
   const locked = selected?.angle != null;
   const actions = (
     <CanvasActions label={t.item_actions} groups={[
@@ -676,18 +682,18 @@ function Canvas({ overlaySettings, toolbar }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <Breadcrumb profile={profile} folders={folders} onNavigate={(i) => { setPath(path.slice(0, i)); setSelectedId(null); }} hint={strings.overlay.canvas_hint} actions={toolbar} />
 
-      <CanvasFrame frameRef={wrapRef} backdrop={backdrop} glow={profileColor(profile)}>
+      <CanvasFrame frameRef={wrapRef} mat={profileMat(profile)}>
         <div className="absolute inset-0" style={{ transform: `translate(${view.x}px, ${view.y}px)` }}>
           <div
             ref={hostRef}
+            aria-hidden
             className="absolute inset-0"
             style={{ fontFamily: "system-ui, 'Segoe UI', sans-serif", "--editor-scale": view.k, zoom: view.k }}
           />
         </div>
         <div
-          role="application"
-          aria-label={strings.overlay.canvas_label}
-          className="absolute inset-0 touch-none"
+          {...canvasList(t.canvas_label, ring.indexOf(selected))}
+          className="canvas-list absolute inset-0 touch-none rounded-3xl"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -697,16 +703,22 @@ function Canvas({ overlaySettings, toolbar }) {
           onDragOver={onDragOver}
           onDragLeave={() => engine?.menu?.centerItem && engine.menu.hoverItem(null)}
           onDrop={onDrop}
-        />
+        >
+          {ring.map((item, i) => (
+            <div key={item.id} id={optionId(i)} role="option" aria-selected={item.id === selectedId} className="sr-only">
+              {[item.label || strings.common.unnamed, t.type_names[item.kind?.type], t.place_of.replace("{n}", i + 1).replace("{total}", ring.length), item.angle != null && t.locked_badge].filter(Boolean).join(", ")}
+            </div>
+          ))}
+        </div>
         {ring.length === 0 && (
-          <p className="pointer-events-none absolute inset-x-0 bottom-16 animate-rise-in text-center text-sm font-medium text-white/60">{strings.overlay.empty_ring}</p>
+          <MatNote className="bottom-20 animate-rise-in">{t.empty_ring}</MatNote>
         )}
         {!dragging && actions}
         <div
           ref={trashRef}
-          className={cn("pointer-events-none absolute bottom-4 right-4 flex size-14 items-center justify-center rounded-full border-2 border-dashed transition-all",
+          className={cn("pointer-events-none absolute bottom-4 right-4 flex size-14 items-center justify-center rounded-full shadow-lift transition-[opacity,background-color,color] duration-150",
             dragging ? "opacity-100" : "opacity-0",
-            overTrash ? "scale-125 border-destructive bg-destructive/25 text-destructive" : "border-white/25 bg-black/30 text-white/70")}
+            overTrash ? "bg-destructive text-destructive-foreground" : "bg-card text-destructive")}
           title={strings.overlay.trash}
         >
           <Trash2 className="size-5" />

@@ -364,6 +364,45 @@ body.overlay-body {
   }
 }
 
+/* The system's settings hold for every theme, not only those that think of them.
+   Reduced motion: the ring is there at once and nothing slides. */
+@media (prefers-reduced-motion: reduce) {
+  #kando-menu,
+  #kando-menu *,
+  #kando-menu *::before,
+  #kando-menu *::after {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Windows contrast themes drop every background: an outline keeps the items apart, and the one
+   under the pointer gets the system's highlight. */
+@media (forced-colors: active) {
+  #kando-menu .menu-node .icon-container {
+    border-radius: 50%;
+    background: Canvas;
+    color: CanvasText;
+    outline: 1px solid CanvasText;
+  }
+
+  #kando-menu .menu-node.hovered > * > .icon-container,
+  #kando-menu .menu-node.hovered > .icon-container {
+    outline: 4px solid Highlight;
+  }
+
+  #kando-menu .center-text,
+  #kando-menu .nd-key,
+  #kando-menu .nd-dial {
+    background: Canvas;
+    color: CanvasText;
+    outline: 1px solid CanvasText;
+  }
+}
+
 /* The dial's colours (no specificity: a theme's `.nd-dial { --lit; --ink; background; box-shadow }`
    wins). Without them it takes the theme's surface, text and accent colours. */
 :where(.nd-dial) {

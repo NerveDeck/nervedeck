@@ -47,3 +47,20 @@ export function moveCell(slices, from, to) {
   if (from !== to) [slices[from], slices[to]] = [slices[to], slices[from]];
   return { idx: to };
 }
+
+/// The cell an arrow key goes to from cell `at` of the 8-wide grid: the next one that way `allowed`
+/// says is in use, on the same row for left and right. -1: none. From nowhere (-1), the first cell.
+export function stepCell(at, dir, allowed = () => true) {
+  const size = DECK_COLS * DECK_ROWS;
+  if (at < 0) {
+    for (let i = 0; i < size; i++) if (allowed(i)) return i;
+    return -1;
+  }
+  const by = { left: -1, right: 1, up: -DECK_COLS, down: DECK_COLS }[dir];
+  const row = Math.floor(at / DECK_COLS);
+  for (let i = at + by; i >= 0 && i < size; i += by) {
+    if ((dir === "left" || dir === "right") && Math.floor(i / DECK_COLS) !== row) return -1;
+    if (allowed(i)) return i;
+  }
+  return -1;
+}

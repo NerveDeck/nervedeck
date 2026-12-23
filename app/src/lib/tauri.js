@@ -84,7 +84,7 @@ export const api = {
   /// Read the current `readme.md` content for one installed plugin.
   getPluginReadme: (pluginId) => invoke("get_plugin_readme", { pluginId }),
   /// Open an http(s) link in the default browser.
-  openExternal: (url) => invoke("plugin:shell|open", { path: url }),
+  openExternal: (url) => invoke("open_external", { url }),
   /// Kill and immediately respawn the named plugin process.
   restartPlugin: (id) => invoke("restart_plugin_process", { id }),
   /// Kill the named plugin process without restarting.

@@ -2,29 +2,33 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DECK_COLS, TILE_INK } from "@/lib/deck";
 import { IconImage } from "@/components/IconImage";
-import { strings } from "@/lib/i18n";
 import { typeBadgeBody } from "@/lib/typeBadge";
 import { SELECTION_RING } from "@/components/editor";
 import { titleFontSize } from "@/lib/titleFit";
 
 const TITLE_FAMILY = '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 
-// A deck cell's selection: a thin line, enough to say which (cells sit close together).
-export const DECK_RING = { outline: `1.5px solid ${SELECTION_RING.color}`, outlineOffset: 1 };
+// A deck cell's selection.
+export const DECK_RING = { outline: `2.5px solid ${SELECTION_RING.color}`, outlineOffset: 1.5, boxShadow: `0 0 0 5.5px ${SELECTION_RING.edge}` };
 // Drag-drop-target highlight.
-export const RING_SHADOW = "0 0 0 2px var(--foreground), 0 0 0 5px color-mix(in srgb, var(--foreground) 38%, transparent)";
+export const RING_SHADOW = "0 0 0 2.5px var(--primary-fill), 0 0 0 5px color-mix(in srgb, var(--foreground) 45%, transparent)";
+
+/// Drag a copy of the key itself, in the middle under the pointer.
+export function dragKey(ev) {
+  const el = ev.currentTarget;
+  ev.dataTransfer.setDragImage(el, el.offsetWidth / 2, el.offsetHeight / 2);
+}
 
 /// One tile of the host's view (`nervedeck_core::deck_view::Tile`): drawn as it comes. Its title is
 /// already empty when it is not to show, its icon is the processed image, its badge the host's.
 export function DeckCell({
   tile, size, width = size, height = size, colors, selected = false, selectedStyle = null, isDropTarget = false, radius = null,
   onClick, onContextMenu, onPointerDown, onPointerUp, onPointerCancel,
-  draggable = false, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop,
+  draggable = false, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, a11y = null,
 }) {
   const isEmpty = !tile || tile.kind === "empty";
   const hasError = !isEmpty && !!tile.error;
   const badge = isEmpty ? null : tile.badge ?? null;
-  const isBack = !isEmpty && tile.kind === "back";
   // Same ring as the selection border below — painted while a drag (move or
   // new-action drop) is hovering directly over this cell. This is the ONLY
   // state-driven visual change a cell ever gets — no hover effects, no
@@ -38,6 +42,7 @@ export function DeckCell({
         data-empty="true"
         data-deck-interactive="true"
         style={{ width, height, ...(radius ? { borderRadius: radius } : {}), ...(ringStyle ?? {}) }}
+        {...a11y}
         onClick={onClick}
         onContextMenu={onContextMenu}
         onDragOver={onDragOver}
@@ -68,6 +73,8 @@ export function DeckCell({
       type="button"
       variant="ghost"
       className={"deck-mica-cell h-auto w-auto p-0 hover:bg-transparent hover:text-inherit hover:border-transparent"}
+      aria-label={label || undefined}
+      {...a11y}
       data-empty="false"
       data-deck-interactive="true"
       draggable={draggable}
@@ -140,18 +147,6 @@ export function DeckCell({
           dangerouslySetInnerHTML={{ __html: typeBadgeBody(badge) }}
         />
       )}
-      {isBack && (
-        <span
-          aria-hidden="true"
-          title={strings.sliceConfig.back_locked_title}
-          style={{
-            position: "absolute", top: unit * 0.05, right: unit * 0.05,
-            fontSize: Math.max(10, unit * 0.22), lineHeight: 1,
-          }}
-        >
-          🔒
-        </span>
-      )}
       {hasError && (
         <div
           style={{
@@ -171,7 +166,8 @@ export function DeckCell({
 /// The deck grid, drawn from the host's view of a profile (`view.tiles`, `view.cols` × `view.rows`).
 /// A tile sits where the host put it and is drawn as it is; nothing here decides what a cell shows.
 /// `slices`: the profile's cells (the editor's copy), only for the selection's ids; it never
-/// decides what is drawn.
+/// decides what is drawn. `optionFor(cell)`: the ARIA props of a cell in an editor, where the deck is
+/// one list of cells (GridCanvas); without it a filled cell is a button named by its title.
 export function DeckSurface({
   settings,
   view,
@@ -187,6 +183,7 @@ export function DeckSurface({
   onCellContextMenu,
   onMoveSlice,
   onDropSlice,
+  optionFor,
   onTouchStart,
   onTouchEnd,
   fitToParent = false,
@@ -231,18 +228,17 @@ export function DeckSurface({
   // A tile's cell in the profile's 8-wide grid (the host says; a view without it is the grid itself).
   const cellOf = (t) => t.cell ?? t.row * DECK_COLS + t.col;
   const byCell = useMemo(() => new Map(tiles.map((t) => [cellOf(t), t])), [tiles]);
-  // Base sizes (46 px keys, 10 px gaps, 18 px inner padding). Fitted to a parent, they are
+  // Base sizes (46 px keys, 7 px gaps, 14 px of the deck's body around them). Fitted to a parent, they are
   // multiplied by `fitScale` and laid out at that size, never drawn small and stretched with a
   // CSS transform: a stretched layer goes soft in the webview as soon as something in it
   // animates (the hover lift), which blurred the whole deck editor.
   const k = fitToParent ? fitScale : 1;
-  const CELL_GAP = Math.max(2, Math.round(10 * k));
+  const CELL_GAP = Math.max(2, Math.round(7 * k));
   const cellSize = Math.max(8, Math.floor(46 * k));
-  const innerPad = hideFrame ? 0 : Math.round(18 * k);
-  const FRAME_PAD = hideFrame ? 0 : 32; // .deck-mica-frame's own padding, 16 px a side (not scaled)
+  const innerPad = hideFrame ? 0 : Math.round(14 * k);
   // At scale 1, for the fit below.
-  const baseWidth = outerGridCols * 46 + Math.max(0, outerGridCols - 1) * 10 + (hideFrame ? 0 : 36);
-  const baseHeight = outerGridRows * 46 + Math.max(0, outerGridRows - 1) * 10 + (hideFrame ? 0 : 36);
+  const baseWidth = outerGridCols * 46 + Math.max(0, outerGridCols - 1) * 7 + (hideFrame ? 0 : 28);
+  const baseHeight = outerGridRows * 46 + Math.max(0, outerGridRows - 1) * 7 + (hideFrame ? 0 : 28);
 
   useEffect(() => {
     if (!fitToParent || !shellRef.current) { setFitScale(1); return; }
@@ -252,7 +248,7 @@ export function DeckSurface({
       const availW = el.clientWidth;
       const availH = el.clientHeight;
       if (!availW || !availH) return;
-      setFitScale(Math.max(0.1, Math.min(3, (availW - FRAME_PAD) / baseWidth, (availH - FRAME_PAD) / baseHeight)));
+      setFitScale(Math.max(0.1, Math.min(3, availW / baseWidth, availH / baseHeight)));
     };
     update();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
@@ -262,7 +258,7 @@ export function DeckSurface({
       if (ro) ro.disconnect();
       else window.removeEventListener("resize", update);
     };
-  }, [fitToParent, baseWidth, baseHeight, FRAME_PAD]);
+  }, [fitToParent, baseWidth, baseHeight]);
 
   // A key is pressed on pointer down and released on pointer up: the plugin hears `keyDown` and `keyUp`.
   const handlePress = (sliceIdx, ev) => {
@@ -325,11 +321,7 @@ export function DeckSurface({
     onDragStart: (ev) => {
       ev.dataTransfer.setData("slice-move", JSON.stringify({ ring: 0, slice: sliceIdx }));
       ev.dataTransfer.effectAllowed = "move";
-      const ghost = document.createElement("canvas");
-      ghost.width = ghost.height = 1;
-      document.body.appendChild(ghost);
-      ev.dataTransfer.setDragImage(ghost, 0, 0);
-      requestAnimationFrame(() => ghost.remove());
+      dragKey(ev);
     },
     onDragEnd: () => {
       cancelDragOverClear();
@@ -357,6 +349,7 @@ export function DeckSurface({
           selectedStyle={selectedStyle}
           selected={isSelectedAt(origIdx)}
           isDropTarget={dragOverCellSet.has(origIdx)}
+          a11y={optionFor?.(origIdx)}
           onClick={() => onSlice?.(0, origIdx)}
           onContextMenu={(ev) => {
             ev.preventDefault();

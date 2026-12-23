@@ -35,13 +35,13 @@ export function StoreHeader({ eyebrow, title, description, actions, children }) 
 /// Discover | Library | Updates as a segmented control; `tabs`: [[id, label, count?]].
 export function StoreTabs({ value, onChange, tabs }) {
   return (
-    <div role="tablist" className="inline-flex h-9 items-center gap-1 self-start rounded-[10px] bg-muted p-1">
+    <div role="tablist" className="inline-flex h-9 items-center gap-1 self-start rounded-xl bg-[var(--seg)] p-1">
       {tabs.map(([id, label, count]) => {
         const on = value === id;
         return (
           <button key={id} type="button" role="tab" aria-selected={on} onClick={() => onChange(id)}
-            className={cn("press inline-flex h-full items-center gap-2 rounded-md px-3 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-              on ? "bg-card text-foreground shadow-soft dark:bg-secondary" : "text-muted-foreground hover:text-foreground")}>
+            className={cn("press inline-flex h-full items-center gap-2 rounded-lg px-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              on ? "bg-[var(--seg-on)] text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground")}>
             {label}
             {count > 0 && <span className="text-xs tabular-nums text-primary">{count}</span>}
           </button>
@@ -69,14 +69,14 @@ export function ChipBar({ value, onChange, options }) {
 /// A small quiet label on a card: "NerveDeck", "New", "Update".
 export function StoreBadge({ tone = "muted", children }) {
   const tones = {
-    brand: "bg-primary-soft text-primary",
+    brand: "bg-card text-foreground shadow-soft",
     new: "bg-primary-soft text-primary",
     featured: "bg-secondary text-secondary-foreground",
-    update: "bg-primary-soft text-primary",
+    update: "bg-[var(--primary-fill)] text-[var(--on-fill)]",
     muted: "bg-secondary text-muted-foreground",
     warn: "bg-warning/15 text-warning",
   };
-  return <span className={cn("inline-flex h-5 items-center rounded-md px-2 text-[11px] font-medium", tones[tone])}>{children}</span>;
+  return <span className={cn("inline-flex h-5 items-center rounded-md px-2 text-xs font-semibold", tones[tone])}>{children}</span>;
 }
 
 /// The store's action pill. `state`: "get" | "busy" | "done" | "open" | "update" | "setup".
@@ -84,11 +84,12 @@ export function GetButton({ state = "get", label, onClick, disabled, className, 
   const busy = state === "busy";
   return (
     <button type="button" disabled={disabled || busy} onClick={(e) => { e.stopPropagation(); onClick?.(e); }}
-      className={cn("press relative inline-flex shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60",
+      className={cn("press relative z-10 inline-flex shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
         large ? "h-10 min-w-[104px] px-5 text-[13px]" : "h-7 min-w-[64px] px-3 text-xs",
         state === "setup" ? "bg-warning/15 text-warning hover:bg-warning/25"
           : state === "done" ? "bg-success/15 text-success"
-          : "bg-secondary text-primary hover:bg-accent",
+          : state === "update" ? "btn-brand"
+          : "bg-secondary text-foreground hover:bg-accent",
         className)}>
       {busy ? <KnobLoader size={large ? 18 : 14} /> : state === "done" ? <Check className="size-3.5 animate-fade-in" /> : null}
       {!busy && label}
@@ -155,9 +156,9 @@ export function HeroCarousel({ slides, interval = 7000 }) {
   const at = i % n;
   return (
     <section className="relative" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
-      <div className="relative h-[216px] overflow-hidden rounded-[20px] bg-card ring-1 ring-border">
+      <div className="relative h-[232px] overflow-hidden rounded-3xl bg-card shadow-soft">
         {slides.map((s, k) => (
-          <div key={s.key} aria-hidden={k !== at}
+          <div key={s.key} inert={k === at ? undefined : ""}
             className={cn("absolute inset-0 transition-opacity duration-500 ease-[var(--ease-out)]", k === at ? "opacity-100" : "pointer-events-none opacity-0")}>
             {s.content}
           </div>
@@ -179,16 +180,16 @@ export function HeroCarousel({ slides, interval = 7000 }) {
 export function HeroSlide({ eyebrow = "Featured", title, text, meta, action, art, color }) {
   return (
     <div className="grid h-full grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,40%)]">
-      <div className="flex min-w-0 flex-col justify-center gap-2 px-8 pb-8">
+      <div className="flex min-w-0 flex-col justify-center gap-2 px-8 pb-6 pt-2">
         <span className="text-xs text-muted-foreground">{eyebrow}</span>
-        <h2 className="font-display text-[28px] font-semibold leading-tight">{title}</h2>
+        <h2 className="text-[28px] font-bold leading-tight">{title}</h2>
         {text && <p className="line-clamp-2 max-w-[520px] text-sm text-muted-foreground">{text}</p>}
         {meta && <p className="text-xs text-muted-foreground">{meta}</p>}
         {action && <div className="mt-2">{action}</div>}
       </div>
       {art && (
-        <div className="relative hidden items-center justify-center border-l border-border sm:flex"
-          style={{ background: color ? `color-mix(in oklab, ${color} 10%, var(--stage))` : "var(--stage)" }}>
+        <div className="relative hidden items-center justify-center sm:flex"
+          style={{ background: color ? `color-mix(in oklab, ${color} 26%, var(--card))` : "var(--stage)" }}>
           {art}
         </div>
       )}
@@ -196,14 +197,19 @@ export function HeroSlide({ eyebrow = "Featured", title, text, meta, action, art
   );
 }
 
-/// Store card frame. Click → `onClick`, double-click or Enter → `onOpen`.
-export function StoreCard({ onClick, onOpen, selected, className, children, title }) {
+/// Store card frame: one button named `name` covers the card, and the controls on it (`relative z-10`)
+/// lie over that. Click → `onClick`, double-click or Enter → `onOpen`. `radio`: the card is one choice
+/// of a group, `selected` or not.
+export function StoreCard({ onClick, onOpen, selected, radio = false, className, children, name, title }) {
   return (
-    <article role="button" tabIndex={0} title={title} onClick={onClick} onDoubleClick={onOpen}
-      onKeyDown={(e) => { if (e.key === "Enter") onOpen?.(); }}
-      className={cn("group/card flex h-full cursor-default flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-border outline-none transition-[box-shadow,background-color] duration-150 ease-[var(--ease-out)] hover:ring-[color-mix(in_oklab,var(--foreground)_16%,transparent)] focus-visible:ring-2 focus-visible:ring-ring/60",
-        selected && "ring-2 ring-primary hover:ring-primary", className)}>
+    <article title={title}
+      className={cn("group/card relative flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-soft transition-[box-shadow,background-color] duration-150 ease-[var(--ease-out)] hover:shadow-lift",
+        selected && "outline-3 outline-[var(--primary-fill)]", className)}>
       {children}
+      <button type="button" aria-label={name} onClick={onClick} onDoubleClick={onOpen}
+        {...(radio ? { role: "radio", "aria-checked": !!selected } : { "aria-pressed": selected })}
+        onKeyDown={(e) => { if (e.key === "Enter" && onOpen) { e.preventDefault(); onOpen(); } }}
+        className="absolute inset-0 rounded-2xl outline-none focus-visible:shadow-[inset_0_0_0_3px_var(--ring)]" />
     </article>
   );
 }

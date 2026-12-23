@@ -14,6 +14,7 @@ import { ConfirmProvider } from "@/components/confirm";
 import { KnobLoader } from "@/components/KnobLoader";
 import { Onboarding } from "./Onboarding";
 import { FirstRun } from "./FirstRun";
+import { QuickSwitch } from "./QuickSwitch";
 import { applyLocale, DEFAULT_LOCALE, strings } from "@/lib/i18n";
 import { Studio } from "./Studio";
 import { withError, userError } from "@/lib/userError";
@@ -76,6 +77,9 @@ export function ConfigApp() {
     try { const v = localStorage.getItem("nervedeck.lastView"); return ["overlays", "decks", "devices", "plugins", "themes"].includes(v) ? v : "overlays"; } catch { return "overlays"; }
   });
   useEffect(() => { try { if (configView !== "settings") localStorage.setItem("nervedeck.lastView", configView); } catch { /* not remembered */ } }, [configView]);
+  // Closing Settings goes back to the page it was opened from.
+  const lastPage = useRef(configView);
+  if (configView !== "settings") lastPage.current = configView;
   // Which way the view slides in: from the side of the tab it comes from.
   const VIEW_ORDER = ["overlays", "decks", "devices", "plugins", "themes", "settings"];
   const prevView = useRef(configView);
@@ -85,7 +89,7 @@ export function ConfigApp() {
   // The open studio's undo/redo/save state, reported through `onHistory`.
   const [studioHistory, setStudioHistory] = useState(null);
   // App-wide settings, persisted to settings.json.
-  const [locale, setLocale] = useState(DEFAULT_LOCALE);
+  const [, setLocale] = useState(DEFAULT_LOCALE);
   const [startMinimized, setStartMinimized] = useState(false);
   const [privateContext, setPrivateContext] = useState(false);
   // Settings → General → Developer options: shows Import theme, Install .ndplugin and Load unpacked.
@@ -98,6 +102,7 @@ export function ConfigApp() {
   // The theme (overlay + connected phones): `settings.theme` = { id, presets }.
   const [themeSettings, setThemeSettings] = useState({});
   const [showTour, setShowTour] = useState(false);
+  const [quickSwitch, setQuickSwitch] = useState(false);
   // The sidebar's body and toolbar elements, which the open view fills (SidebarPortal, SidebarToolbarPortal).
   const [sidebarEl, setSidebarEl] = useState(null);
   const [sidebarToolbarEl, setSidebarToolbarEl] = useState(null);
@@ -106,8 +111,7 @@ export function ConfigApp() {
   // The editors' own pages.
   const [overlayPage, setOverlayPage] = useState("editor"); // "editor" | "settings"
   const [deckPage, setDeckPage] = useState("editor"); // "editor" | "settings"
-  // A plugin whose setup the Plugins page should start when it opens.
-  const [pendingSetup, setPendingSetup] = useState(null);
+  // A plugin whose page the Plugins view should open.
   const [pendingOpen, setPendingOpen] = useState(null);
   // The right panel (item inspector, plugin info), shown or hidden from the toolbar.
   const [showInspector, setShowInspector] = useState(true);
@@ -423,6 +427,13 @@ export function ConfigApp() {
   }
 
   const onError = (msg) => notify("error", msg);
+  /// A page, on the editor itself where it has one.
+  const openPage = (view) => {
+    if (view === "overlays") setOverlayPage("editor");
+    if (view === "decks") setDeckPage("editor");
+    setConfigView(view);
+  };
+  const openPlugin = (id) => { setPendingOpen(id); setConfigView("plugins"); };
   const store = {
     configView, setConfigView, goToNav: setConfigView,
     notifications, notify, clearNotifications,
@@ -433,9 +444,8 @@ export function ConfigApp() {
     startMinimized, onStartMinimizedChange: handleStartMinimizedChange,
     dynamicActionsPreviewSide, onDynamicActionsPreviewSideChange: handleDynamicActionsPreviewSideChange,
     startTour: () => { setConfigView("decks"); setDeckPage("editor"); setShowTour(true); },
-    openPluginSetup: (id) => { setPendingSetup(id); setConfigView("plugins"); },
-    pendingSetup, clearPendingSetup: () => setPendingSetup(null),
-    openPlugin: (id) => { setPendingOpen(id); setConfigView("plugins"); },
+    // A plugin is set up from its own page, so both lead there.
+    openPluginSetup: openPlugin, openPlugin,
     pendingOpen, clearPendingOpen: () => setPendingOpen(null),
     onPluginsChanged: async () => {
       try { initPlugins(JSON.parse(await api.getPlugins())); bump(); }
@@ -454,8 +464,10 @@ export function ConfigApp() {
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar
           view={configView}
-          onNavigate={setConfigView}
+          onQuickSwitch={() => setQuickSwitch(true)}
+          onToggleSettings={() => setConfigView(configView === "settings" ? lastPage.current : "settings")}
           saveStatus={history?.saveStatus ?? "saved"}
+          saveError={history?.saveError ?? null}
           developerMode={developerMode}
           notifications={notifications}
           onClearNotifications={clearNotifications}
@@ -522,6 +534,7 @@ export function ConfigApp() {
         </div>
         </div>
         </SidebarSlotProvider>
+        <QuickSwitch open={quickSwitch} onOpenChange={setQuickSwitch} onPage={openPage} onPlugin={openPlugin} />
         {showTour && configView === "decks" && <Onboarding onClose={finishTour} />}
       </div>
       </ConfirmProvider>

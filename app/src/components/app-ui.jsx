@@ -19,7 +19,7 @@ export function PageHeader({ title, description, className, actions }) {
   return (
     <div className={cn("flex flex-wrap items-end justify-between gap-3", className)}>
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="font-display text-[30px] font-semibold leading-tight">{title}</h1>
+        <h1 className="text-[30px] font-bold leading-tight">{title}</h1>
         {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
@@ -28,7 +28,7 @@ export function PageHeader({ title, description, className, actions }) {
 }
 
 /// The bordered box of a group (shadcn Card).
-export const groupBoxClass = "overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-soft";
+export const groupBoxClass = "overflow-hidden rounded-2xl bg-card text-card-foreground shadow-soft";
 
 /// A titled group of rows, separated by borders.
 /// `headerClassName`: e.g. a fixed height, so the header lines up with a row beside it.
@@ -84,7 +84,7 @@ export function SectionHeader({ title, description, count, className, actions })
 export function EmptyState({ icon: Icon, title, message, action, className }) {
   return (
     <div className={cn("flex animate-fade-in flex-col items-center gap-2 px-6 py-10 text-center", className)}>
-      {Icon ? <span className="mb-1 flex size-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Icon className="size-7" strokeWidth={1.75} /></span> : <KnobLoader size={56} state="idle" className="mb-1 opacity-90" />}
+      {Icon ? <span className="mb-1 flex size-14 items-center justify-center cap rounded-2xl"><Icon className="size-7" strokeWidth={1.75} /></span> : <KnobLoader size={56} state="idle" className="mb-1 opacity-90" />}
       <div className="flex max-w-md flex-col gap-1">
         {title ? <p className="text-sm font-semibold">{title}</p> : null}
         {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
@@ -113,7 +113,7 @@ export function StatusBadge({ children, tone = "muted", className }) {
 /// A live state read like a hardware indicator: a small LED and the words for it. The dot
 /// is never the only signal, the text always says the state. Takes the surrounding text size.
 const LIGHTS = {
-  on: "bg-primary",              // granted, active, up to date
+  on: "bg-success",              // granted, active, up to date
   wait: "bg-warning",            // needs a step from you: an update
   error: "bg-destructive",
   off: "bg-muted-foreground/50", // not active, not checked

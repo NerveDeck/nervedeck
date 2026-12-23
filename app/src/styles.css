@@ -9,15 +9,22 @@
 }
 
 /* ── Tokens ───────────────────────────────────────────────────────────────────
-   NerveDeck's own look (UI_PERSONALITY_PLAN.md): brand aqua as the one action
-   colour, neutrals tinted from the brand's graphite and slate (creative/README.md),
-   and one colour per item kind for small marks (chips, badges, halos). The layout
-   still follows the macOS window (sidebar, toolbar, inspector). shadcn token names
-   are kept so every component picks the palette up; the aliases at the bottom of
-   each block serve older call sites and the editor canvases. */
+   NerveDeck's look: a bright desk with coloured keycaps on it. Panels are white cards on an aqua
+   mist (a lagoon dusk in dark, never black); aqua is the one action colour, bright where it fills
+   and deep where it writes; every item kind and profile has its own keycap colour, and the open
+   profile's desk mat (`--mat-*`) is the one big colour on screen. shadcn token names are kept so
+   every component picks the palette up. Text pairs are at least 4.5:1, marks 3:1. */
 @theme inline {
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Cantarell", "Noto Sans", sans-serif;
-  --font-display: ui-rounded, "SF Pro Rounded", "Nunito Variable", "Nunito", system-ui, sans-serif;
+  /* One rounded face everywhere, bundled, so the app looks the same on each OS. */
+  --font-sans: "Nunito Variable", "Nunito", ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+  --font-display: var(--font-sans);
+  /* Nunito is light for its size: each step is one heavier than the name says. */
+  --font-weight-normal: 500;
+  --font-weight-medium: 600;
+  --font-weight-semibold: 700;
+  --font-weight-bold: 800;
+  --text-xs: 0.8rem;
+  --text-sm: 0.9rem;
 
   --color-background:           var(--background);
   --color-foreground:           var(--foreground);
@@ -49,20 +56,14 @@
   --color-sidebar-ring:               var(--sidebar-ring);
 
   /* App tokens. */
-  --color-window:       var(--window);
   --color-raised:       var(--raised);
   --color-stage:        var(--stage);
-  --color-control:      var(--control);
   --color-field:        var(--field);
-  --color-selection:    var(--selection);
-  --color-subtle:       var(--subtle);
   --color-primary-soft: var(--primary-soft);
-  --color-spark:        var(--spark);
   --color-aqua:         var(--aqua);
-  --color-aqua-glow:    var(--aqua-glow);
-  --color-mint:         var(--mint);
   --color-success:      var(--success);
   --color-success-foreground: #ffffff;
+  --color-panel: var(--panel);
   --color-warning:      var(--warning);
 
   /* Item kinds (lib/kinds.js maps a kind to its token). */
@@ -86,7 +87,6 @@
 
   --shadow-soft: var(--shadow-soft);
   --shadow-lift: var(--shadow-lift);
-  --shadow-glow: var(--shadow-glow);
 
   --animate-fade-in:  fade-in 160ms var(--ease-out) both;
   --animate-rise-in:  rise-in 260ms var(--ease-out) both;
@@ -98,198 +98,223 @@
 
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
+  --radius: 0.75rem;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   /* Kept as a name for older call sites; nothing overshoots. */
   --ease-spring: var(--ease-out);
 
-  --background: #fbfcfc;
-  --foreground: #161b20;
+  --background: #e9f5f6;
+  --foreground: #12313a;
   --card: #ffffff;
-  --card-foreground: #161b20;
+  --card-foreground: #12313a;
   --popover: #ffffff;
-  --popover-foreground: #161b20;
-  --primary: #13868e;
+  --popover-foreground: #12313a;
+  /* Aqua that writes: text, icons, lines, switches. */
+  --primary: #0a7880;
   --primary-foreground: #ffffff;
-  --secondary: #eef2f3;
-  --secondary-foreground: #161b20;
-  --muted: #eef2f3;
-  --muted-foreground: #5d6873;
-  --accent: #e9eff1;
-  --accent-foreground: #161b20;
-  --destructive: #d93a3a;
+  /* Aqua that fills: the main button, the open tab. Dark ink on it. */
+  --primary-fill: #45d6dc;
+  --on-fill: #06343a;
+  --secondary: #e3f0f2;
+  --secondary-foreground: #12313a;
+  --muted: #eef6f7;
+  --muted-foreground: #4c6770;
+  --accent: #e3f2f3;
+  --accent-foreground: #12313a;
+  --destructive: #c9302c;
   --destructive-foreground: #ffffff;
-  --border: #e1e7ea;
-  --input: #d6dee2;
-  --ring: #1f9aa3;
-  --sidebar: #f1f4f5;
-  --sidebar-foreground: #161b20;
-  --sidebar-primary: #13868e;
+  --border: rgb(18 49 58 / 0.09);
+  --input: rgb(18 49 58 / 0.18);
+  --ring: #0f97a1;
+  --sidebar: var(--background);
+  --sidebar-foreground: #12313a;
+  --sidebar-primary: #0a7880;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e3eaec;
-  --sidebar-accent-foreground: #161b20;
-  --sidebar-border: #e1e7ea;
-  --sidebar-ring: #1f9aa3;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: #12313a;
+  --sidebar-border: transparent;
+  --sidebar-ring: #0f97a1;
 
-  --success: #1f9d5c;
-  --warning: #d9861c;
+  --success: #157a48;
+  --warning: #9a5b00;
 
-  --kind-key: #1f9aa3;
-  --kind-green: #24a865;
-  --kind-indigo: #5b5fe6;
-  --kind-orange: #e0911f;
-  --kind-dial: #14a7d8;
-  --kind-pink: #e0457f;
-  --kind-folder: #8152e8;
-  --kind-workflow: #e8603f;
-  --kind-link: #2f8fe8;
+  --kind-key: #12a5af;
+  --kind-green: #2bb673;
+  --kind-indigo: #5d6bf2;
+  --kind-orange: #f39a1d;
+  --kind-dial: #12a6e0;
+  --kind-pink: #ee4b8b;
+  --kind-folder: #9160f2;
+  --kind-workflow: #f4683f;
+  --kind-link: #2f8ff0;
 
-  --window: var(--background);
-  --raised: #f5f8f9;
-  --stage: #eef2f4;
-  --control: var(--card);
+  /* Desk mats: the stage under the open profile, in its colour. */
+  --mat-key: #bdecec;
+  --mat-green: #c3efd4;
+  --mat-indigo: #d3d9ff;
+  --mat-orange: #ffe0ae;
+  --mat-pink: #ffd1df;
+  --mat-folder: #ded3ff;
+  --mat-workflow: #ffd1c2;
+  --mat-link: #c6e2ff;
+
+  --panel: var(--card);
+  --raised: #f6fbfb;
+  --stage: var(--mat-key);
   --field: #ffffff;
-  --selection: var(--primary-soft);
-  --hover: color-mix(in oklab, var(--foreground) 5%, transparent);
-  --pressed: color-mix(in oklab, var(--foreground) 9%, transparent);
-  --subtle: var(--muted-foreground);
-  --primary-soft: color-mix(in oklab, var(--primary) 12%, transparent);
-  --aqua: #13868e;
-  --aqua-glow: #63e3e9;
-  --spark: var(--aqua);
-  --mint: var(--aqua);
-  /* The filled aqua (primary button, selected tab): deep enough for white text (4.5:1). */
-  --primary-fill: #117c84;
-  --scrim: rgb(14 17 20 / 0.55);
-  --wheel-overlay-active: var(--primary);
+  /* A segmented control: its track, and the segment in use. */
+  --seg: #d9eaec;
+  --seg-on: #ffffff;
+  --hover: rgb(10 120 128 / 0.08);
+  --pressed: rgb(10 120 128 / 0.14);
+  --primary-soft: color-mix(in oklab, var(--primary-fill) 26%, transparent);
+  --aqua: #0f97a1;
+  --select: #0a7880; /* the selected item's outline, and the edge around it (any mat) */
+  --select-edge: #ffffff;
+  --scrim: rgb(9 40 48 / 0.42);
 
-  --shadow-soft: 0 1px 2px rgb(22 27 32 / 0.05), 0 2px 8px rgb(22 27 32 / 0.05);
-  --shadow-lift: 0 2px 6px rgb(22 27 32 / 0.06), 0 14px 36px rgb(22 27 32 / 0.12);
-  --shadow-glow: 0 0 0 1px var(--ring);
+  /* A keycap in colour --c (set on the element): its face, legend and lip. */
+  --cap-face: 18%;
+  --cap-face-on: #ffffff;
+  --cap-ink: 62%;
+  --cap-ink-on: #08222a;
+  --cap-lip: rgb(8 34 42 / 0.12);
+  --cap-shine: rgb(255 255 255 / 0.8);
 
-  /* Preview / overlay surface tokens (wheel + deck skins). */
-  --light-solid-2: #f3f3f2;
-  --light-solid-3: #e7e7e5;
-  --light-solid-7: #5f5f64;
-  --acrylic-light-bg: rgba(248, 248, 247, 0.78);
-  --acrylic-light-border: rgba(17, 17, 18, 0.10);
-  --acrylic-light-fg: rgba(17, 17, 18, 0.92);
-  --acrylic-dark-bg: rgba(22, 22, 23, 0.84);
-  --acrylic-dark-border: rgba(255, 255, 255, 0.10);
-  --acrylic-dark-fg: rgba(255, 255, 255, 0.94);
-  --acrylic-shadow: 0 10px 32px rgba(0, 0, 0, 0.22);
+  /* The deck's body, and the empty wells in it. */
+  --deck-body: linear-gradient(180deg, #ffffff, #f1f8f9);
+  --deck-edge: rgb(18 49 58 / 0.08);
+  --deck-well: rgb(18 49 58 / 0.07);
+  --deck-well-shade: rgb(18 49 58 / 0.12);
+
+  --shadow-soft: 0 1px 2px rgb(18 49 58 / 0.06), 0 2px 8px rgb(18 49 58 / 0.05);
+  --shadow-lift: 0 2px 6px rgb(18 49 58 / 0.07), 0 16px 40px rgb(18 49 58 / 0.16);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { color-scheme: dark; }
-}
-:root[data-theme="dark"] { color-scheme: dark; }
-
+/* The dark values twice: the system's appearance, and the one picked in Settings (`data-theme`). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --background: #0f1317;
-    --foreground: #eef2f4;
-    --card: #171c21;
-    --card-foreground: #eef2f4;
-    --popover: #1b2127;
-    --popover-foreground: #eef2f4;
-    --primary: #1f9aa3;
-    --primary-foreground: #ffffff;
-    --secondary: #222930;
-    --secondary-foreground: #eef2f4;
-    --muted: #1d2329;
-    --muted-foreground: #8d98a3;
-    --accent: #232a31;
-    --accent-foreground: #eef2f4;
-    --destructive: #f05252;
-    --destructive-foreground: #ffffff;
-    --border: rgb(255 255 255 / 0.08);
-    --input: rgb(255 255 255 / 0.13);
-    --ring: #2bb0b9;
-    --sidebar: #13181d;
-    --sidebar-foreground: #eef2f4;
-    --sidebar-primary: #1f9aa3;
-    --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: #222a31;
-    --sidebar-accent-foreground: #eef2f4;
-    --sidebar-border: rgb(255 255 255 / 0.07);
-    --sidebar-ring: #2bb0b9;
-    --success: #34c77b;
-    --warning: #f2a93b;
-    --kind-key: #2bb0b9;
-    --kind-green: #34c77b;
-    --kind-indigo: #7c80f5;
-    --kind-orange: #f2a93b;
-    --kind-dial: #3cc0ec;
-    --kind-pink: #f0629a;
-    --kind-folder: #9d74f5;
-    --kind-workflow: #f47a5a;
-    --kind-link: #4ea7f5;
-    --raised: #1a2026;
-    --stage: #0b0e11;
-    --field: #12171b;
-    --aqua: #1f9aa3;
-    --primary-fill: #147f87;
+    color-scheme: dark;
+    --background: #232f38;
+    --foreground: #f2f8fa;
+    --card: #30404b;
+    --card-foreground: #f2f8fa;
+    --popover: #3b4d59;
+    --popover-foreground: #f2f8fa;
+    --primary: #6ae6eb;
+    --primary-foreground: #06343a;
+    --secondary: #3f525f;
+    --secondary-foreground: #f2f8fa;
+    --muted: #2a3843;
+    --muted-foreground: #b5c6cf;
+    --accent: #3f525f;
+    --accent-foreground: #f2f8fa;
+    --destructive: #ffa29c;
+    --destructive-foreground: #3d0b09;
+    --border: rgb(226 248 250 / 0.1);
+    --input: rgb(226 248 250 / 0.2);
+    --ring: #6ae6eb;
+    --sidebar-foreground: #f2f8fa;
+    --sidebar-primary: #6ae6eb;
+    --sidebar-primary-foreground: #06343a;
+    --sidebar-accent: #30404b;
+    --sidebar-accent-foreground: #f2f8fa;
+    --sidebar-ring: #6ae6eb;
+    --success: #6ae3a6;
+    --warning: #ffcb7d;
+    --mat-key: #25808a;
+    --mat-green: #2f8a5f;
+    --mat-indigo: #5563cf;
+    --mat-orange: #b0652a;
+    --mat-pink: #b34c74;
+    --mat-folder: #785cc6;
+    --mat-workflow: #b04f3b;
+    --mat-link: #3677bf;
+    --raised: #374954;
+    --field: #263540;
+    --seg: #1c272f;
+    --seg-on: #4a5f6d;
+    --hover: rgb(98 224 230 / 0.1);
+    --pressed: rgb(98 224 230 / 0.17);
     --primary-soft: color-mix(in oklab, var(--primary) 20%, transparent);
-    --hover: color-mix(in oklab, var(--foreground) 6%, transparent);
-    --pressed: color-mix(in oklab, var(--foreground) 11%, transparent);
-    --scrim: rgb(0 0 0 / 0.6);
-    --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px rgb(0 0 0 / 0.2);
-    --shadow-lift: 0 2px 6px rgb(0 0 0 / 0.35), 0 16px 40px rgb(0 0 0 / 0.45);
-    --shadow-glow: 0 0 0 1px var(--ring);
+    --aqua: #6ae6eb;
+    --select: #ffffff;
+  --select-edge: #12262e;
+    --scrim: rgb(5 20 25 / 0.6);
+    --cap-face: 42%;
+    --cap-face-on: #30404b;
+    --cap-ink: 34%;
+    --cap-ink-on: #ffffff;
+    --cap-lip: rgb(0 0 0 / 0.24);
+    --cap-shine: rgb(255 255 255 / 0.14);
+    --deck-body: linear-gradient(180deg, #465a68, #384a56);
+    --deck-edge: rgb(255 255 255 / 0.12);
+    --deck-well: rgb(6 24 30 / 0.28);
+    --deck-well-shade: rgb(0 0 0 / 0.35);
+    --shadow-soft: 0 1px 2px rgb(4 18 23 / 0.25), 0 2px 8px rgb(4 18 23 / 0.16);
+    --shadow-lift: 0 2px 6px rgb(4 18 23 / 0.3), 0 16px 40px rgb(4 18 23 / 0.4);
   }
 }
 :root[data-theme="dark"] {
-  --background: #0f1317;
-  --foreground: #eef2f4;
-  --card: #171c21;
-  --card-foreground: #eef2f4;
-  --popover: #1b2127;
-  --popover-foreground: #eef2f4;
-  --primary: #1f9aa3;
-  --primary-foreground: #ffffff;
-  --secondary: #222930;
-  --secondary-foreground: #eef2f4;
-  --muted: #1d2329;
-  --muted-foreground: #8d98a3;
-  --accent: #232a31;
-  --accent-foreground: #eef2f4;
-  --destructive: #f05252;
-  --destructive-foreground: #ffffff;
-  --border: rgb(255 255 255 / 0.08);
-  --input: rgb(255 255 255 / 0.13);
-  --ring: #2bb0b9;
-  --sidebar: #13181d;
-  --sidebar-foreground: #eef2f4;
-  --sidebar-primary: #1f9aa3;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #222a31;
-  --sidebar-accent-foreground: #eef2f4;
-  --sidebar-border: rgb(255 255 255 / 0.07);
-  --sidebar-ring: #2bb0b9;
-  --success: #34c77b;
-  --warning: #f2a93b;
-  --kind-key: #2bb0b9;
-  --kind-green: #34c77b;
-  --kind-indigo: #7c80f5;
-  --kind-orange: #f2a93b;
-  --kind-dial: #3cc0ec;
-  --kind-pink: #f0629a;
-  --kind-folder: #9d74f5;
-  --kind-workflow: #f47a5a;
-  --kind-link: #4ea7f5;
-  --raised: #1a2026;
-  --stage: #0b0e11;
-  --field: #12171b;
-  --aqua: #1f9aa3;
-  --primary-fill: #147f87;
+  color-scheme: dark;
+  --background: #232f38;
+  --foreground: #f2f8fa;
+  --card: #30404b;
+  --card-foreground: #f2f8fa;
+  --popover: #3b4d59;
+  --popover-foreground: #f2f8fa;
+  --primary: #6ae6eb;
+  --primary-foreground: #06343a;
+  --secondary: #3f525f;
+  --secondary-foreground: #f2f8fa;
+  --muted: #2a3843;
+  --muted-foreground: #b5c6cf;
+  --accent: #3f525f;
+  --accent-foreground: #f2f8fa;
+  --destructive: #ffa29c;
+  --destructive-foreground: #3d0b09;
+  --border: rgb(226 248 250 / 0.1);
+  --input: rgb(226 248 250 / 0.2);
+  --ring: #6ae6eb;
+  --sidebar-foreground: #f2f8fa;
+  --sidebar-primary: #6ae6eb;
+  --sidebar-primary-foreground: #06343a;
+  --sidebar-accent: #30404b;
+  --sidebar-accent-foreground: #f2f8fa;
+  --sidebar-ring: #6ae6eb;
+  --success: #6ae3a6;
+  --warning: #ffcb7d;
+  --mat-key: #25808a;
+  --mat-green: #2f8a5f;
+  --mat-indigo: #5563cf;
+  --mat-orange: #b0652a;
+  --mat-pink: #b34c74;
+  --mat-folder: #785cc6;
+  --mat-workflow: #b04f3b;
+  --mat-link: #3677bf;
+  --raised: #374954;
+  --field: #263540;
+  --seg: #1c272f;
+  --seg-on: #4a5f6d;
+  --hover: rgb(98 224 230 / 0.1);
+  --pressed: rgb(98 224 230 / 0.17);
   --primary-soft: color-mix(in oklab, var(--primary) 20%, transparent);
-  --hover: color-mix(in oklab, var(--foreground) 6%, transparent);
-  --pressed: color-mix(in oklab, var(--foreground) 11%, transparent);
-  --scrim: rgb(0 0 0 / 0.6);
-  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px rgb(0 0 0 / 0.2);
-  --shadow-lift: 0 2px 6px rgb(0 0 0 / 0.35), 0 16px 40px rgb(0 0 0 / 0.45);
-  --shadow-glow: 0 0 0 1px var(--ring);
+  --aqua: #6ae6eb;
+  --select: #ffffff;
+  --select-edge: #12262e;
+  --scrim: rgb(5 20 25 / 0.6);
+  --cap-face: 42%;
+  --cap-face-on: #30404b;
+  --cap-ink: 34%;
+  --cap-ink-on: #ffffff;
+  --cap-lip: rgb(0 0 0 / 0.24);
+  --cap-shine: rgb(255 255 255 / 0.14);
+  --deck-body: linear-gradient(180deg, #465a68, #384a56);
+  --deck-edge: rgb(255 255 255 / 0.12);
+  --deck-well: rgb(6 24 30 / 0.28);
+  --deck-well-shade: rgb(0 0 0 / 0.35);
+  --shadow-soft: 0 1px 2px rgb(4 18 23 / 0.25), 0 2px 8px rgb(4 18 23 / 0.16);
+  --shadow-lift: 0 2px 6px rgb(4 18 23 / 0.3), 0 16px 40px rgb(4 18 23 / 0.4);
 }
 
 @layer base {
@@ -298,9 +323,8 @@
 
 * { box-sizing: border-box; }
 
-/* The type scale follows macOS (13pt body, 11pt captions, 1 CSS px ≈ 1 pt):
-   at 15px a rem, `text-sm` is 13px and `text-xs` 11px. It does not follow the window: a bigger
-   config window zooms the whole page (lib.rs `scale_to_window`). */
+/* 15px a rem: `text-sm` is 13.5px and `text-xs` 12px, the smallest text. It does not follow the
+   window: a bigger config window zooms the whole page (lib.rs `scale_to_window`). */
 html {
   font-size: 15px;
 }
@@ -308,6 +332,8 @@ html {
 html, body {
   margin: 0;
   height: 100vh;
+  font-family: var(--font-sans);
+  font-weight: 500;
   line-height: 1.43;
   background: var(--background);
   color: var(--foreground);
@@ -318,8 +344,7 @@ html, body {
   user-select: none;
 }
 
-/* Body text is the macOS 13pt body (`text-sm`). */
-body { font-size: 0.875rem; }
+body { font-size: 0.9rem; }
 
 /* Chrome text isn't selectable; fields, text areas and `select-text` are. */
 input, textarea, [contenteditable], .select-text { -webkit-user-select: text; user-select: text; }
@@ -350,6 +375,8 @@ img, a, svg { -webkit-user-drag: none; }
 @keyframes accordion-up   { from { height: var(--radix-accordion-content-height); } to { height: 0; } }
 /* A row/tile just added marks itself once with a fading selection tint. */
 @keyframes flash { 0% { background-color: var(--primary-soft); } 100% { background-color: transparent; } }
+/* A cap leaves the middle of the ring for its place on it. */
+@keyframes fan-out { from { opacity: 0; transform: translate(calc(-50% + var(--from-x)), calc(-50% + var(--from-y))) scale(0.6); } }
 /* Recording dot. */
 @keyframes pulse-dot { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.7); opacity: 0.55; } }
 /* Keycap press while a binding is recorded. */
@@ -367,23 +394,44 @@ img, a, svg { -webkit-user-drag: none; }
 .press { transition: transform 140ms var(--ease-out), box-shadow 160ms var(--ease-out), background-color 140ms var(--ease-out), color 140ms var(--ease-out); }
 .press:active:not(:disabled) { transform: scale(0.97); }
 
-/* Brand fill: the aqua LED as a flat key, a faint top highlight and a neutral contact shadow. */
+/* The main button and the open tab: a bright aqua keycap. */
 .btn-brand {
   background-color: var(--primary-fill);
-  color: #fff;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(0 0 0 / 0.12);
+  color: var(--on-fill);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 -2px 0 rgb(6 52 58 / 0.14), 0 1px 2px rgb(6 52 58 / 0.14);
 }
-.btn-brand:hover:not(:disabled) { background-color: color-mix(in oklab, var(--primary-fill) 88%, #000); }
+.btn-brand:hover:not(:disabled) { background-color: color-mix(in oklab, var(--primary-fill) 88%, #fff); }
 
-/* Keycaps (bindings): the website's keycap, smaller. */
+/* A coloured keycap: what every action, page and setting wears. Colour: `--c` on the element. */
+.cap {
+  background-color: color-mix(in oklab, var(--c, var(--kind-key)) var(--cap-face), var(--cap-face-on));
+  color: color-mix(in oklab, var(--c, var(--kind-key)) var(--cap-ink), var(--cap-ink-on));
+  box-shadow: inset 0 1px 0 var(--cap-shine), inset 0 -2px 0 var(--cap-lip);
+}
+
+/* The same cap in the solid colour, for a profile's or plugin's own badge. */
+.cap-solid {
+  background-color: var(--c, var(--kind-key));
+  color: color-mix(in oklab, var(--c, var(--kind-key)) 12%, #041a20);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), inset 0 -2px 0 rgb(4 26 32 / 0.2);
+}
+
+/* Keycaps (bindings): the same key, with letters on it. */
 .keycap {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 1.45em; height: 1.45em; padding: 0 0.4em;
-  border-radius: 0.38em;
-  font: 600 0.72rem/1 var(--font-sans);
+  min-width: 1.6em; height: 1.6em; padding: 0 0.45em 1px;
+  border-radius: 0.45em;
+  font: 700 0.76rem/1 var(--font-sans);
   color: var(--foreground);
-  background: linear-gradient(180deg, var(--card), color-mix(in oklab, var(--foreground) 6%, var(--card)));
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent), 0 1px 0 color-mix(in oklab, var(--foreground) 18%, transparent);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border), inset 0 -2px 0 var(--cap-lip);
+}
+
+/* A desk mat: the stage's colour, with a thin piped edge. */
+.desk-mat { background: var(--mat, var(--mat-key)); }
+.desk-mat::before {
+  content: ""; position: absolute; inset: 8px; border-radius: 16px; pointer-events: none;
+  border: 1.5px solid color-mix(in oklab, var(--mat, var(--mat-key)) 86%, var(--foreground));
 }
 
 /* Skeleton shimmer for loading cards. */
@@ -401,15 +449,19 @@ img, a, svg { -webkit-user-drag: none; }
   }
 }
 
-/* Editor backdrop: a faint dot grid so the canvas reads as a workspace. */
-.canvas-dots {
-  background-image: radial-gradient(color-mix(in srgb, var(--foreground) 8%, transparent) 1px, transparent 1px);
-  background-size: 18px 18px;
-}
+/* The canvas has the keyboard: a ring inside the mat's edge. */
+.canvas-list { outline: none; }
+/* The whole mat shows it: what lies on the mat would cover a ring of the list's own. */
+.desk-mat:has(.canvas-list:focus-visible)::before { inset: 0; border: 3px solid var(--select); border-radius: inherit; box-shadow: inset 0 0 0 2px var(--select-edge); }
 
 /* ── Deck editor canvas (DeckSurface) ──────────────────────────── */
 .deck-mica-shell { position: relative; width: 100%; height: 100%; padding: 18px; }
-.deck-mica-frame { width: fit-content; max-width: 100%; padding: 16px; }
+/* The deck itself: a body with wells for its keys, lying on the mat. */
+.deck-mica-frame {
+  width: fit-content; max-width: 100%; border-radius: 22px;
+  background: var(--deck-body);
+  box-shadow: inset 0 0 0 1px var(--deck-edge), inset 0 -3px 0 var(--cap-lip), 0 2px 4px rgb(8 34 42 / 0.12), 0 18px 34px -14px rgb(8 34 42 / 0.4);
+}
 .deck-mica-grid  { display: grid; gap: var(--deck-grid-gap, 10px); width: fit-content; }
 
 .deck-mica-cell {
@@ -418,36 +470,28 @@ img, a, svg { -webkit-user-drag: none; }
   height: 100%;
   overflow: hidden;
   /* Follows the key's size: a fixed radius turns a small key into a circle. */
-  border-radius: min(14px, 22%);
-  /* A key: lit from the top, a lip at the bottom, so the deck reads as hardware. */
-  border: 1px solid color-mix(in oklab, var(--foreground) 12%, transparent);
-  background: linear-gradient(180deg, color-mix(in oklab, var(--foreground) 3%, var(--card)), color-mix(in oklab, var(--foreground) 9%, var(--card)));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 2px 0 color-mix(in oklab, var(--foreground) 12%, transparent), 0 6px 14px -6px rgb(0 0 0 / 0.25);
+  border-radius: min(14px, 24%);
+  border: 0;
+  background: var(--card);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1px 2px rgb(8 34 42 / 0.35);
   color: var(--foreground);
-  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), transform 220ms var(--ease-spring), box-shadow 220ms var(--ease-out);
+  transition: background-color 140ms var(--ease-out), transform 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
 }
-:root[data-theme="dark"] .deck-mica-cell { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 2px 0 rgb(0 0 0 / 0.5), 0 8px 16px -8px rgb(0 0 0 / 0.6); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .deck-mica-cell { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 2px 0 rgb(0 0 0 / 0.5), 0 8px 16px -8px rgb(0 0 0 / 0.6); }
-}
-.deck-mica-cell:hover { transform: translateY(-2px); border-color: color-mix(in oklab, var(--aqua) 55%, transparent); }
-.deck-mica-cell:active { transform: translateY(1px); }
-/* Empty slots: barely there, a "+" on hover, so they read as room to grow. */
+.deck-mica-cell:active { transform: scale(0.96); }
+/* Empty wells: room for a key, a "+" on hover. */
 .deck-mica-cell[data-empty="true"] {
-  border-style: dashed;
-  border-color: color-mix(in oklab, var(--foreground) 16%, transparent);
-  background: color-mix(in oklab, var(--foreground) 3%, transparent);
-  box-shadow: none;
+  background: var(--deck-well);
+  box-shadow: inset 0 1px 2px var(--deck-well-shade);
 }
-.deck-mica-cell[data-empty="true"]:hover { transform: none; border-color: color-mix(in oklab, var(--aqua) 60%, transparent); background: color-mix(in oklab, var(--aqua) 8%, transparent); }
+.deck-mica-cell[data-empty="true"]:hover { background: color-mix(in oklab, var(--primary-fill) 34%, transparent); }
 .deck-mica-cell[data-empty="true"]::after {
   content: "+"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  font: 300 22px/1 var(--font-sans); color: var(--aqua); opacity: 0; transition: opacity 160ms var(--ease-out), transform 260ms var(--ease-spring); transform: scale(0.6);
+  font: 600 20px/1 var(--font-sans); color: var(--primary); opacity: 0; transition: opacity 140ms var(--ease-out);
 }
-.deck-mica-cell[data-empty="true"]:hover::after { opacity: 0.9; transform: none; }
+.deck-mica-cell[data-empty="true"]:hover::after { opacity: 1; }
 
-/* A filled tile is black in either appearance, as a deck's screen is; its text and icons are light. */
-.deck-mica-shell .deck-mica-cell[data-empty="false"]:not(.deck-knob) { background: #000 !important; color: #f8fafc !important; }
+/* A filled key is a lit screen, dark in either appearance as a deck's is; its text and icons are light. */
+.deck-mica-shell .deck-mica-cell[data-empty="false"]:not(.deck-knob) { background: linear-gradient(180deg, #2b343c, #151a1f) !important; color: #f8fafc !important; }
 .deck-mica-shell .deck-mica-cell[data-empty="false"] .deck-mica-cell-label { color: #f8fafc; }
 
 /* A hardware layout's display strip: one continuous screen. The frame is its only border; what sits
@@ -461,7 +505,7 @@ img, a, svg { -webkit-user-drag: none; }
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.2px;
   color: var(--foreground);
 }

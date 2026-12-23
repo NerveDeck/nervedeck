@@ -34,7 +34,7 @@ function GlobalKeybindGroup() {
 export function ItemDock() {
   const { selected } = useOverlayEditor();
   return (
-    <div key={selected.id} className="flex min-h-0 flex-1 animate-fade-in flex-col bg-background">
+    <div key={selected.id} className="flex min-h-0 flex-1 animate-fade-in flex-col">
       <ItemConfig item={selected} />
     </div>
   );
@@ -43,9 +43,9 @@ export function ItemDock() {
 /// An empty deck cell picked as a paste target: what it is for, in the dock's place.
 export function EmptyCellDock() {
   return (
-    <div className="flex flex-1 animate-fade-in flex-col items-center justify-center gap-1 bg-background text-center">
-      <p className="text-sm font-medium">{strings.deck.empty_cell}</p>
-      <p className="text-xs text-muted-foreground">{strings.deck.empty_cell_hint}</p>
+    <div className="flex flex-1 animate-fade-in flex-col items-center justify-center gap-1 text-center">
+      <p className="text-[15px] font-semibold">{strings.deck.empty_cell}</p>
+      <p className="text-sm text-muted-foreground">{strings.deck.empty_cell_hint}</p>
     </div>
   );
 }
@@ -70,14 +70,14 @@ export function stepRing(ring, selectedId, dir) {
 /// open; `active` says whether this one is on screen (keys, toolbar history).
 export function useOverlayStudio({ active, page, onPage, onHistory, onError, overlaySettings, onOverlaySettingsChange }) {
   const store = useOverlayEditorState({ onError });
-  const { stepHistory, canUndo, canRedo, saveStatus, selected, commit, path, setPath, setSelectedId, model, flush } = store;
+  const { stepHistory, canUndo, canRedo, saveStatus, saveError, selected, commit, path, setPath, setSelectedId, model, flush } = store;
   const profileId = store.profile?.id;
 
   useEffect(() => {
     if (!active) return;
     const share = profileId ? () => shareProfile("overlay", profileId, flush) : null;
-    onHistory?.({ step: stepHistory, canUndo, canRedo, saveStatus, share });
-  }, [active, onHistory, stepHistory, canUndo, canRedo, saveStatus, profileId, flush]);
+    onHistory?.({ step: stepHistory, canUndo, canRedo, saveStatus, saveError, share });
+  }, [active, onHistory, stepHistory, canUndo, canRedo, saveStatus, saveError, profileId, flush]);
 
   const undoToast = useUndoToast(stepHistory);
   useEditorKeys({

@@ -6,6 +6,7 @@
 // they also survive a visit to an editor's other pages.
 import { Fragment, useState } from "react";
 import { useConfigStore } from "./store";
+import { strings } from "@/lib/i18n";
 import { CanvasWithDock } from "@/components/editor";
 import { WithRightPanel } from "@/components/shell";
 import { ActionPalette } from "@/overlay/config/ActionPalette";
@@ -30,7 +31,7 @@ export function Studio({ kind, overlayPage, onOverlayPage, deckPage, onDeckPage,
       {s.page ? (
         <Fragment key={`page:${kind}`}>{s.page}</Fragment>
       ) : (
-        <WithRightPanel show={showInspector} panel={<ActionPalette onRefused={s.onRefused} filters={paletteFilters} />}>
+        <WithRightPanel show={showInspector} label={strings.actionPalette.panel_label} panel={<ActionPalette onRefused={s.onRefused} filters={paletteFilters} />}>
           <CanvasWithDock dock={!docked ? null : s.store.target ? <EmptyCellDock /> : <ItemDock />}>
             <div key={kind} className="flex min-h-0 flex-1 animate-slide-in flex-col overflow-hidden"
               style={{ "--slide-from": kind === "deck" ? "18px" : "-18px" }}>

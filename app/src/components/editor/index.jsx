@@ -1,6 +1,9 @@
 // Canvas chrome shared by the overlay and deck editors.
 import { Fragment, useEffect, useReducer, useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Keyboard } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Keycaps } from "@/components/Keycaps";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ProfileTile } from "@/components/Icon";
 import { toast as sonner } from "sonner";
 import { useOverlayEditor } from "@/overlay/config/store";
@@ -60,29 +63,20 @@ export function useDeckPreview(profileId, container, ink) {
 }
 
 /// The selected item's outline, in canvas px.
-export const SELECTION_RING = { color: "var(--aqua-glow)", width: 3, offset: 3 };
+export const SELECTION_RING = { color: "var(--select)", edge: "var(--select-edge)", width: 3, offset: 3 };
 
-/// The canvas box; `frameRef` is the box (for sizing and hit tests). `backdrop`: a CSS
-/// background for the stage (the overlay's theme backdrop), else the app's dotted stage.
-/// `glow`: a colour lighting the middle of the stage (the open profile's).
-export function CanvasFrame({ frameRef, children, backdrop, glow }) {
+/// The canvas box: the open profile's desk mat (`mat`, a CSS colour), with its ring or deck lying on
+/// it. `frameRef` is the box (for sizing and hit tests).
+export function CanvasFrame({ frameRef, children, mat }) {
   return (
-    <div ref={frameRef}
-      className={cn("relative mx-3 mb-3 min-h-0 flex-1 overflow-hidden rounded-2xl shadow-[inset_0_0_0_1px_rgb(0_0_0/0.06),inset_0_2px_10px_rgb(0_0_0/0.10)] dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.05),inset_0_2px_14px_rgb(0_0_0/0.5)]",
-        !backdrop && "bg-stage canvas-dots")}
-      style={backdrop ? { background: backdrop } : undefined}>
-      {glow && (
-        <div aria-hidden className="pointer-events-none absolute inset-0 transition-[background] duration-700"
-          style={{ background: `radial-gradient(circle at 50% 50%, color-mix(in oklab, ${glow} ${backdrop ? 30 : 16}%, transparent), transparent 62%)` }} />
-      )}
-      {backdrop && <div aria-hidden className="canvas-dots pointer-events-none absolute inset-0 opacity-60 [--foreground:#fff]" />}
+    <div ref={frameRef} style={{ "--mat": mat }}
+      className="desk-mat relative mb-3 ml-1 mr-3 min-h-0 flex-1 overflow-hidden rounded-3xl transition-[background-color] duration-300">
       {children}
     </div>
   );
 }
 
-/// A canvas hint shown for the first few sessions only (UI_PERSONALITY_PLAN.md F13): it teaches
-/// once, then gets out of the way. Hover the breadcrumb row's ⓘ to read it again.
+/// A hint shown for the first few sessions only: it teaches once, then gets out of the way.
 const HINT_SESSIONS = 3;
 export function useFirstSessionsHint(key) {
   const [show] = useState(() => {
@@ -96,43 +90,94 @@ export function useFirstSessionsHint(key) {
   return show;
 }
 
-/// profile › folder › folder, the canvas hint, and on the trailing side `actions` (the profile's
-/// settings, ProfileBar). One row: the name truncates and the hint hides before anything wraps.
-/// `onNavigate(depth)` opens that level.
-export function Breadcrumb({ profile, folders, onNavigate, hint, actions }) {
-  const showHint = useFirstSessionsHint("canvas");
+/// The level on screen is the page's heading.
+const Crumb = ({ current, children }) => (current ? <h1 className="flex min-w-0">{children}</h1> : children);
+
+const CTRL = IS_MAC ? "⌘" : "Ctrl";
+/// The editor's mouse and keyboard, behind a small keyboard button: what each key does, as keycaps.
+function CanvasHelp({ mouse }) {
+  const k = strings.canvasKeys;
+  const rows = [
+    [["←", "↑", "→", "↓"], k.step], [[CTRL, "→"], k.move], [["Enter"], k.open], [["Esc"], k.up],
+    [[CTRL, "D"], k.duplicate], [[CTRL, "C"], k.copy], [[CTRL, "V"], k.paste], [[IS_MAC ? "⌫" : "Del"], k.remove], [[CTRL, "Z"], k.undo], [["A–Z"], k.find],
+  ];
   return (
-    <div className="flex h-12 shrink-0 flex-nowrap items-center gap-x-3 px-3">
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-8 shrink-0 text-muted-foreground" title={k.title} aria-label={k.title}><Keyboard /></Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" collisionPadding={12} className="w-[340px]">
+        <h2 className="text-[15px] font-semibold">{k.title}</h2>
+        <dl className="mt-3 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
+          {rows.map(([keys, text]) => (
+            <Fragment key={text}>
+              <dt><Keycaps keys={keys} /></dt>
+              <dd>{text}</dd>
+            </Fragment>
+          ))}
+        </dl>
+        <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">{mouse}</p>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/// profile › folder › folder, the canvas's keys (`hint`: what the mouse does), and on the trailing
+/// side `actions` (the profile's settings, ProfileBar). One row: the name truncates before
+/// anything wraps. `onNavigate(depth)` opens that level.
+export function Breadcrumb({ profile, folders, onNavigate, hint, actions }) {
+  return (
+    <div className="flex h-12 shrink-0 flex-nowrap items-center gap-x-3 pl-1 pr-3">
       <nav className="flex min-w-0 items-center gap-0.5" aria-label={strings.overlay.breadcrumb}>
         {[profile, ...folders].map((n, i) => (
           <span key={n.id} className="flex min-w-0 animate-slide-in items-center gap-0.5">
-            {i > 0 && <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" />}
-            <button
+            {i > 0 && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+            <Crumb current={i === folders.length}><button
               type="button"
+              aria-current={i === folders.length ? "page" : undefined}
               onClick={() => onNavigate(i)}
               className={cn("press flex min-w-0 items-center gap-2 truncate rounded-lg px-2 py-1 hover:bg-[var(--hover)]",
-                i === folders.length ? "font-display text-[16px] font-semibold text-foreground" : "text-[14px] font-medium text-muted-foreground")}
+                i === folders.length ? "text-[18px] font-bold text-foreground" : "text-sm font-medium text-muted-foreground")}
             >
-              {i === 0 && <ProfileTile profile={profile} className="size-[22px] rounded-[6px]" iconClassName="size-3" />}
+              {i === 0 && <ProfileTile profile={profile} className="size-7 rounded-[8px]" iconClassName="size-4" />}
               <span className="truncate">{(i === 0 ? n.name : n.label) || strings.common.unnamed}</span>
-            </button>
+            </button></Crumb>
           </span>
         ))}
       </nav>
-      {hint && <p title={hint} className={cn("min-w-0 flex-1 basis-0 truncate text-right text-xs text-muted-foreground transition-opacity", !showHint && "sr-only")}>{hint}</p>}
+      {hint && <CanvasHelp mouse={hint} />}
       {actions && <div className="ml-auto shrink-0">{actions}</div>}
     </div>
   );
+}
+
+/// Words lying on the desk mat: on a card of their own, so they read on every mat.
+export function MatNote({ children, className }) {
+  return (
+    <p className={cn("pointer-events-none absolute inset-x-0 mx-auto w-fit max-w-[80%] rounded-full bg-card px-4 py-2 text-center text-sm font-medium text-foreground shadow-soft", className)}>
+      {children}
+    </p>
+  );
+}
+
+/// The canvas as one Tab stop: a list whose current option the arrow keys move (`useEditorKeys`).
+/// Spread on the element that takes the focus; its options have `id`s made by `optionId`.
+export const optionId = (i) => `canvas-item-${i}`;
+export function canvasList(label, activeIndex) {
+  return {
+    role: "listbox", tabIndex: 0, "aria-label": label, "data-canvas": "",
+    "aria-activedescendant": activeIndex >= 0 ? optionId(activeIndex) : undefined,
+  };
 }
 
 /// The editor's main column: `children` (breadcrumb and canvas) over `dock` (the selected item's
 /// settings), which has a fixed height. Without a `dock` the canvas has the column.
 export function CanvasWithDock({ dock, children }) {
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
-      {dock && <div className="flex shrink-0 flex-col overflow-hidden border-t" style={{ height: LAYOUT.dock }}>{dock}</div>}
-    </div>
+      {dock && <div className="mb-3 ml-1 mr-3 flex shrink-0 flex-col overflow-hidden rounded-2xl bg-panel shadow-soft" style={{ height: LAYOUT.dock }}>{dock}</div>}
+    </main>
   );
 }
 
@@ -157,6 +202,16 @@ const MOD = IS_MAC ? "⌘" : "Ctrl+";
 /// Shortcut labels for the canvas actions' tooltips.
 export const SHORTCUTS = { cut: `${MOD}X`, copy: `${MOD}C`, paste: `${MOD}V`, duplicate: `${MOD}D`, delete: IS_MAC ? "⌫" : "Del", open: "Enter" };
 
+/// Left and right (Home, End) go along a toolbar's buttons.
+function toolbarKeys(e) {
+  const all = [...e.currentTarget.querySelectorAll("button:not(:disabled)")];
+  const at = all.indexOf(document.activeElement);
+  const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: all.length - 1 }[e.key];
+  if (at < 0 || to === undefined) return;
+  e.preventDefault();
+  all[(to + all.length) % all.length].focus();
+}
+
 /// The selected item's actions, in one fixed bar at the bottom of the canvas (the same place on
 /// the overlay and the deck). `groups`: arrays of { key, label, icon, onClick, disabled?, danger?,
 /// pressed? }, drawn with a divider between groups; a falsy entry is skipped.
@@ -164,7 +219,7 @@ export function CanvasActions({ groups, label }) {
   const shown = groups.map((g) => g.filter(Boolean)).filter((g) => g.length);
   return (
     <TooltipProvider delayDuration={300}>
-      <div role="toolbar" aria-label={label}
+      <div role="toolbar" aria-label={label} onKeyDown={toolbarKeys}
         className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 animate-fade-in items-center gap-0.5 rounded-full bg-popover/90 p-1 shadow-lift ring-1 ring-black/5 backdrop-blur dark:ring-white/10">
         {shown.map((group, gi) => (
           <Fragment key={gi}>
@@ -173,8 +228,8 @@ export function CanvasActions({ groups, label }) {
               <Tooltip key={key}>
                 <TooltipTrigger asChild>
                   <button type="button" aria-label={text} aria-pressed={pressed} onClick={onClick} disabled={disabled}
-                    className={cn("press flex size-8 items-center justify-center rounded-full text-foreground/80 transition-colors disabled:pointer-events-none disabled:opacity-35",
-                      danger ? "hover:bg-destructive hover:text-white" : "hover:bg-primary hover:text-white",
+                    className={cn("press flex size-8 items-center justify-center rounded-full text-foreground/80 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35",
+                      danger ? "hover:bg-destructive hover:text-destructive-foreground" : "hover:bg-[var(--primary-fill)] hover:text-[var(--on-fill)]",
                       pressed && "bg-primary/15 text-primary")}>
                     <Glyph className="size-4" />
                   </button>
@@ -203,12 +258,19 @@ export function useUndoToast(stepHistoryArg) {
   });
 }
 
+/// Whether `el` is a control in use from the keyboard: the arrows, Enter and Delete are its own then,
+/// not the canvas's. One that a click left focused has no claim, so a picked action can be moved
+/// about or deleted right after it was clicked in the list.
+export const ownsKeys = (el) => !!el && el.tagName !== "BODY" && !el.closest("[data-canvas]") && el.matches(":focus-visible");
+const onCanvas = (el) => !el || el.tagName === "BODY" || !!el.closest("[data-canvas]");
+
 const isTyping = (el) => ["input", "textarea", "select"].includes(el?.tagName?.toLowerCase()) || el?.isContentEditable;
 
-/// The editors' keyboard (UI_PERSONALITY_PLAN.md F4–F6), outside text fields and dialogs:
+/// The editors' keyboard, outside text fields and dialogs. The canvas is one Tab stop
+/// (`data-canvas`); the keys also work while nothing else on the page has a use for them:
 ///   Delete / Backspace → `onDelete` (the Mac's delete key sends Backspace)
 ///   Esc → `onEscape` (up a level, else clear the selection) · Enter → `onEnter` (open a folder)
-///   arrows → `onArrow("left" | "right" | "up" | "down")`
+///   arrows → `onArrow("left" | "right" | "up" | "down")` · Ctrl/⌘ arrows → `onMove` (the item itself)
 ///   Ctrl/⌘ C, X, V, D → `onCopy`, `onCut`, `onPaste`, `onDuplicate`
 ///   a letter or digit → into the palette's search, so typing finds an action · Ctrl/⌘ F → the search
 export function useEditorKeys(handlers) {
@@ -216,7 +278,8 @@ export function useEditorKeys(handlers) {
   ref.current = handlers;
   useEffect(() => {
     const onKey = (e) => {
-      if (e.defaultPrevented || isTyping(document.activeElement) || document.querySelector("[role=dialog],[role=alertdialog]")) return;
+      const el = document.activeElement;
+      if (e.defaultPrevented || isTyping(el) || document.querySelector("[role=dialog],[role=alertdialog]")) return;
       const h = ref.current;
       if (h.disabled) return;
       const mod = e.ctrlKey || e.metaKey;
@@ -229,11 +292,13 @@ export function useEditorKeys(handlers) {
       const clip = mod && !e.altKey && !e.shiftKey && !window.getSelection()?.toString()
         && { c: h.onCopy, x: h.onCut, v: h.onPaste, d: h.onDuplicate }[e.key.toLowerCase()];
       if (clip) { e.preventDefault(); clip(); return; }
-      if (mod || e.altKey) return;
+      const dir = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" }[e.key];
+      if (e.altKey || (dir && ownsKeys(el))) return;
+      if (mod) { if (dir && h.onMove) { e.preventDefault(); h.onMove(dir); } return; }
+      if (["Delete", "Backspace", "Escape", "Enter"].includes(e.key) && ownsKeys(el)) return;
       if (e.key === "Delete" || e.key === "Backspace") { if (h.onDelete) { e.preventDefault(); h.onDelete(); } return; }
       if (e.key === "Escape") { h.onEscape?.(); return; }
-      if (e.key === "Enter" && document.activeElement === document.body) { h.onEnter?.(); return; }
-      const dir = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" }[e.key];
+      if (e.key === "Enter") { if (onCanvas(el)) h.onEnter?.(); return; }
       if (dir) { if (h.onArrow) { e.preventDefault(); h.onArrow(dir); } return; }
       if (e.key.length === 1 && /[\p{L}\p{N}]/u.test(e.key)) {
         const search = document.querySelector("[data-palette] input");

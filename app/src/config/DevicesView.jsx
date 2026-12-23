@@ -8,7 +8,7 @@
 //
 // The pairing panel is also the first-run "phone" step (`PhonePairing`).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Cpu, Image as ImageIcon, Palette, Pencil, Power, QrCode, Smartphone, Trash2, Wifi, X } from "lucide-react";
+import { Check, Cpu, Image as ImageIcon, Palette, Pencil, Power, QrCode, Smartphone, Wifi, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -77,13 +77,13 @@ function useDevices() {
 
 // ── Pieces ───────────────────────────────────────────────────────────────────
 
-/// A phone's tile: the phone glyph on a neutral square. `connected` lights its LED (the
+/// A phone's tile: the phone glyph on a keycap. `connected` lights its LED (the
 /// device page's big tile; the sidebar says it in the subtitle instead).
 function PhoneTile({ connected, className, iconClassName = "size-5", ringClassName = "ring-card" }) {
   return (
-    <span className={cn("relative flex shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground ring-1 ring-border", className)}>
+    <span className={cn("cap relative flex shrink-0 items-center justify-center rounded-xl [--c:var(--kind-pink)]", className)}>
       <Smartphone className={iconClassName} strokeWidth={1.75} />
-      {connected && <span aria-hidden className={cn("absolute right-1.5 top-1.5 size-2.5 rounded-full bg-primary ring-2", ringClassName)} />}
+      {connected && <span aria-hidden className={cn("absolute right-1.5 top-1.5 size-2.5 rounded-full bg-success ring-2", ringClassName)} />}
     </span>
   );
 }
@@ -130,7 +130,7 @@ function PairingRequest({ client, onDone, onApproved }) {
 /// The first-run "phone" step: the pairing panel with its own polling.
 export function PhonePairing() {
   const devices = useDevices();
-  return <div className="p-5"><PairCard devices={devices} /></div>;
+  return <PairCard devices={devices} />;
 }
 
 /// One numbered step beside the QR.
@@ -640,7 +640,7 @@ export function DevicesView({ lanGateway, onLanGatewayChange, themeSettings }) {
       <SidebarPortal>
         <SidebarBody>
           <SidebarSection>
-            <SidebarItem selected={shown === "pair"} onClick={() => choose("pair")} icon={<QrCode />} title={t.nav_pair}
+            <SidebarItem selected={shown === "pair"} onClick={() => choose("pair")} icon={<QrCode />} color="var(--kind-pink)" title={t.nav_pair}
               detail={pending.length
                 ? <StatusLight tone="wait" className="tabular-nums text-foreground">{pending.length}</StatusLight>
                 : lanGateway === false ? <span>{t.remote_off_badge}</span> : null} />
@@ -650,7 +650,7 @@ export function DevicesView({ lanGateway, onLanGatewayChange, themeSettings }) {
               <div className="flex flex-col gap-1">
                 {hardware.map((d) => (
                   <SidebarCard key={d.id} selected={shown === `hardware:${d.id}`} onClick={() => choose(`hardware:${d.id}`)}
-                    tile={<span className="flex size-10 items-center justify-center rounded-xl bg-muted"><Cpu className="size-5" /></span>}
+                    tile={<span className="cap flex size-10 items-center justify-center rounded-xl [--c:var(--kind-indigo)]"><Cpu className="size-5" /></span>}
                     title={d.name || d.label || d.id}
                     subtitle={<StatusLight tone={d.connected ? "on" : "off"} className="min-w-0"><span className="truncate">{d.connected ? (d.enabled ? t.connected : t.hardware.off_label) : t.offline}</span></StatusLight>} />
                 ))}

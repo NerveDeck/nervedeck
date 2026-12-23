@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Blocks, ChevronLeft, Download, FileText, FolderOpen, LayoutGrid, Play, RefreshCw, Settings2, Square, X } from "lucide-react";
+import { Blocks, ChevronLeft, CloudOff, Download, FileText, FolderOpen, LayoutGrid, Play, RefreshCw, Settings2, Square } from "lucide-react";
 import { CardGrid, ChipBar, GetButton, HeroCarousel, HeroSlide, Shelf, ShelfTitle, StoreCard, StoreHeader, StorePage, StoreTabs } from "@/components/store";
 import { profileColor } from "@/lib/kinds";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -21,7 +15,7 @@ import { Icon, InkIcon } from "@/components/Icon";
 import { isCustomIcon } from "@/lib/icons";
 import { KnobLoader } from "@/components/KnobLoader";
 import { Markdown } from "@/components/Markdown";
-import { Page, PageHeader, SettingsGroup, SettingsRow, StatusBadge, groupBoxClass } from "@/components/app-ui";
+import { EmptyState, SettingsGroup, SettingsRow, StatusBadge, groupBoxClass } from "@/components/app-ui";
 import { SidebarBody, SidebarCard, SidebarItem, SidebarPortal, SidebarSection, WithRightPanel } from "@/components/shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfigStore } from "@/config/store";
@@ -54,10 +48,9 @@ function PluginAvatar({ plugin, className = "size-10" }) {
   }
   const fallback = <Blocks className="size-1/2" />;
   if (glyphOnly || (!plugin.iconRef && !plugin.iconUrl)) {
-    const c = pluginColor(plugin);
     return (
-      <div className={cn("flex shrink-0 items-center justify-center overflow-hidden rounded-[22%] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]", className)}
-        style={{ background: `linear-gradient(160deg, color-mix(in oklab, ${c} 62%, white), ${c} 55%, color-mix(in oklab, ${c} 70%, black))` }}>
+      <div className={cn("cap-solid flex shrink-0 items-center justify-center overflow-hidden rounded-[22%]", className)}
+        style={{ "--c": pluginColor(plugin) }}>
         {plugin.iconRef ? <InkIcon value={plugin.iconRef} className="size-[54%]" fallback={fallback} /> : fallback}
       </div>
     );
@@ -71,13 +64,6 @@ function PluginAvatar({ plugin, className = "size-10" }) {
       )}
     </div>
   );
-}
-
-/// The line for a plugin NerveDeck's policy disabled or withdrew (`policy` from `get_plugins`).
-function policyNote(policy) {
-  if (policy?.disabled) return strings.plugins.disabled_by_nervedeck.replace("{reason}", policy.disabled);
-  if (policy?.yanked) return strings.plugins.version_withdrawn.replace("{reason}", policy.yanked);
-  return null;
 }
 
 function unsupportedText() {
@@ -129,7 +115,7 @@ function PluginMeta({ plugin, className }) {
 function PluginCard({ plugin, focused, onFocus, onOpen, pill }) {
   const status = plugin.installed && !plugin.setupRequired ? plugin.status : null;
   return (
-    <StoreCard selected={focused} onClick={() => onFocus(plugin.id)} onOpen={() => onOpen(plugin.id)} title={plugin.descriptionText}
+    <StoreCard selected={focused} onClick={() => onFocus(plugin.id)} onOpen={() => onOpen(plugin.id)} name={plugin.name} title={plugin.descriptionText}
       className="flex-row items-start gap-4 p-4">
       <PluginAvatar plugin={plugin} className="size-14" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -262,10 +248,8 @@ export function PluginListPage({ busy, pending, search, setSearch, setupRequired
   );
 
   const registryState = registry.status === "loading" ? <DiscoverSkeleton /> : registry.status === "error" ? (
-    <SectionNote>
-      <p>{p.registry_failed.replace("{err}", registry.error)}</p>
-      <Button variant="outline" size="sm" className="mt-3" onClick={onRetryRegistry}>{strings.common.retry}</Button>
-    </SectionNote>
+    <EmptyState icon={CloudOff} title={p.registry_failed_title} message={registry.error}
+      action={<Button size="sm" onClick={onRetryRegistry}>{strings.common.retry}</Button>} />
   ) : null;
 
   return (
@@ -626,7 +610,7 @@ export function PluginDetailPage({
 /// and Remove…. A plugin's own page has no right panel.
 export function PluginInspector({ plugin, busy, pending, installing, onInstallFromRegistry, onStart, onStop, onSetup, onOpen, onRemove }) {
   if (!plugin) {
-    return <p className="p-4 text-sm text-muted-foreground">{strings.plugins.select_hint}</p>;
+    return <EmptyState className="m-auto" title={strings.plugins.select_title} message={strings.plugins.select_hint} />;
   }
   const p = plugin;
   const canSetup = p.installed && !!p.settingsPage;
@@ -781,7 +765,7 @@ export function PluginsView() {
   const [selectedPluginId, setSelectedPluginIdRaw] = useState(null);
   const [focusId, setFocusId] = useState(null);
   const setSelectedPluginId = (id) => { setSelectedPluginIdRaw(id); if (id) setFocusId(id); };
-  const { showInspector, setPluginPageOpen, pendingSetup, clearPendingSetup, pendingOpen, clearPendingOpen, developerMode } = useConfigStore();
+  const { showInspector, setPluginPageOpen, pendingOpen, clearPendingOpen, developerMode } = useConfigStore();
   const liveCompanions = usePluginCompanions();
   const [search, setSearch] = useState("");
   const [installingId, setInstallingId] = useState(null);
@@ -1115,7 +1099,7 @@ export function PluginsView() {
       <SidebarPortal>
         <SidebarBody>
           <SidebarSection title={strings.nav.plugins}>
-            <SidebarItem selected={!selectedPlugin} onClick={() => setSelectedPluginId(null)} icon={<LayoutGrid />} title={strings.plugins.page_title} />
+            <SidebarItem selected={!selectedPlugin} onClick={() => setSelectedPluginId(null)} icon={<LayoutGrid />} color="var(--kind-folder)" title={strings.plugins.page_title} />
           </SidebarSection>
           {installedPlugins.length > 0 && (
             <SidebarSection title={strings.plugins.installed_title}>
@@ -1175,6 +1159,7 @@ export function PluginsView() {
       ) : (
         <WithRightPanel
           show={showInspector}
+          label={strings.plugins.panel_label}
           panel={(
             <PluginInspector
               key={focusedPlugin?.id ?? "none"}

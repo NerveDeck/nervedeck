@@ -2,13 +2,13 @@
 // a fixed 64-cell `slices` grid at every level, folders one level deep.
 import { invoke } from "@tauri-apps/api/core";
 import { Disc3, Layers, ChevronsLeftRight, RefreshCcw } from "lucide-react";
-import { getAction, keyKind, newDialSlice, withDefaults } from "@/lib/actions";
+import { getAction, keyKind, withDefaults } from "@/lib/actions";
 import { DECK_SIZE } from "@/lib/deck";
 import { strings } from "@/lib/i18n";
 import { ensureBackSlice } from "@/lib/utils";
 import { gridOf, supportsKind, supportsKindAt, typeIdOf } from "@/lib/profileTypes";
 import { DEFAULT_ICONS, TYPE_ICONS as OVERLAY_ICONS, newId, newKind as overlayKind, pathFolders } from "@/overlay/config/items";
-import { clearCell, emptyCell, insertItem } from "./cells";
+import { clearCell, emptyCell, insertItem, isEmptyCell } from "./cells";
 import { itemTypesOf, newSlotKind, SLOT_CELLS, SLOT_GRID, wrapDialAction } from "./dialSlot";
 
 export const deckApi = {
@@ -117,20 +117,25 @@ export const deckModel = {
     if (slot?.kind?.type === "dial_slot") return itemTypesOf(slot.kind.layout).includes(type);
     return !PROFILE_ONLY.has(type);
   },
-  insertItem: (slices, item, profile, path = []) => {
+  /// Into cell `at` when it is empty and takes the item, else the first free cell that does.
+  insertItem: (slices, item, profile, path = [], at = -1) => {
+    const put = (it, bounds) => {
+      if (at >= 0 && isEmptyCell(slices[at]) && bounds.allowed(at)) { slices[at] = it; return true; }
+      return !insertItem(slices, it, bounds).error;
+    };
     // Inside a dial slot the item goes to the first free cell of the slot's own grid.
     const slot = path.length ? pathFolders(profile, path, "slices").at(-1) : null;
     if (slot?.kind?.type === "dial_slot") {
       const layout = slot.kind.layout ?? "single";
       if (!itemTypesOf(layout).includes(item.kind.type)) return false;
       const [cols, rows] = SLOT_GRID[layout];
-      return !insertItem(slices, item, { cols, rows, allowed: (i) => SLOT_CELLS[layout].includes(i) }).error;
+      return put(item, { cols, rows, allowed: (i) => SLOT_CELLS[layout].includes(i) });
     }
     const type = typeIdOf(profile);
     const grid = gridOf(type);
     const wrapped = wrapForType(item, type);
     const allowed = (i) => supportsKindAt(type, i, wrapped.kind.type);
-    return !insertItem(slices, wrapped, { cols: grid?.[0] ?? 8, rows: grid?.[1] ?? 8, allowed }).error;
+    return put(wrapped, { cols: grid?.[0] ?? 8, rows: grid?.[1] ?? 8, allowed });
   },
   removeItem: (slices, id) => {
     const i = slices.findIndex((s) => s.id === id);

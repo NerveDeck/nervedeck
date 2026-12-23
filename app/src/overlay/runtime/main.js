@@ -1,7 +1,6 @@
 // Overlay window entry. While open the window covers the work area of the monitor under
 // the cursor; the Kando menu engine draws inside it with ordinary pointer events. The
 // window never has focus, so keys arrive from the input hooks as `overlay-key`.
-import { resolveIconRef } from "@/lib/plugins";
 import { applyIconMode, createIconElement } from "@/lib/iconImage";
 import { api, listen } from "./api";
 import { Menu } from "./menu";
@@ -248,17 +247,6 @@ await listen("overlay-close", () => {
   menu?.clear(); // first: it releases a held button
   open = null;
 });
-
-/// The item `id` in the drawn tree, if any.
-function sourceOf(node, id) {
-  if (!node) return null;
-  if (node.source?.id === id) return node.source;
-  for (const child of node.children ?? []) {
-    const found = sourceOf(child, id);
-    if (found) return found;
-  }
-  return null;
-}
 
 // The host sends what the open profile's items show again whenever any of it changes: the ones
 // that differ are redrawn.

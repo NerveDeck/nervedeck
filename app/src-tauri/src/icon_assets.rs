@@ -132,20 +132,15 @@ pub fn describe(value: &str, tint: &str, px: u32) -> Option<Descriptor> {
         insert_rendered(png, d.clone());
         return Some(d);
     }
-    let d = if let Some(uri) = value.strip_prefix("data:") {
-        let bytes = decode_data_uri(uri)?;
-        describe_bytes(&bytes, None, tint)?
-    } else {
-        let path = crate::cmd_icons::custom_icon_path(value)?;
-        let bytes_hash = file_hash(&path)?;
-        let d = describe_file(&path, &bytes_hash, tint)?;
-        note_used(value, &bytes_hash);
-        d
-    };
-    {
-        let mut s = store().lock().unwrap();
-        s.images.insert(d.id.clone());
+    if let Some(uri) = value.strip_prefix("data:") {
+        // Drawn by the plugin as it runs (a gauge, a number): shown just as it is, since fitting what
+        // each one happens to contain would make it jump in size.
+        return describe_new(&decode_data_uri(uri)?, None, tint);
     }
+    let path = crate::cmd_icons::custom_icon_path(value)?;
+    let bytes_hash = file_hash(&path)?;
+    let d = describe_file(&path, &bytes_hash, tint)?;
+    note_used(value, &bytes_hash);
     Some(d)
 }
 
@@ -233,42 +228,53 @@ fn describe_file(path: &Path, hash: &str, tint: &str) -> Option<Descriptor> {
     // A vector that draws in `currentColor` takes the tint, as Lucide does; it is read from the
     // file when its id is new (cheap: <1 ms), never stored tinted.
     let bytes = std::fs::read(path).ok()?;
-    describe_bytes(&bytes, Some(hash), tint)
-}
-
-/// The descriptor for image bytes (a file's, with its content hash, or a pushed one).
-fn describe_bytes(bytes: &[u8], known_hash: Option<&str>, tint: &str) -> Option<Descriptor> {
-    let hash = known_hash.map(str::to_owned).unwrap_or_else(|| content_hash(bytes));
-    let d = describe_new(bytes, &hash, tint)?;
-    store().lock().unwrap().sized.insert((hash, tint.to_owned()), d.id.clone());
+    let d = describe_new(&bytes, Some(hash), tint)?;
+    store().lock().unwrap().sized.insert(key, d.id.clone());
     Some(d)
 }
 
-fn describe_new(bytes: &[u8], hash: &str, tint: &str) -> Option<Descriptor> {
-    let hash = hash.to_owned();
+/// Keep `atlas` as `id` (unless it is there) and describe it. `picture`: an image of its own, which
+/// a screen may fill a key with; a glyph is sized like a Lucide icon.
+fn keep(id: String, atlas: &Atlas, picture: bool) -> Descriptor {
+    if picture {
+        store().lock().unwrap().images.insert(id.clone());
+    }
+    if let Some(d) = descriptor_of(&id) {
+        return d;
+    }
+    let d = atlas.descriptor(id);
+    insert_rendered(Arc::new(atlas.encode_png()), d.clone());
+    d
+}
+
+/// The descriptor for image bytes: a file's (with its content hash), or pushed ones.
+fn describe_new(bytes: &[u8], file: Option<&str>, tint: &str) -> Option<Descriptor> {
+    let hash = file.map_or_else(|| content_hash(bytes), str::to_owned);
+    if let Some(mut atlas) = file.and_then(|_| nervedeck_icons::key_art_glyph(bytes, is_svg(bytes), Some(tint))) {
+        // A glyph may be drawn again in the ink of the screen it is on: one with a colour must not.
+        let coloured = !nervedeck_icons::is_plain(&atlas);
+        nervedeck_icons::keep_visible(&mut atlas, tint);
+        return Some(keep(hash_id(&[b"glyph", hash.as_bytes(), tint.as_bytes()]), &atlas, coloured));
+    }
     if is_svg(bytes) {
         let text = std::str::from_utf8(bytes).ok()?;
-        let tinted = text.contains("currentColor");
-        let id = hash_id(&[b"svg", hash.as_bytes(), if tinted { tint.as_bytes() } else { b"" }]);
+        // Known by its id before it is drawn: a plugin's gauge comes again and again.
+        let id = hash_id(&[b"svg", hash.as_bytes(), tint.as_bytes()]);
         if let Some(d) = descriptor_of(&id) {
             return Some(d);
         }
-        let atlas = nervedeck_icons::render_image_svg(text, Some(tint)).ok()?;
-        let png = Arc::new(atlas.encode_png());
-        let d = atlas.descriptor(id);
-        insert_rendered(png, d.clone());
-        return Some(d);
+        let mut atlas = nervedeck_icons::render_image_svg(text, Some(tint)).ok()?;
+        nervedeck_icons::keep_visible(&mut atlas, tint);
+        return Some(keep(id, &atlas, true));
     }
-    let master = master_for(&hash, bytes)?;
-    // One master, one id: the same bytes for every screen.
-    let id = hash_id(&[b"img", hash.as_bytes()]);
-    if let Some(d) = descriptor_of(&id) {
-        return Some(d);
-    }
-    let png = Arc::new(master.encode_png());
-    let d = master.descriptor(id);
-    insert_rendered(png, d.clone());
-    Some(d)
+    let mut master = master_for(&hash, bytes)?;
+    // One master, one id: the same bytes for every screen, but for a glyph redrawn in the ink.
+    let id = if !master.is_animated() && nervedeck_icons::keep_visible(Arc::make_mut(&mut master), tint) {
+        hash_id(&[b"img", hash.as_bytes(), tint.as_bytes()])
+    } else {
+        hash_id(&[b"img", hash.as_bytes()])
+    };
+    Some(keep(id, &master, true))
 }
 
 /// The master for a content hash: memory, then the assets folder (same pipeline version), else
@@ -659,6 +665,38 @@ mod tests {
         // Too big a push is refused, a non-image too.
         assert!(describe(&format!("data:image/png;base64,{}", "A".repeat(MAX_DATA_BYTES * 2)), "#fff", 32).is_none());
         assert!(describe("data:image/png;base64,aGVsbG8=", "#fff", 32).is_none());
+    }
+
+    /// The colour of the most opaque pixel of what is served for `d`.
+    fn ink_of_image(d: &Descriptor) -> [u8; 3] {
+        let img = nervedeck_icons::Atlas::from_png(&png_for(&d.id).unwrap(), 1, 1, vec![], Default::default(), None).unwrap();
+        let p = img.frames[0].pixels().max_by_key(|p| p.0[3]).unwrap().0;
+        [p[0], p[1], p[2]]
+    }
+
+    #[test]
+    fn a_files_key_art_is_a_glyph_unless_it_has_a_colour() {
+        let art = |fill: &str| format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><circle cx="36" cy="24" r="15" fill="{fill}"/></svg>"##);
+        let of = |svg: &str, tint: &str| describe_new(svg.as_bytes(), Some(&content_hash(svg.as_bytes())), tint).unwrap();
+        let white = of(&art("#fff"), "#111111");
+        assert!(descriptor_json(&white).get("image").is_none(), "sized and inked like a Lucide icon");
+        assert_eq!(ink_of_image(&white), [17, 17, 17]);
+        // A device draws a glyph in its own ink: a colour must not go as one.
+        let green = of(&art("#1db954"), "#111111");
+        assert_eq!(descriptor_json(&green)["image"], true);
+        assert_eq!(ink_of_image(&green), [0x1d, 0xb9, 0x54]);
+        // The same art pushed by a running plugin keeps its place in the frame.
+        let pushed = describe_new(art("#fff").as_bytes(), None, "#ffffff").unwrap();
+        assert_ne!(pushed.id, white.id);
+        assert_eq!(descriptor_json(&pushed)["image"], true);
+    }
+
+    #[test]
+    fn white_art_stays_white_in_a_hardware_keys_ink() {
+        let full = r##"<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><circle cx="36" cy="36" r="30" fill="none" stroke="#fff" stroke-width="4"/></svg>"##;
+        let of = |tint: &str| describe_new(full.as_bytes(), Some(&content_hash(full.as_bytes())), tint).unwrap();
+        assert_eq!(ink_of_image(&of("#ffffff")), [255, 255, 255]);
+        assert_eq!(ink_of_image(&of("#2a2a2a")), [0x2a, 0x2a, 0x2a], "on a light theme's screens");
     }
 
     #[test]

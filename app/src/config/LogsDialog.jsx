@@ -14,7 +14,7 @@ const s = strings.logs;
 /// `[2026-11-27T06:46:07Z WARN  target] message`. Lines without that head (a backtrace, a
 /// multi-line message) belong to the record above them and take its level.
 const HEAD = /^\[\S+ (ERROR|WARN|INFO|DEBUG|TRACE)\s/;
-const TONE = { ERROR: "text-destructive", WARN: "text-warning", DEBUG: "text-muted-foreground/70" };
+const TONE = { ERROR: "text-destructive", WARN: "text-warning", DEBUG: "text-muted-foreground" };
 
 function parse(text) {
   let level = "INFO";

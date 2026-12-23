@@ -2,7 +2,7 @@
 // config/SliceConfig.jsx (the deck is never edited for the overlay). Exported pieces:
 // ActionInputs, adoptOnCommit (app/url/shortcut icon + launch cwd adoption).
 import { KnobLoader } from "@/components/KnobLoader";
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -11,10 +11,12 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { api } from "@/lib/tauri";
 import { strings } from "@/lib/i18n";
 import { inputVisible } from "@/lib/actions";
+import { comboKeys, comboOf } from "@/lib/combo";
 import { IS_LINUX, IS_MAC } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { ButtonGroup, FIELD, Row, StackedRow, SwitchRow } from "./form";
 import { PlaceholderMenu } from "./PlaceholderMenu";
+import { RecordButton } from "./RecordButton";
 import { userError } from "@/lib/userError";
 
 /// Field-commit side effects shared by every item kind with an action.
@@ -133,21 +135,25 @@ async function maybeAdoptShortcutIcon({ actionId, key, path, slice, commit }) {
   }
 }
 
-function keybindKeydown(e, onCombo) {
-  e.preventDefault();
-  const parts = [];
-  if (e.ctrlKey) parts.push("ctrl"); if (e.altKey) parts.push("alt");
-  // macOS records Command as "cmd" (the backend treats cmd/win/meta alike).
-  if (e.shiftKey) parts.push("shift"); if (e.metaKey) parts.push(IS_MAC ? "cmd" : "win");
-  const k = e.key;
-  if (["Control", "Alt", "Shift", "Meta"].includes(k)) return;
-  const map = { " ": "space", "escape": "esc", "arrowleft": "left", "arrowright": "right",
-    "arrowup": "up", "arrowdown": "down", "enter": "enter", "tab": "tab", "backspace": "backspace", "delete": "del" };
-  // On macOS Option turns letters into symbols (⌥C → "ç"); use the physical key.
-  const physical = IS_MAC && /^(Key[A-Z]|Digit\d)$/.test(e.code) ? e.code.slice(-1).toLowerCase() : null;
-  const key = physical ?? map[k.toLowerCase()] ?? k.toLowerCase();
-  parts.push(key);
-  onCombo(parts.join(" "));
+/// The shortcut an action sends. A click (or Enter) listens, the next combo is it, then the field is
+/// an ordinary button again: Tab goes on to the next one instead of being recorded.
+function ShortcutField({ field, value, setValue }) {
+  const [recording, setRecording] = useState(false);
+  const onKeyDown = (e) => {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // The Enter that started it may still be down.
+    const combo = e.repeat ? null : comboOf(e);
+    if (combo) { setValue(combo); setRecording(false); }
+  };
+  return (
+    <Row label={field.label}>
+      <RecordButton name={field.label} recording={recording} recordingText={strings.sliceConfig.keybind_recording}
+        keys={comboKeys(value)} placeholder={strings.sliceConfig.keybind_placeholder} className={cn(FIELD, "h-9")}
+        onClick={() => setRecording((on) => !on)} onBlur={() => setRecording(false)} onKeyDown={onKeyDown} />
+    </Row>
+  );
 }
 
 /// The inputs an action declares, one `Row` each (laid out as the `FormLayout` around them says).
@@ -164,12 +170,14 @@ export function ActionInputs({ def, inputs, setInput, onCommitField, hide }) {
 
 const fieldClass = cn(FIELD, "h-8");
 
-/// A control with its error message under it, both right-aligned.
+/// A control with its error message under it, both right-aligned. The message is read out when it
+/// appears, and again with the control.
 function WithError({ error, children }) {
+  const id = useId();
   return (
-    <div className="flex w-full min-w-0 flex-col items-end gap-1">
+    <div role="group" aria-describedby={error ? id : undefined} className="flex w-full min-w-0 flex-col items-end gap-1">
       {children}
-      {error && <span className="text-right text-xs font-medium text-destructive">{error}</span>}
+      {error && <span id={id} role="alert" className="text-right text-xs font-medium text-destructive">{error}</span>}
     </div>
   );
 }
@@ -208,14 +216,7 @@ function ActionInput({ field, value, setValue, onCommit, def, inputs }) {
   if (field.type === "checkbox") {
     return <SwitchRow label={field.label} checked={!!value} onCheckedChange={(v) => setValue(!!v)} />;
   }
-  if (field.type === "keybind") {
-    return (
-      <Row label={field.label}>
-        <Input readOnly aria-label={field.label} className={cn(fieldClass, "text-center")} value={value ?? ""} placeholder={strings.sliceConfig.keybind_placeholder}
-          onKeyDown={(e) => keybindKeydown(e, setValue)} />
-      </Row>
-    );
-  }
+  if (field.type === "keybind") return <ShortcutField field={field} value={value} setValue={setValue} />;
   if (field.type === "file") {
     const browse = async () => {
       const picked = await api.pickShortcutFile();

@@ -50,7 +50,7 @@ function ThemeGif({ sources, className, playing = true }) {
   }, [playing, src]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={cn("flex items-center justify-center overflow-hidden", className)}>
-      {!src ? <Palette className="size-10 text-muted-foreground/50" />
+      {!src ? <Palette className="size-10 text-muted-foreground" />
         : playing ? <img key={src} src={src} alt="" draggable={false} className="size-full object-cover" onError={() => setFailed({ key, count: count + 1 })} />
         : <canvas ref={canvas} className="size-full object-cover" />}
     </div>
@@ -88,14 +88,14 @@ function PresetSwatches({ themeId, ts, onChange, info, large = false }) {
   const current = ts.presets?.[key] ?? null;
   const pick = (name) => onChange({ ...ts, id: themeId, presets: { ...ts.presets, [key]: name } });
   return (
-    <div role="radiogroup" aria-label={strings.overlay.theme_presets} className="flex flex-wrap items-center gap-2">
+    <div role="radiogroup" aria-label={strings.overlay.theme_presets} className="relative z-10 flex flex-wrap items-center gap-2">
       {[{ name: null, accent: info.accent }, ...info.presets].map(({ name, accent }) => {
         const on = current === name;
         return (
           <button key={name ?? ""} type="button" role="radio" aria-checked={on} title={name ?? strings.overlay.preset_default} onClick={(e) => { e.stopPropagation(); pick(name); }}
-            className={cn("press group/sw flex items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring", large ? "h-8 pl-1 pr-3 text-[13px] font-medium" : "")}
-            style={large ? { background: on ? "rgb(255 255 255 / 0.22)" : "rgb(255 255 255 / 0.1)" } : undefined}>
-            <span className={cn("rounded-full ring-offset-2 transition-transform", large ? "size-6 ring-offset-transparent" : "size-5 ring-offset-card", on ? "scale-110 ring-2 ring-white/90" : "group-hover/sw:scale-110")}
+            className={cn("press flex items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring", large && "h-9 pl-1.5 pr-3.5 text-sm font-medium",
+              large && (on ? "bg-secondary font-semibold" : "hover:bg-[var(--hover)]"))}>
+            <span className={cn("rounded-full ring-offset-2 ring-offset-card", large ? "size-6" : "size-5", on && !large && "ring-2 ring-foreground")}
               style={{ background: accent ?? "conic-gradient(#64d2ff, #a78bfa, #ff6b9a, #ffb340, #64d2ff)", boxShadow: "inset 0 0 0 1px rgb(0 0 0 / 0.15)" }} />
             {large && <span>{name ?? strings.overlay.preset_default}</span>}
           </button>
@@ -105,22 +105,23 @@ function PresetSwatches({ themeId, ts, onChange, info, large = false }) {
   );
 }
 
-/// The active theme, big: playing, on its own backdrop, with its swatches.
+/// The active theme, big: its name and swatches on the card, itself playing on its own backdrop.
 function ThemeHero({ theme, ts, onChange, sources }) {
   const info = useThemeInfo(theme.id);
   return (
-    <section className="relative grid animate-rise-in grid-cols-1 overflow-hidden rounded-[28px] text-white shadow-lift md:h-[300px] md:grid-cols-[1fr_auto_auto]"
-      style={{ background: info.backdrop ?? "radial-gradient(circle at 30% 25%, #3a4150, #11141a 70%)" }}>
-      <div className="relative z-10 flex flex-col justify-center gap-3 p-8">
-        <span className="text-xs font-medium text-white/75">{strings.overlay.theme_in_use}</span>
-        <h2 className="font-display text-[40px] font-bold leading-none tracking-[-0.02em] drop-shadow">{theme.name}</h2>
-        <p className="max-w-[440px] text-[14px] leading-relaxed text-white/80">{info.description ?? `${theme.author}${theme.version ? ` · v${theme.version}` : ""}`}</p>
+    <section className="grid animate-rise-in grid-cols-1 overflow-hidden rounded-3xl bg-card shadow-soft md:grid-cols-[1fr_auto] md:grid-rows-[300px]">
+      <div className="flex min-w-0 flex-col justify-center gap-3 p-8">
+        <span className="text-sm font-medium text-muted-foreground">{strings.overlay.theme_in_use}</span>
+        <h2 className="text-[40px] font-bold leading-none">{theme.name}</h2>
+        <p className="max-w-[440px] text-sm leading-relaxed text-muted-foreground">{info.description ?? `${theme.author}${theme.version ? ` · v${theme.version}` : ""}`}</p>
         <div className="mt-1"><PresetSwatches themeId={theme.id} ts={ts} onChange={onChange} info={info} large /></div>
       </div>
-      {/* The GIF is square: shown whole, at the hero's height, so the overlay is never cropped. */}
-      <ThemeGif sources={sources} className="relative h-[260px] md:aspect-square md:h-full [mask-image:linear-gradient(90deg,transparent,#000_8%)]" />
-      <div className="relative hidden items-center pr-6 md:flex">
-        <DeckPreview themeId={theme.id} preset={presetOf(ts, theme.id)} className="size-[252px] rounded-[22px] shadow-lift ring-1 ring-white/15" />
+      <div className="flex min-h-0" style={{ background: info.backdrop ?? "#2a3040" }}>
+        {/* The GIF is square: shown whole, at the hero's height, so the overlay is never cropped. */}
+        <ThemeGif sources={sources} className="h-[260px] md:aspect-square md:h-full" />
+        <div className="hidden items-center pr-6 lg:flex">
+          <DeckPreview themeId={theme.id} preset={presetOf(ts, theme.id)} className="size-[252px] rounded-[22px] shadow-lift" />
+        </div>
       </div>
     </section>
   );
@@ -152,12 +153,12 @@ function ThemeCard({ theme, sources, active, onPick, ts, onChange, badge, childr
   const [hover, setHover] = useState(false);
   const info = useThemeInfo(theme.id);
   return (
-    <StoreCard selected={active} onClick={onPick} title={theme.name}>
+    <StoreCard selected={active} radio={!footer} onClick={onPick} name={theme.name}>
       <div className={cn("overflow-hidden", PICTURE_ROW)} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
         <div className={GIF_SQUARE}>
-          <ThemeGif sources={sources} playing={hover || active} className="size-full bg-muted transition-transform duration-500 group-hover/card:scale-[1.02]" />
+          <ThemeGif sources={sources} playing={hover || active} className="size-full bg-muted" />
           {badge && <span className="absolute left-3 top-3">{badge}</span>}
-          <span className={cn("absolute right-3 top-3 flex size-7 items-center justify-center rounded-full bg-primary text-white shadow-lift transition-[transform,opacity] duration-200 ease-[var(--ease-out)]", active ? "scale-100 opacity-100" : "scale-75 opacity-0")}>
+          <span className={cn("absolute right-3 top-3 flex size-7 items-center justify-center rounded-full bg-[var(--primary-fill)] text-[var(--on-fill)] shadow-soft transition-[transform,opacity] duration-200 ease-[var(--ease-out)]", active ? "scale-100 opacity-100" : "scale-75 opacity-0")}>
             <Check strokeWidth={2.5} className="size-4" />
           </span>
           {children}
@@ -181,7 +182,7 @@ function ThemeCard({ theme, sources, active, onPick, ts, onChange, badge, childr
 /// What a card looks like while the registry loads: the same picture row and text lines.
 function ThemeCardSkeleton() {
   return (
-    <div aria-hidden className="flex h-full flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-border">
+    <div aria-hidden className="flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-soft">
       <div className={PICTURE_ROW}>
         <div className={cn("skeleton-shimmer", GIF_SQUARE)} />
         <div className={cn("skeleton-shimmer", DECK_SQUARE)} />
@@ -301,7 +302,7 @@ export function ThemesView({ value, onChange, onError }) {
       {activeTheme && <ThemeHero theme={activeTheme} ts={ts} onChange={onChange} sources={previewSources(activeTheme, registryPreview)} />}
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-display text-[20px] font-semibold">{t.your_themes}</h2>
+        <h2 className="text-[20px] font-bold">{t.your_themes}</h2>
         <div role="radiogroup" aria-label={t.themes_title} className={cn("stagger", CARD_GRID)}>
           {themes.map((th, i) => {
             const active = th.id === selected;
@@ -310,14 +311,14 @@ export function ThemesView({ value, onChange, onError }) {
                 <ThemeCard theme={th} sources={previewSources(th, registryPreview)} active={active} ts={ts} onChange={onChange}
                   onPick={() => onChange({ ...ts, id: th.id })}
                   badge={updateFor(th.id) ? <StoreBadge tone="update">{t.update_theme}</StoreBadge> : BUILTIN_THEMES.includes(th.id) ? <StoreBadge tone="brand">NerveDeck</StoreBadge> : null}>
-                  <div className="absolute bottom-3 right-3 flex gap-1.5 opacity-0 transition-opacity group-hover/card:opacity-100">
+                  <div className="absolute bottom-3 right-3 z-10 flex gap-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/card:opacity-100">
                     {updateFor(th.id) && (
                       <GetButton state={downloading === th.id ? "busy" : "update"} label={`${t.update_theme} · v${updateFor(th.id)}`} disabled={downloading !== null} onClick={() => update(th.id)} />
                     )}
                     {!BUILTIN_THEMES.includes(th.id) && (
                       <button type="button" title={t.delete_theme} aria-label={t.delete_theme} disabled={deleting !== null}
                         onClick={(e) => { e.stopPropagation(); deleteTheme(th.id); }}
-                        className="press flex size-7 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-destructive">
+                        className="press flex size-7 items-center justify-center rounded-full bg-card text-destructive shadow-soft outline-none hover:bg-destructive hover:text-destructive-foreground focus-visible:ring-2 focus-visible:ring-ring">
                         {deleting === th.id ? <KnobLoader size={14} /> : <Trash2 className="size-3.5" />}
                       </button>
                     )}
@@ -331,7 +332,7 @@ export function ThemesView({ value, onChange, onError }) {
 
       {(available.length > 0 || registryFailed || registryLoading) && (
         <section className="flex flex-col gap-3">
-          <h2 className="font-display flex items-center gap-2 text-[20px] font-semibold">{t.available_themes}</h2>
+          <h2 className="flex items-center gap-2 text-[20px] font-bold">{t.available_themes}</h2>
           {registryLoading && (
             <div className={CARD_GRID}>
               {Array.from({ length: 4 }, (_, i) => <ThemeCardSkeleton key={i} />)}
