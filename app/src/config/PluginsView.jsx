@@ -48,10 +48,9 @@ function PluginAvatar({ plugin, className = "size-10" }) {
   }
   const fallback = <Blocks className="size-1/2" />;
   if (glyphOnly || (!plugin.iconRef && !plugin.iconUrl)) {
-    const c = pluginColor(plugin);
     return (
-      <div className={cn("flex shrink-0 items-center justify-center overflow-hidden rounded-[22%] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]", className)}
-        style={{ background: `linear-gradient(160deg, color-mix(in oklab, ${c} 62%, white), ${c} 55%, color-mix(in oklab, ${c} 70%, black))` }}>
+      <div className={cn("cap-solid flex shrink-0 items-center justify-center overflow-hidden rounded-[22%]", className)}
+        style={{ "--c": pluginColor(plugin) }}>
         {plugin.iconRef ? <InkIcon value={plugin.iconRef} className="size-[54%]" fallback={fallback} /> : fallback}
       </div>
     );
@@ -116,7 +115,7 @@ function PluginMeta({ plugin, className }) {
 function PluginCard({ plugin, focused, onFocus, onOpen, pill }) {
   const status = plugin.installed && !plugin.setupRequired ? plugin.status : null;
   return (
-    <StoreCard selected={focused} onClick={() => onFocus(plugin.id)} onOpen={() => onOpen(plugin.id)} title={plugin.descriptionText}
+    <StoreCard selected={focused} onClick={() => onFocus(plugin.id)} onOpen={() => onOpen(plugin.id)} name={plugin.name} title={plugin.descriptionText}
       className="flex-row items-start gap-4 p-4">
       <PluginAvatar plugin={plugin} className="size-14" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -1102,7 +1101,7 @@ export function PluginsView() {
       <SidebarPortal>
         <SidebarBody>
           <SidebarSection title={strings.nav.plugins}>
-            <SidebarItem selected={!selectedPlugin} onClick={() => setSelectedPluginId(null)} icon={<LayoutGrid />} title={strings.plugins.page_title} />
+            <SidebarItem selected={!selectedPlugin} onClick={() => setSelectedPluginId(null)} icon={<LayoutGrid />} color="var(--kind-folder)" title={strings.plugins.page_title} />
           </SidebarSection>
           {installedPlugins.length > 0 && (
             <SidebarSection title={strings.plugins.installed_title}>
@@ -1162,6 +1161,7 @@ export function PluginsView() {
       ) : (
         <WithRightPanel
           show={showInspector}
+          label={strings.plugins.panel_label}
           panel={(
             <PluginInspector
               key={focusedPlugin?.id ?? "none"}

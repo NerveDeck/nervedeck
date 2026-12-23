@@ -1,11 +1,13 @@
-// The editor's action list, in the right panel: the model's item types and actions. A search on
-// top, then a Keys tab and a Dials tab (one at a time), each a list in groups: Layout first (the
-// host's own kinds that go on that control), then one group per plugin. Drag a row onto the canvas (or a
-// folder, or a workflow's step list), or click it to add it to the open ring or grid.
-// One list shared by the Overlay and Deck editors (config/Studio.jsx).
+// The editor's drawer of actions, in the right panel: every item type and action as a keycap in the
+// colour of what it does (lib/kinds.js), its name under it. A search on top, then a Keys tab and a
+// Dials tab (one at a time), each in groups: Layout first (the host's own kinds that go on that
+// control), then one group per plugin. Drag a cap onto the canvas (or a folder, or a workflow's step
+// list), or click it to add it to the open ring or grid; Enter in the search adds the first one.
+// One drawer shared by the Overlay and Deck editors (config/Studio.jsx).
 import { useRef, useState } from "react";
 import { IconWell, InkIcon } from "@/components/Icon";
-import { kindColor } from "@/lib/kinds";
+import { announce } from "@/lib/announce";
+import { actionColor, kindColor } from "@/lib/kinds";
 import { SearchField } from "@/components/ui/search-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getActionsByPlugin } from "@/lib/actions";
@@ -15,58 +17,57 @@ import { cn } from "@/lib/utils";
 import { useOverlayEditor } from "./store";
 import { useFirstSessionsHint } from "@/components/editor";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/app-ui";
 import { useOptionalConfigStore } from "@/config/store";
 import { useProfileTypes } from "@/lib/profileTypes";
 
 /// The two tabs: which item type and catalog action type each gathers. A layout kind named
 /// `dial_…` belongs on the Dials tab, every other one on Keys (it is assigned to a key).
 const SECTIONS = [
-  { id: "key", color: "key", title: () => strings.actionPalette.filter_keys, layout: (k) => !k.startsWith("dial_") },
-  { id: "dial", color: "dial", title: () => strings.actionPalette.filter_dials, layout: (k) => k.startsWith("dial_") },
+  { id: "key", title: () => strings.actionPalette.filter_keys, layout: (k) => !k.startsWith("dial_") },
+  { id: "dial", title: () => strings.actionPalette.filter_dials, layout: (k) => k.startsWith("dial_") },
 ];
 
-/// One draggable row. `unavailable`: a reason it can't be placed (its plugin needs setup).
-function Item({ payload, icon, iconValue, name, tip, onAdd, round, color, unavailable }) {
-  const tile = useRef(null);
+/// One draggable cap. `unavailable`: a reason it can't be placed (its plugin needs setup).
+function Item({ payload, icon, iconValue, name, tip, onAdd, color, unavailable }) {
+  const cap = useRef(null);
   return (
     <button
       type="button"
+      data-cap={unavailable ? undefined : payload}
       draggable={!unavailable}
       aria-disabled={unavailable ? true : undefined}
       onDragStart={(e) => { if (unavailable) { e.preventDefault(); return; }
         e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("slice-kind", payload);
-        // Preview just the icon tile, not the whole row.
-        e.dataTransfer.setDragImage(tile.current, tile.current.offsetWidth / 2, tile.current.offsetHeight / 2); }}
+        // Only the cap itself, not its name.
+        e.dataTransfer.setDragImage(cap.current, cap.current.offsetWidth / 2, cap.current.offsetHeight / 2); }}
       onClick={() => { if (!unavailable) onAdd(payload); }}
       title={[name, unavailable, tip].filter(Boolean).join("\n")}
       style={{ "--c": color }}
-      className={cn("press flex w-full items-center gap-2.5 rounded-lg px-2 py-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40",
-        unavailable ? "cursor-default opacity-45 saturate-0" : "hover:bg-[var(--hover)]")}
+      className={cn("press flex min-w-0 flex-col items-center gap-1.5 rounded-xl px-1 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        unavailable ? "opacity-55 saturate-50" : "hover:bg-[var(--hover)]")}
     >
-      <span ref={tile}
-        className={cn("flex size-8 shrink-0 items-center justify-center text-[var(--c)] ring-1 ring-[color-mix(in_oklab,var(--c)_22%,transparent)]",
-          round ? "rounded-full" : "rounded-[9px]")}
-        style={{ background: "linear-gradient(180deg, var(--card), color-mix(in oklab, var(--c) 12%, var(--card)))" }}>
+      <span ref={cap} className="cap flex size-12 shrink-0 items-center justify-center rounded-[14px]">
         {iconValue !== undefined
-          ? <InkIcon value={iconValue} className="size-4" fallback={<span className="size-1.5 rounded-full bg-current" />} />
-          : <span className="[&_svg]:size-4">{icon}</span>}
+          ? <InkIcon value={iconValue} className="size-[22px]" fallback={<span className="text-lg font-bold leading-none">{(name || "?").trim().slice(0, 1).toUpperCase()}</span>} />
+          : <span className="[&_svg]:size-[22px]">{icon}</span>}
       </span>
-      <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">{name}</span>
+      <span className="line-clamp-2 w-full text-balance text-center text-xs leading-tight text-foreground">{name}</span>
     </button>
   );
 }
 
-/// A headed group of rows; the heading stays in view while its rows scroll. `extra` sits at its end.
+/// A headed group of caps; the heading stays in view while its caps scroll. `extra` sits at its end.
 function Group({ title, icon, extra, children }) {
   return (
-    <div className="pb-2">
-      <div className="sticky top-0 z-10 flex h-8 items-center gap-2 bg-background/95 px-2 backdrop-blur">
-        {icon && <IconWell value={icon} className="size-5 rounded-md bg-card ring-1 ring-border" glyphClassName="size-3.5" />}
-        <h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold">{title}</h3>
+    <section className="pb-3">
+      <div className="sticky top-0 z-10 flex h-9 items-center gap-2 bg-panel px-2">
+        {icon && <IconWell value={icon} className="size-5 rounded-md" glyphClassName="size-4" />}
+        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h3>
         {extra}
       </div>
-      <div className="flex flex-col">{children}</div>
-    </div>
+      <div className="grid grid-cols-3 gap-1">{children}</div>
+    </section>
   );
 }
 
@@ -75,7 +76,7 @@ function Group({ title, icon, extra, children }) {
 /// `filters`: an optional `[state, setState]` pair holding `{ search, tab }`, so the owner
 /// keeps them while the list is away (the Studio, across editors). `tab`: the one picked, "key" or "dial".
 export function ActionPalette({ onRefused, filters }) {
-  const { model, profile, path, commit, ring, setSelectedId, index } = useOverlayEditor();
+  const { model, profile, path, commit, ring, setSelectedId, target, index } = useOverlayEditor();
   const openPluginSetup = useOptionalConfigStore()?.openPluginSetup;
   const s = strings.sliceConfig;
   const own = useState({ search: "", tab: "key" });
@@ -92,8 +93,9 @@ export function ActionPalette({ onRefused, filters }) {
     if (!item) return;
     if (!model.allowType(item.kind.type, path, profile)) { onRefused?.("notify_folder_in_folder"); return; }
     let placed = false;
-    commit(() => { placed = model.insertItem(ring, item, profile, path); });
-    if (placed) setSelectedId(item.id);
+    // Into the empty cell picked on the canvas, when it takes this kind.
+    commit(() => { placed = model.insertItem(ring, item, profile, path, target ? ring.indexOf(target) : -1); });
+    if (placed) { setSelectedId(item.id); announce(t.added.replace("{name}", item.label || strings.common.unnamed)); }
     else onRefused?.("notify_grid_full");
   };
 
@@ -122,15 +124,16 @@ export function ActionPalette({ onRefused, filters }) {
   const setTab = (id) => setFilters((f) => ({ ...f, tab: id }));
 
   return (
-    <section data-palette className="flex min-h-0 flex-1 flex-col bg-background">
+    <section data-palette className="flex min-h-0 flex-1 flex-col">
       <Tabs value={tab ?? ""} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-col gap-2 border-b p-3">
-          <SearchField value={search} onChange={setSearch} placeholder={strings.actionPanel.search_placeholder} />
-          {tabs.length > 0 && (
+        <div className="flex flex-col gap-2 p-3 pb-2">
+          <SearchField value={search} onChange={setSearch} placeholder={strings.actionPanel.search_placeholder} aria-label={strings.actionPanel.search_placeholder}
+            onEnter={() => { if (q) document.querySelector("[data-palette] [data-state=active] [data-cap]")?.click(); }} />
+          {/* A level that only takes keys needs no choice. */}
+          {tabs.length > 1 && (
             <TabsList className="grid w-full auto-cols-fr grid-flow-col">
               {tabs.map((sec) => (
                 <TabsTrigger key={sec.id} value={sec.id} className="gap-1.5">
-                  <span aria-hidden className="size-2 rounded-full" style={{ background: kindColor(sec.color) }} />
                   {sec.title()}
                 </TabsTrigger>
               ))}
@@ -140,12 +143,12 @@ export function ActionPalette({ onRefused, filters }) {
         </div>
         {/* Each tab scrolls on its own. */}
         {tabs.map((sec) => (
-          <TabsContent key={sec.id} value={sec.id} className="mt-0 min-h-0 flex-1 overflow-y-auto px-1.5 py-1 scroll-thin">
+          <TabsContent key={sec.id} value={sec.id} className="mt-0 min-h-0 flex-1 overflow-y-auto rounded-b-2xl px-2 scroll-thin">
             {sec.layout.length > 0 && (
               <Group title={ap.section_layout}>
                 {sec.layout.map((k) => {
                   const TypeIcon = model.TYPE_ICONS[k];
-                  return <Item key={k} payload={`slice-type:${k}`} icon={<TypeIcon />} name={model.typeNames[k]} onAdd={add} round={model.roundItems} color={kindColor(k)} />;
+                  return <Item key={k} payload={`slice-type:${k}`} icon={<TypeIcon />} name={model.typeNames[k]} onAdd={add} color={kindColor(k)} />;
                 })}
               </Group>
             )}
@@ -157,16 +160,16 @@ export function ActionPalette({ onRefused, filters }) {
                     : <span className="shrink-0 text-xs font-medium text-warning">{strings.plugins.setup_required_badge}</span>)}>
                   {p.items.map((a) => (
                     <Item key={a.id} payload={`action:${p.pluginId}/${a.id}`} iconValue={a.icon ?? null}
-                      name={a.label} tip={actionReads(a.needs)} onAdd={add} round={model.roundItems} color={kindColor(sec.color)}
+                      name={a.label} tip={actionReads(a.needs)} onAdd={add} color={actionColor({ ...a, pluginId: p.pluginId })}
                       unavailable={p.setupRequired ? s.needs_setup.replace("{plugin}", p.pluginName) : undefined} />
                   ))}
                 </Group>
               );
             })}
-            {!sec.layout.length && !sec.plugins.length && <p className="px-2.5 py-1 text-xs text-muted-foreground">{ap.no_match}</p>}
+            {!sec.layout.length && !sec.plugins.length && <EmptyState title={ap.no_match} message={ap.no_match_hint} />}
           </TabsContent>
         ))}
-        {tabs.length === 0 && <p className="px-4 py-3 text-xs text-muted-foreground">{ap.no_match}</p>}
+        {tabs.length === 0 && <EmptyState title={ap.no_match} message={ap.no_match_hint} />}
       </Tabs>
     </section>
   );

@@ -22,7 +22,7 @@ export function Onboarding({ onClose }) {
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-[420px]" onInteractOutside={(e) => e.preventDefault()}>
         <DialogHeader>
-          <p className="text-xs text-muted-foreground">{progress}</p>
+          <p className="text-xs font-semibold text-muted-foreground">{progress}</p>
           <DialogTitle>{text.title}</DialogTitle>
           <DialogDescription>{text.body}</DialogDescription>
         </DialogHeader>

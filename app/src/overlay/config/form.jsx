@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { strings } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /// A bordered group of rows with an optional small header above it. Every
@@ -31,7 +32,7 @@ export function InfoHint({ hint }) {
     <TooltipProvider delayDuration={200}>
       <Tooltip>
         <TooltipTrigger asChild>
-          <button type="button" className="inline-flex shrink-0 rounded-full text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" aria-label={hint}>
+          <button type="button" className="inline-flex shrink-0 rounded-full text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={hint}>
             <Info className="size-3.5" />
           </button>
         </TooltipTrigger>
@@ -127,7 +128,7 @@ export function Hero({ icons, title, onTitle, titleLabel, placeholder, chips }) 
       <div className="flex items-end justify-center gap-4">{icons}</div>
       <input aria-label={titleLabel} value={title ?? ""} placeholder={placeholder} spellCheck={false}
         onChange={(e) => onTitle(e.target.value)}
-        className="font-display h-10 w-full min-w-0 rounded-lg border border-transparent bg-transparent px-2 text-center text-[20px] font-bold outline-none transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground/60 hover:bg-[var(--hover)] focus:border-ring focus:bg-field focus:ring-[3px] focus:ring-ring/25" />
+        className="font-display h-10 w-full min-w-0 rounded-lg border border-transparent bg-transparent px-2 text-center text-[20px] font-bold outline-none transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground hover:bg-[var(--hover)] focus:border-ring focus:bg-field focus:ring-[3px] focus:ring-ring/25" />
       {chips && <div className="flex flex-wrap items-center justify-center gap-1.5">{chips}</div>}
     </section>
   );
@@ -169,10 +170,10 @@ export function Stepper({ value, onChange, min, max, label }) {
   return (
     <div className="flex items-center gap-1" role="group" aria-label={label}>
       <span className="w-6 text-center tabular-nums">{value}</span>
-      <Button variant="outline" size="icon" className="size-7" disabled={value <= min} aria-label="−" onClick={() => onChange(value - 1)}>
+      <Button variant="outline" size="icon" className="size-7" disabled={value <= min} aria-label={strings.common.less} onClick={() => onChange(value - 1)}>
         <Minus className="size-3" />
       </Button>
-      <Button variant="outline" size="icon" className="size-7" disabled={value >= max} aria-label="+" onClick={() => onChange(value + 1)}>
+      <Button variant="outline" size="icon" className="size-7" disabled={value >= max} aria-label={strings.common.more} onClick={() => onChange(value + 1)}>
         <Plus className="size-3" />
       </Button>
     </div>
@@ -182,12 +183,12 @@ export function Stepper({ value, onChange, min, max, label }) {
 /// A segmented button group (one choice of a few), sized to its segments.
 export function ButtonGroup({ value, onChange, options, disabled, label, className }) {
   return (
-    <ToggleGroup type="single" variant="outline" size="sm" value={value} disabled={disabled} aria-label={label}
-      onValueChange={(v) => v && onChange(v)} className={cn("inline-grid w-auto max-w-full gap-0", className)}
+    <ToggleGroup type="single" size="sm" value={value} disabled={disabled} aria-label={label}
+      onValueChange={(v) => v && onChange(v)} className={cn("inline-grid w-auto max-w-full gap-1 rounded-xl bg-[var(--seg)] p-1", className)}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
-      {options.map(([v, text], i) => (
+      {options.map(([v, text]) => (
         <ToggleGroupItem key={v} value={v}
-          className={cn("min-w-0 truncate rounded-none px-3 shadow-none", i === 0 ? "rounded-l-md" : "border-l-0", i === options.length - 1 && "rounded-r-md")}>
+          className="h-7 min-w-0 truncate px-3 text-muted-foreground hover:text-foreground data-[state=on]:bg-[var(--seg-on)] data-[state=on]:text-foreground data-[state=on]:shadow-soft">
           {text}
         </ToggleGroupItem>
       ))}

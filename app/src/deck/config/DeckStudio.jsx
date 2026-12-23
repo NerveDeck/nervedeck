@@ -8,14 +8,13 @@ import { ProfileTransferGroup, shareProfile } from "@/overlay/config/ProfileTran
 import { strings } from "@/lib/i18n";
 import { useEditorKeys, useUndoToast } from "@/components/editor";
 import { ProfileBar } from "@/overlay/config/ProfileBar";
-import { DECK_COLS } from "@/lib/deck";
-import { neighbourIn, typeIdOf, typeInfo } from "@/lib/profileTypes";
-import { isItem, pathFolders, ringItems } from "@/overlay/config/items";
+import { ringItems } from "@/overlay/config/items";
 import { AutoOpenMeta, ProfileList } from "@/overlay/config/ProfileList";
 import { useOverlayEditorState } from "@/overlay/config/store";
 import { clearCell } from "./cells";
 import { opensInside } from "./dialSlot";
 import { GridCanvas } from "./GridCanvas";
+import { cellAhead } from "./step";
 import { deckApi, deckModel } from "./model";
 
 const FOOTER = [
@@ -39,18 +38,13 @@ export function useDeckStudio({ active, page, onPage, onHistory, onError }) {
   }, [active, onHistory, stepHistory, canUndo, canRedo, saveStatus, saveError, profileId, flush]);
 
   const undoToast = useUndoToast(stepHistory);
-  // Arrows move over the 8-wide grid, or over a device layout's controls.
+  // Arrows go from cell to cell; an empty one becomes the place to add or paste into.
   const stepGrid = (dir) => {
     const ring = store.ring ?? [];
-    const at = ring.findIndex((c) => c.id === selected?.id);
-    const by = { left: -1, right: 1, up: -DECK_COLS, down: DECK_COLS }[dir];
-    const inSlot = pathFolders(store.profile, path, "slices").at(-1)?.kind?.type === "dial_slot";
-    const matrix = !inSlot && typeInfo(typeIdOf(store.profile))?.matrix;
-    // On to the next item that way, over any empty cells.
-    const next = (i) => (matrix ? neighbourIn(matrix, i, dir) : i + by);
-    let i = next(at);
-    while (i >= 0 && i < ring.length && !isItem(ring[i])) i = next(i);
-    if (i >= 0 && i < ring.length) setSelectedId(ring[i].id);
+    const at = ring.findIndex((c) => c.id === (store.target ?? selected)?.id);
+    const cell = ring[cellAhead(store.profile, path, ring, at, dir)];
+    if (cell?.kind?.type === "empty") store.setTargetId(cell.id);
+    else if (cell) setSelectedId(cell.id);
   };
   useEditorKeys({
     disabled: !active || page !== "editor",

@@ -40,7 +40,7 @@ const Toaster = ({
           toast:
             "group toast group-[.toaster]:rounded-2xl group-[.toaster]:bg-popover group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lift",
           description: "group-[.toast]:text-muted-foreground",
-          actionButton: "!rounded-full !bg-primary !px-3 !font-semibold !text-white",
+          actionButton: "!rounded-lg !bg-[var(--primary-fill)] !px-3 !font-semibold !text-[var(--on-fill)]",
           cancelButton: "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
         },
       }}

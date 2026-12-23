@@ -174,10 +174,10 @@ export function ProfileList({ page, onPage, footer = OVERLAY_FOOTER, rowMeta = o
     </SidebarToolbarPortal>
     <SidebarPortal>
       <SidebarBody>
-        {deck && (
+        {tags.length > 0 && (
           <SidebarSection>
             <NativeSelect aria-label={s.tag_filter_label} title={s.tag_filter_label} wrapperClassName="w-full" value={activeTag ?? ""}
-              disabled={tags.length === 0} onValueChange={(v) => setTagChoice(v || null)}>
+              onValueChange={(v) => setTagChoice(v || null)}>
               <option value="">{s.tag_filter_all}</option>
               {tags.map((t) => <option key={t} value={t}>{t}</option>)}
             </NativeSelect>
@@ -194,17 +194,18 @@ export function ProfileList({ page, onPage, footer = OVERLAY_FOOTER, rowMeta = o
               <div key={p.id} ref={flipRef(p.id)} className={cn("rounded-xl", p.id === fresh && "animate-flash")}>
                 <SidebarCard
                   selected={active}
+                  editing={renaming === p.id}
                   color={profileColor(live)}
                   onClick={() => open(p)}
                   onDoubleClick={() => openAndRename(p)}
                   onKeyDown={(e) => { if (e.key === "F2") { e.preventDefault(); openAndRename(p); } }}
                   onContextMenu={(e) => showContextMenu(menuFor(p, i), e)}
-                  tile={<ProfileTile profile={live} className="size-10 rounded-[10px] transition-transform duration-300 ease-[var(--ease-out)] group-hover/card:-rotate-6" iconClassName="size-5" />}
+                  tile={<ProfileTile profile={live} className="size-10 rounded-xl" iconClassName="size-5" />}
                   title={renaming === p.id
                     ? <RenameField initial={live.name || ""} onCommit={(v) => rename(p.id, v)} onDone={(c) => renamed(p.id, c)} />
                     : (live.name || strings.common.unnamed)}
-                  subtitle={renaming === p.id ? null : (meta ?? <span className="text-muted-foreground/70">{s.no_shortcut}</span>)}
-                  trailing={isDefault ? <Star title={s.default_tag} aria-label={s.default_tag} className="size-3.5 fill-[var(--kind-orange)] text-[var(--kind-orange)]" /> : null}
+                  subtitle={renaming === p.id ? null : (meta ?? <span className="text-muted-foreground">{s.no_shortcut}</span>)}
+                  trailing={isDefault ? <Star role="img" aria-label={s.default_tag} className="size-3.5 fill-[var(--kind-orange)] text-[var(--kind-orange)]" /> : null}
                 />
               </div>
             );

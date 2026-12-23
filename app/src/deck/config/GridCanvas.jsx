@@ -8,10 +8,11 @@
 // fixed action bar; the keyboard has the same (Ctrl/⌘ X C V D, Delete).
 import { useRef } from "react";
 import { ClipboardPaste, Copy, CopyPlus, FolderOpen, Scissors, Trash2 } from "lucide-react";
-import { profileColor } from "@/lib/kinds";
-import { Breadcrumb, CanvasActions, CanvasFrame, useDeckPreview, useEditorClipboard, useEditorKeys, useUndoToast } from "@/components/editor";
+import { profileMat } from "@/lib/kinds";
+import { announce } from "@/lib/announce";
+import { Breadcrumb, CanvasActions, canvasList, CanvasFrame, optionId, useDeckPreview, useEditorClipboard, useEditorKeys, useUndoToast } from "@/components/editor";
 import { DeckSurface } from "@/components/DeckSurface";
-import { TILE_INK } from "@/lib/deck";
+import { deckPosition, TILE_INK } from "@/lib/deck";
 import { strings } from "@/lib/i18n";
 import { DeviceCanvas } from "@/components/DeviceCanvas";
 import { opensInside, SLOT_CELLS } from "./dialSlot";
@@ -20,15 +21,16 @@ import { isItem, pathFolders, ringItems } from "@/overlay/config/items";
 import { useOverlayEditor } from "@/overlay/config/store";
 import { wrapForType } from "./model";
 import { clearCell, dropItem, insertItem, isEmptyCell, moveCell } from "./cells";
+import { cellAhead } from "./step";
 
-/// Margin around the scaled grid, in canvas px: clear of the hint line on top and of the action
-/// bar at the bottom.
-const GRID_INSET = { top: 26, right: 12, bottom: 56, left: 12 };
+/// Margin around the scaled deck, in canvas px: clear of the action bar at the bottom.
+const GRID_INSET = { top: 24, right: 24, bottom: 68, left: 24 };
 
 export function GridCanvas({ onRefused, toolbar }) {
   const { model, profile, path, setPath, ring, selected, setSelectedId, target, setTargetId, commit, index } = useOverlayEditor();
   const frameRef = useRef(null);
   const shellRef = useRef(null);
+  const listRef = useRef(null);
   const undoToast = useUndoToast();
   const key = model.itemsKey;
   const clip = useEditorClipboard(key);
@@ -64,6 +66,7 @@ export function GridCanvas({ onRefused, toolbar }) {
   const goUp = () => { if (path.length) { setPath(path.slice(0, -1)); setSelectedId(null); } };
 
   const onSlice = (_ring, idx) => {
+    listRef.current?.focus({ preventScroll: true }); // the canvas keeps the keyboard, not the clicked cell
     const cell = ring[idx];
     if (cell?.kind?.type === "back") return goUp();
     if (isItem(cell)) setSelectedId(cell.id);
@@ -116,9 +119,34 @@ export function GridCanvas({ onRefused, toolbar }) {
   };
   const cut = () => { if (!onItem) return; clip.set(selected); remove(); };
   const openFolder = () => { setPath([...path, selected.id]); setSelectedId(null); };
-  useEditorKeys({ onCopy: copy, onCut: cut, onPaste: paste, onDuplicate: duplicate });
-
   const t = strings.overlay;
+  const d = strings.deck;
+
+  /// Where cell `idx` is, in words.
+  const placeOf = (idx) => {
+    if (deviceMatrix.length || inSlot) return d.cell_nth.replace("{n}", idx + 1);
+    const [col, row] = deckPosition(idx);
+    return d.cell_at.replace("{row}", row + 1).replace("{col}", col + 1);
+  };
+  const current = ring.indexOf(target ?? selected);
+  /// The ARIA of cell `idx` in the canvas's list of cells.
+  const optionFor = (idx) => {
+    const cell = ring[idx];
+    const type = cell?.kind?.type ?? "empty";
+    const name = type === "back" ? strings.overlay.back : type === "empty" ? d.empty_cell
+      : [cell.label || strings.common.unnamed, t.type_names[type]].filter(Boolean).join(", ");
+    return { id: optionId(idx), role: "option", tabIndex: -1, "aria-selected": idx === current, "aria-label": `${name}, ${placeOf(idx)}` };
+  };
+  /// Ctrl/⌘ arrows: the item itself goes to the next cell, or swaps with what is there.
+  const move = (dir) => {
+    if (!onItem) return;
+    const to = cellAhead(profile, path, ring, selIdx, dir);
+    if (to < 0) return;
+    onMoveSlice({ slice: selIdx }, { slice: to });
+    announce(t.moved_to.replace("{name}", selected.label || strings.common.unnamed).replace("{place}", placeOf(to)));
+  };
+  useEditorKeys({ onCopy: copy, onCut: cut, onPaste: paste, onDuplicate: duplicate, onMove: move });
+
   const full = !ring.some(isEmptyCell);
   const actions = (
     <CanvasActions label={t.item_actions} groups={[
@@ -136,11 +164,11 @@ export function GridCanvas({ onRefused, toolbar }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-tour="editor">
       <Breadcrumb profile={profile} folders={pathFolders(profile, path, key)} onNavigate={(i) => { setPath(path.slice(0, i)); setSelectedId(null); }} hint={strings.deck.canvas_hint} actions={toolbar} />
-      <CanvasFrame frameRef={frameRef} glow={profileColor(profile)}>
+      <CanvasFrame frameRef={frameRef} mat={profileMat(profile)}>
         <div
-          role="application"
-          aria-label={strings.deck.canvas_label}
-          className="absolute flex items-center justify-center"
+          ref={listRef}
+          {...canvasList(d.canvas_label, current)}
+          className="canvas-list absolute flex items-center justify-center rounded-2xl"
           style={GRID_INSET}
           onContextMenu={(e) => { e.preventDefault(); goUp(); }}
         >
@@ -158,6 +186,7 @@ export function GridCanvas({ onRefused, toolbar }) {
               onCellContextMenu={undefined}
               onDropSlice={onDropSlice}
               onMoveSlice={onMoveSlice}
+              optionFor={optionFor}
             />
           ) : (
             <DeckSurface
@@ -168,9 +197,10 @@ export function GridCanvas({ onRefused, toolbar }) {
               onSlice={onSlice}
               onDropSlice={onDropSlice}
               onMoveSlice={onMoveSlice}
+              optionFor={optionFor}
               overlayRef={shellRef}
               fitToParent
-              className="flex h-full w-full items-center justify-center overflow-hidden"
+              className="flex h-full w-full items-center justify-center"
             />
           )}
         </div>

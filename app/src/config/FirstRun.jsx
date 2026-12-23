@@ -1,8 +1,11 @@
 import { KnobLoader } from "@/components/KnobLoader";
-import { useEffect, useState } from "react";
-import { Check } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Camera, Check, Folder, Globe, Keyboard, Mic, Music, Rocket, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CheckboxField } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { groupBoxClass } from "@/components/app-ui";
 import { Markdown } from "@/components/Markdown";
 import { api, listen } from "@/lib/tauri";
 import { strings } from "@/lib/i18n";
@@ -22,30 +25,63 @@ function plan(status, returning) {
   return status.terms_ok ? [] : ["terms"];
 }
 
+/// A step's title and the line under it. The title takes the focus when its step opens, so a
+/// screen reader starts there and Tab goes on into the step.
+function StepTitle({ title, children }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  return (
+    <div className="flex flex-col gap-2">
+      <h1 ref={ref} tabIndex={-1} className="text-[30px] font-bold leading-tight outline-none">{title}</h1>
+      {children && <p className="max-w-[60ch] text-[15px] leading-relaxed text-muted-foreground">{children}</p>}
+    </div>
+  );
+}
+
+const HELLO_CAPS = [[Rocket, "orange"], [Music, "pink"], [Volume2, "link"], [Camera, "green"], [Folder, "folder"], [Keyboard, "key"], [Globe, "indigo"], [Mic, "workflow"]];
+/// The first thing anyone sees: a ring of keycaps fanning out round the NerveDeck knob, on its mat.
+function HelloRing() {
+  const r = 104;
+  return (
+    <div aria-hidden className="desk-mat relative flex h-[320px] items-center justify-center overflow-hidden rounded-3xl">
+      <KnobLoader size={96} state="idle" />
+      {HELLO_CAPS.map(([Glyph, color], i) => {
+        const a = (i / HELLO_CAPS.length) * 2 * Math.PI - Math.PI / 2;
+        return (
+          <span key={color} className="absolute left-1/2 top-1/2 size-0"
+            style={{ transform: `translate(${Math.round(Math.cos(a) * r)}px, ${Math.round(Math.sin(a) * r)}px)` }}>
+            <span className="cap absolute flex size-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl shadow-soft"
+              style={{ "--c": `var(--kind-${color})`, animation: "fan-out 420ms var(--ease-out) backwards", animationDelay: `${120 + i * 45}ms`, "--from-x": `${-Math.round(Math.cos(a) * r)}px`, "--from-y": `${-Math.round(Math.sin(a) * r)}px` }}>
+              <Glyph className="size-6" />
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 function TermsStep({ status, onAccept, returning }) {
   const t = strings.firstRun;
-  const [tab, setTab] = useState("terms");
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
   const tabs = [["terms", t.terms_tab_terms], ["privacy", t.terms_tab_privacy], ["notices", t.terms_tab_notices]];
   return (
     <>
-      <h1 className="text-[22px] font-semibold leading-[26px]">{t.terms_title}</h1>
-      <p className="text-sm text-muted-foreground">{returning ? t.terms_changed : t.terms_intro}</p>
-      <div className="flex gap-1">
-        {tabs.map(([id, label]) => (
-          <Button key={id} type="button" size="sm" variant={tab === id ? "default" : "outline"} onClick={() => setTab(id)}>{label}</Button>
+      <StepTitle title={t.terms_title}>{returning ? t.terms_changed : t.terms_intro}</StepTitle>
+      <Tabs defaultValue="terms" className="flex min-h-0 flex-col gap-3">
+        <TabsList className="self-start">
+          {tabs.map(([id, label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
+        </TabsList>
+        {tabs.map(([id]) => (
+          <TabsContent key={id} value={id} className={`${groupBoxClass} mt-0 h-[300px] overflow-y-auto p-5 scroll-thin`}>
+            <Markdown>{LEGAL[id]}</Markdown>
+          </TabsContent>
         ))}
-      </div>
-      <div className="min-h-72 flex-1 overflow-y-auto rounded-lg bg-card border p-4 scroll-thin">
-        <Markdown>{LEGAL[tab]}</Markdown>
-      </div>
-      <label className="flex cursor-pointer items-center gap-2 text-sm">
-        <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-        {t.terms_agree}
-      </label>
+      </Tabs>
+      <CheckboxField checked={agree} onCheckedChange={setAgree}>{t.terms_agree}</CheckboxField>
       <div>
-        <Button type="button" disabled={!agree || busy} onClick={async () => { setBusy(true); await onAccept(status.terms_version); setBusy(false); }}>
+        <Button type="button" size="lg" disabled={!agree || busy} onClick={async () => { setBusy(true); await onAccept(status.terms_version); setBusy(false); }}>
           {busy && <KnobLoader size={16} />} {t.continue}
         </Button>
       </div>
@@ -70,12 +106,17 @@ function TriggerStep() {
   };
   return (
     <>
-      <h1 className="text-[22px] font-semibold leading-[26px]">{t.trigger_title}</h1>
-      <p className="text-sm text-muted-foreground">{t.trigger_body}</p>
-      {index && <KeybindField keybind={index.global_keybind} onChange={change} />}
-      <p className={"flex items-center gap-2 text-sm font-medium " + (worked ? "text-success" : "text-muted-foreground")}>
-        {worked ? <><Check className="size-4" /> {t.trigger_ok}</> : t.trigger_try}
-      </p>
+      <StepTitle title={t.trigger_title}>{t.trigger_body}</StepTitle>
+      <div className={`${groupBoxClass} flex flex-wrap items-center gap-6 p-6`}>
+        {/* The knob waits for the press, and lights up when it comes. */}
+        <KnobLoader size={88} state={worked ? "success" : "idle"} />
+        <div className="flex min-w-64 flex-1 flex-col gap-3">
+          {index && <KeybindField keybind={index.global_keybind} onChange={change} />}
+          <p role="status" className={"flex items-center gap-2 text-sm font-semibold " + (worked ? "text-success" : "text-muted-foreground")}>
+            {worked ? <><Check className="size-4" /> {t.trigger_ok}</> : index?.global_keybind ? t.trigger_try : t.trigger_none}
+          </p>
+        </div>
+      </div>
     </>
   );
 }
@@ -92,10 +133,9 @@ function StartupStep() {
   };
   return (
     <>
-      <h1 className="text-[22px] font-semibold leading-[26px]">{t.startup_title}</h1>
-      <p className="text-sm text-muted-foreground">{t.startup_body}</p>
-      <label className="flex items-center gap-3 text-sm">
-        <Switch checked={on} onCheckedChange={toggle} /> {t.startup_label}
+      <StepTitle title={t.startup_title}>{t.startup_body}</StepTitle>
+      <label className={`${groupBoxClass} flex items-center justify-between gap-3 p-4 text-[15px] font-medium`}>
+        {t.startup_label} <Switch checked={on} onCheckedChange={toggle} />
       </label>
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
     </>
@@ -131,36 +171,38 @@ export function FirstRun({ initialStatus, returning, savedStep, persist, onFinis
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       {!returning && (
-        <nav aria-label="Setup steps" className="hidden w-64 shrink-0 flex-col gap-1 border-r border-border bg-card/40 p-6 md:flex">
-          <span className="mb-3 text-xs text-muted-foreground">{t.step_of.replace("{n}", i + 1).replace("{total}", steps.length)}</span>
-          {steps.map((s, n) => (
-            <div key={s} aria-current={n === i ? "step" : undefined}
-              className={"flex items-center gap-3 rounded-lg px-3 py-2 text-sm " + (n === i ? "bg-accent font-medium text-foreground" : "text-muted-foreground")}>
-              <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-border text-xs">
-                {n < i ? <Check className="size-3" /> : n + 1}
-              </span>
-              {t[`${s}_title`]}
-            </div>
-          ))}
+        <nav aria-label={t.steps_label} className="hidden w-64 shrink-0 flex-col p-4 pt-10 md:flex">
+          <span className="mb-2 px-3 text-xs font-semibold text-muted-foreground">{t.step_of.replace("{n}", i + 1).replace("{total}", steps.length)}</span>
+          <ol className="flex flex-col gap-1">
+            {steps.map((s, n) => (
+              <li key={s} aria-current={n === i ? "step" : undefined}
+                className={"flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm " + (n === i ? "bg-card font-semibold text-foreground shadow-soft" : "font-medium text-muted-foreground")}>
+                <span className={"flex size-6 shrink-0 items-center justify-center rounded-[7px] text-xs font-bold " + (n < i ? "cap [--c:var(--kind-green)]" : n === i ? "btn-brand" : "cap [--c:var(--muted-foreground)]")}>
+                  {n < i ? <Check aria-label={t.step_done} className="size-3.5" /> : n + 1}
+                </span>
+                {t[`${s}_title`]}
+              </li>
+            ))}
+          </ol>
         </nav>
       )}
-      <div className="flex min-w-0 flex-1 overflow-y-auto p-8 md:p-12">
-      <div key={id} className="mx-auto flex min-h-full w-full max-w-3xl animate-fade-in flex-col justify-center gap-5">
-        {id === "welcome" && <><h1 className="text-[22px] font-semibold leading-[26px]">{t.welcome_title}</h1><p className="text-sm text-muted-foreground">{t.welcome_body}</p></>}
+      <main className="flex min-w-0 flex-1 overflow-y-auto p-8 scroll-thin md:p-12">
+      <div key={id} className="m-auto flex w-full max-w-[640px] animate-rise-in flex-col gap-6">
+        {id === "welcome" && <><HelloRing /><StepTitle title={t.welcome_title}>{t.welcome_body}</StepTitle></>}
         {id === "terms" && <TermsStep status={initialStatus} onAccept={acceptTerms} returning={returning} />}
-        {id === "permissions" && <><h1 className="text-[22px] font-semibold leading-[26px]">{t.permissions_title}</h1><p className="text-sm text-muted-foreground">{t.permissions_body}</p><PermissionsGroup /></>}
+        {id === "permissions" && <><StepTitle title={t.permissions_title}>{t.permissions_body}</StepTitle><PermissionsGroup /></>}
         {id === "trigger" && <TriggerStep />}
         {id === "startup" && <StartupStep />}
-        {id === "phone" && <><h1 className="text-[22px] font-semibold leading-[26px]">{t.phone_title}</h1><p className="text-sm text-muted-foreground">{t.phone_body}</p><div className="rounded-xl border border-border"><PhonePairing /></div></>}
+        {id === "phone" && <><StepTitle title={t.phone_title}>{t.phone_body}</StepTitle><PhonePairing /></>}
         {/* terms has its own button; the rest share Continue */}
         {id !== "terms" && (
           <div className="flex gap-2">
-            <Button type="button" onClick={next}>{i === steps.length - 1 ? t.finish : t.continue}</Button>
-            {id === "phone" && <Button type="button" variant="ghost" onClick={next}>{t.later}</Button>}
+            <Button type="button" size="lg" onClick={next}>{i === steps.length - 1 ? t.finish : t.continue}</Button>
+            {id === "phone" && <Button type="button" size="lg" variant="ghost" onClick={next}>{t.later}</Button>}
           </div>
         )}
       </div>
-      </div>
+      </main>
     </div>
   );
 }

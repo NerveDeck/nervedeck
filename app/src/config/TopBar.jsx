@@ -74,24 +74,24 @@ export function NavSwitch({ value, onChange }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onChange]);
   return (
-    <div role="tablist" data-tour="surface" aria-label={strings.topBar.surface}
-      className="relative flex h-9 items-center gap-0.5 rounded-[10px] bg-muted p-1 shadow-[inset_0_1px_2px_rgb(0_0_0/0.06)]">
-      <span aria-hidden className={cn("btn-brand absolute inset-y-1 rounded-md transition-[left,width,opacity] duration-300 ease-[var(--ease-out)]", !pill && "opacity-0")}
+    <nav data-tour="surface" aria-label={strings.topBar.surface}
+      className="relative flex h-10 items-center gap-0.5 rounded-[14px] bg-card p-1 shadow-soft">
+      <span aria-hidden className={cn("btn-brand absolute inset-y-1 rounded-[10px] transition-[left,width,opacity] duration-300 ease-[var(--ease-out)]", !pill && "opacity-0")}
         style={pill ?? undefined} />
       {NAV.map(([id, Glyph], i) => {
         const on = value === id;
         return (
-          <button key={id} ref={(el) => { refs.current[id] = el; }} type="button" role="tab" aria-selected={on}
+          <button key={id} ref={(el) => { refs.current[id] = el; }} type="button" aria-current={on ? "page" : undefined}
             title={`${strings.nav[id]} (${IS_MAC ? "⌘" : "Ctrl+"}${i + 1})`}
             onClick={() => onChange(id)}
-            className={cn("press relative z-10 flex h-full min-w-[92px] items-center justify-center gap-2 rounded-md px-3 text-[13px] font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40",
-              on ? "text-white" : "text-muted-foreground hover:text-foreground")}>
+            className={cn("press relative z-10 flex h-full min-w-[92px] items-center justify-center gap-2 rounded-[10px] px-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              on ? "text-[var(--on-fill)]" : "text-muted-foreground hover:text-foreground")}>
             <Glyph className={cn("size-4 transition-transform duration-500 ease-[var(--ease-out)]", on && id === "overlays" && "rotate-[120deg]")} />
             {strings.nav[id]}
           </button>
         );
       })}
-    </div>
+    </nav>
   );
 }
 
@@ -133,7 +133,7 @@ export function TopBar({
   return (
     <header
       data-tauri-drag-region
-      className="grid shrink-0 select-none grid-cols-[1fr_auto_1fr] items-center gap-2 border-b bg-background/80 px-2 backdrop-blur"
+      className="grid shrink-0 select-none grid-cols-[1fr_auto_1fr] items-center gap-2 px-3"
       style={{ height: TOOLBAR_H }}
     >
       <div data-tauri-drag-region className="flex min-w-0 items-center gap-1">

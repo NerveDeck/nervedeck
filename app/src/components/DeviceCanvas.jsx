@@ -16,7 +16,7 @@
 // Sizes are the deck grid's design units (a key is 46), laid out at the scale that fits the space.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Disc3 } from "lucide-react";
-import { DECK_RING, DeckCell, RING_SHADOW } from "@/components/DeckSurface";
+import { DECK_RING, DeckCell, dragKey, RING_SHADOW } from "@/components/DeckSurface";
 import { SELECTION_RING } from "@/components/editor";
 import { IconImage } from "@/components/IconImage";
 import { DECK_COLS, TILE_INK } from "@/lib/deck";
@@ -25,8 +25,7 @@ import { titleFontSize } from "@/lib/titleFit";
 
 const KEY = 46;
 const GAP = 10;
-const INNER = 18; // the grid frame's inner padding, as DeckSurface's
-const FRAME_PAD = 32; // .deck-mica-frame's own padding, not scaled
+const INNER = 16; // the deck's body around its keys
 
 /// Where everything of a layout's `matrix` is, in design units: its rows from the top, each centred;
 /// a strip row edge to edge across the layout, split among its sections, with each section's dial
@@ -131,7 +130,7 @@ function usePluginArt(profile, container, view) {
   return art?.of === of ? art.by : null;
 }
 
-export function DeviceCanvas({ view, profile, container = null, strip, slices = [], selectedSliceId, colors, readOnly = false, onSlice, onCellContextMenu, onMoveSlice, onDropSlice }) {
+export function DeviceCanvas({ view, profile, container = null, strip, slices = [], selectedSliceId, colors, readOnly = false, onSlice, onCellContextMenu, onMoveSlice, onDropSlice, optionFor }) {
   const matrix = view?.matrix ?? [];
   // The host's tiles by the cell of the profile they are.
   const byCell = useMemo(() => new Map((view?.tiles ?? []).map((t) => [t.cell ?? t.row * DECK_COLS + t.col, t])), [view]);
@@ -149,7 +148,7 @@ export function DeviceCanvas({ view, profile, container = null, strip, slices = 
     if (!el) return;
     const measure = () => {
       if (!el.clientWidth || !el.clientHeight) return;
-      setU(Math.max(0.1, Math.min(3, (el.clientWidth - FRAME_PAD) / (lay.w + 2 * INNER), (el.clientHeight - FRAME_PAD) / (lay.h + 2 * INNER))));
+      setU(Math.max(0.1, Math.min(3, el.clientWidth / (lay.w + 2 * INNER), el.clientHeight / (lay.h + 2 * INNER))));
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -178,6 +177,7 @@ export function DeviceCanvas({ view, profile, container = null, strip, slices = 
   const dragStart = (idx) => (ev) => {
     ev.dataTransfer.setData("slice-move", JSON.stringify({ ring: 0, slice: idx }));
     ev.dataTransfer.effectAllowed = "move";
+    dragKey(ev);
   };
   const selectedStyle = DECK_RING;
   const select = (idx) => (readOnly ? {} : {
@@ -194,30 +194,32 @@ export function DeviceCanvas({ view, profile, container = null, strip, slices = 
     const ring = !bare && isSel(idx);
     const t = filledAt(idx);
     const common = { draggable: !readOnly, onDragStart: readOnly ? undefined : dragStart(idx), onDragEnd: () => setOver(-1), ...select(idx) };
+    // A dial's display is a picture of the dial below it, which is the list's own item.
+    const a11y = bare ? { "aria-hidden": true, tabIndex: -1 } : optionFor?.(idx);
     // The plugin's own picture of it, in the cell's frame.
     if (t && picture) {
       return (
-        <div className="deck-mica-cell" data-empty="false" style={{ width: px(r.w, u), height: px(r.h, u), ...(isDropTarget ? { boxShadow: RING_SHADOW } : ring ? selectedStyle : {}) }} {...common}>
+        <div className="deck-mica-cell" data-empty="false" style={{ width: px(r.w, u), height: px(r.h, u), ...(isDropTarget ? { boxShadow: RING_SHADOW } : ring ? selectedStyle : {}) }} {...a11y} {...common}>
           <img src={picture} alt={t.title ?? ""} draggable={false} style={{ width: "100%", height: "100%", display: "block" }} />
         </div>
       );
     }
     // A dial's display is drawn from what the host says it shows (its action, or its wheel's actions).
-    if (t?.kind === "dial_slot" && t.dial) return <DialDisplay tile={t} width={px(r.w, u)} height={px(r.h, u)} selectedStyle={selectedStyle} selected={ring} {...common} />;
+    if (t?.kind === "dial_slot" && t.dial) return <DialDisplay tile={t} width={px(r.w, u)} height={px(r.h, u)} selectedStyle={selectedStyle} selected={ring} {...a11y} {...common} />;
     return (
       <DeckCell
         tile={t} size={px(r.w, u)} height={px(r.h, u)}
-        colors={colors} selectedStyle={selectedStyle} selected={ring} isDropTarget={isDropTarget}
+        colors={colors} selectedStyle={selectedStyle} selected={ring} isDropTarget={isDropTarget} a11y={a11y}
         {...common}
       />
     );
   };
   const ringAt = (idx) => (over === idx ? { boxShadow: RING_SHADOW } : isSel(idx) ? selectedStyle : {});
   // A strip section's ring is drawn inside it, over its picture: it never reaches its neighbour.
-  const stripMark = (idx) => (isSel(idx) ? <div aria-hidden="true" style={{ position: "absolute", inset: 0, boxShadow: `inset 0 0 0 1.5px ${SELECTION_RING.color}`, pointerEvents: "none" }} /> : null);
+  const stripMark = (idx) => (isSel(idx) ? <div aria-hidden="true" style={{ position: "absolute", inset: 0, boxShadow: `inset 0 0 0 2.5px ${SELECTION_RING.color}`, pointerEvents: "none" }} /> : null);
 
   return (
-    <div ref={boxRef} className="deck-mica-shell flex h-full w-full select-none items-center justify-center overflow-hidden" style={{ padding: 0, ["--deck-text"]: TILE_INK }}>
+    <div ref={boxRef} className="deck-mica-shell flex h-full w-full select-none items-center justify-center" style={{ padding: 0, ["--deck-text"]: TILE_INK }}>
       <div className="deck-mica-frame" style={{ flex: "0 0 auto" }}>
         <div style={{ padding: Math.round(INNER * u) }}>
           <div style={{ position: "relative", width: px(lay.w, u), height: px(lay.h, u) }}>
@@ -255,6 +257,7 @@ export function DeviceCanvas({ view, profile, container = null, strip, slices = 
                   className="deck-mica-cell deck-knob"
                   data-empty="false"
                   style={{ ...at(r), borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--muted-foreground)", ...ringAt(idx) }}
+                  {...optionFor?.(idx)}
                   {...select(idx)}
                   {...(readOnly ? {} : handlers(idx))}
                 >

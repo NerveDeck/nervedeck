@@ -34,7 +34,7 @@ function GlobalKeybindGroup() {
 export function ItemDock() {
   const { selected } = useOverlayEditor();
   return (
-    <div key={selected.id} className="flex min-h-0 flex-1 animate-fade-in flex-col bg-background">
+    <div key={selected.id} className="flex min-h-0 flex-1 animate-fade-in flex-col">
       <ItemConfig item={selected} />
     </div>
   );
@@ -43,9 +43,9 @@ export function ItemDock() {
 /// An empty deck cell picked as a paste target: what it is for, in the dock's place.
 export function EmptyCellDock() {
   return (
-    <div className="flex flex-1 animate-fade-in flex-col items-center justify-center gap-1 bg-background text-center">
-      <p className="text-sm font-medium">{strings.deck.empty_cell}</p>
-      <p className="text-xs text-muted-foreground">{strings.deck.empty_cell_hint}</p>
+    <div className="flex flex-1 animate-fade-in flex-col items-center justify-center gap-1 text-center">
+      <p className="text-[15px] font-semibold">{strings.deck.empty_cell}</p>
+      <p className="text-sm text-muted-foreground">{strings.deck.empty_cell_hint}</p>
     </div>
   );
 }
