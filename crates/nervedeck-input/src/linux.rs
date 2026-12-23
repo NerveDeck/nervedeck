@@ -86,13 +86,22 @@ fn event_nodes() -> Vec<PathBuf> {
     nodes
 }
 
+/// Whether this process may read `path`, without opening it: closing an input device takes the kernel
+/// milliseconds, and a computer has dozens of them.
+fn may_read(path: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return false };
+    // SAFETY: `path` is a NUL-terminated string that outlives the call.
+    unsafe { libc::access(path.as_ptr(), libc::R_OK) == 0 }
+}
+
 /// `accessibility`: input devices are readable (overlay keybinds work).
 /// `input_monitoring`: `/dev/uinput` is writable (sendkeys works).
 pub fn input_permissions() -> InputPermissions {
     // Every node, not any: udev's uaccess ACL already opens some devices
     // (joysticks, gaming mice) to the seat user while keyboards stay closed.
     let nodes = event_nodes();
-    let readable = !nodes.is_empty() && nodes.iter().all(|p| std::fs::File::open(p).is_ok());
+    let readable = !nodes.is_empty() && nodes.iter().all(|p| may_read(p));
     InputPermissions { accessibility: readable, input_monitoring: nervedeck_core::linux::can_inject_keys() }
 }
 
@@ -415,6 +424,17 @@ fn release_keys(reader: Reader, shared: &Shared) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_is_asked_without_opening() {
+        let missing = std::env::temp_dir().join(format!("nervedeck-no-such-node-{}", std::process::id()));
+        assert!(!may_read(&missing));
+        assert!(may_read(std::path::Path::new("/dev/null")));
+        // The same answer as opening, for whatever devices there are here.
+        for node in event_nodes() {
+            assert_eq!(may_read(&node), std::fs::File::open(&node).is_ok(), "{}", node.display());
+        }
+    }
 
     #[test]
     fn held_keys_count_across_devices() {

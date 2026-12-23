@@ -31,13 +31,17 @@ const LINUX_UINPUT_RULE_CMD =
 
 export function PermissionsGroup() {
   const [perms, setPerms] = useState(null);
+  // They are given outside this window, which nothing announces: looked at every 2 s until both are
+  // there, and whenever the window comes back to the front.
+  const granted = !!perms?.accessibility && !!perms?.input_monitoring;
   useEffect(() => {
     let alive = true;
     const load = () => api.getInputPermissions().then((p) => alive && setPerms(p)).catch(() => {});
     load();
-    const timer = setInterval(load, 2000);
-    return () => { alive = false; clearInterval(timer); };
-  }, []);
+    window.addEventListener("focus", load);
+    const timer = granted ? null : setInterval(() => { if (!document.hidden) load(); }, 2000);
+    return () => { alive = false; clearInterval(timer); window.removeEventListener("focus", load); };
+  }, [granted]);
   const t = strings.settingsDrawer;
   // Linux: access comes from udev rules. Allow installs them through polkit;
   // the command stays as a fallback (no polkit agent).
