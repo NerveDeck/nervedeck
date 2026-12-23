@@ -251,15 +251,20 @@ fn keep(id: String, atlas: &Atlas, picture: bool) -> Descriptor {
 fn describe_new(bytes: &[u8], file: Option<&str>, tint: &str) -> Option<Descriptor> {
     let hash = file.map_or_else(|| content_hash(bytes), str::to_owned);
     if let Some(mut atlas) = file.and_then(|_| nervedeck_icons::key_art_glyph(bytes, is_svg(bytes), Some(tint))) {
+        // A glyph may be drawn again in the ink of the screen it is on: one with a colour must not.
+        let coloured = !nervedeck_icons::is_plain(&atlas);
         nervedeck_icons::keep_visible(&mut atlas, tint);
-        return Some(keep(hash_id(&[b"glyph", hash.as_bytes(), tint.as_bytes()]), &atlas, false));
+        return Some(keep(hash_id(&[b"glyph", hash.as_bytes(), tint.as_bytes()]), &atlas, coloured));
     }
     if is_svg(bytes) {
         let text = std::str::from_utf8(bytes).ok()?;
-        let id_for = |tinted: bool| hash_id(&[b"svg", hash.as_bytes(), if tinted { tint.as_bytes() } else { b"" }]);
-        let tinted = text.contains("currentColor");
+        // Known by its id before it is drawn: a plugin's gauge comes again and again.
+        let id = hash_id(&[b"svg", hash.as_bytes(), tint.as_bytes()]);
+        if let Some(d) = descriptor_of(&id) {
+            return Some(d);
+        }
         let mut atlas = nervedeck_icons::render_image_svg(text, Some(tint)).ok()?;
-        let id = id_for(nervedeck_icons::keep_visible(&mut atlas, tint) || tinted);
+        nervedeck_icons::keep_visible(&mut atlas, tint);
         return Some(keep(id, &atlas, true));
     }
     let mut master = master_for(&hash, bytes)?;
@@ -660,6 +665,38 @@ mod tests {
         // Too big a push is refused, a non-image too.
         assert!(describe(&format!("data:image/png;base64,{}", "A".repeat(MAX_DATA_BYTES * 2)), "#fff", 32).is_none());
         assert!(describe("data:image/png;base64,aGVsbG8=", "#fff", 32).is_none());
+    }
+
+    /// The colour of the most opaque pixel of what is served for `d`.
+    fn ink_of_image(d: &Descriptor) -> [u8; 3] {
+        let img = nervedeck_icons::Atlas::from_png(&png_for(&d.id).unwrap(), 1, 1, vec![], Default::default(), None).unwrap();
+        let p = img.frames[0].pixels().max_by_key(|p| p.0[3]).unwrap().0;
+        [p[0], p[1], p[2]]
+    }
+
+    #[test]
+    fn a_files_key_art_is_a_glyph_unless_it_has_a_colour() {
+        let art = |fill: &str| format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><circle cx="36" cy="24" r="15" fill="{fill}"/></svg>"##);
+        let of = |svg: &str, tint: &str| describe_new(svg.as_bytes(), Some(&content_hash(svg.as_bytes())), tint).unwrap();
+        let white = of(&art("#fff"), "#111111");
+        assert!(descriptor_json(&white).get("image").is_none(), "sized and inked like a Lucide icon");
+        assert_eq!(ink_of_image(&white), [17, 17, 17]);
+        // A device draws a glyph in its own ink: a colour must not go as one.
+        let green = of(&art("#1db954"), "#111111");
+        assert_eq!(descriptor_json(&green)["image"], true);
+        assert_eq!(ink_of_image(&green), [0x1d, 0xb9, 0x54]);
+        // The same art pushed by a running plugin keeps its place in the frame.
+        let pushed = describe_new(art("#fff").as_bytes(), None, "#ffffff").unwrap();
+        assert_ne!(pushed.id, white.id);
+        assert_eq!(descriptor_json(&pushed)["image"], true);
+    }
+
+    #[test]
+    fn white_art_stays_white_in_a_hardware_keys_ink() {
+        let full = r##"<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><circle cx="36" cy="36" r="30" fill="none" stroke="#fff" stroke-width="4"/></svg>"##;
+        let of = |tint: &str| describe_new(full.as_bytes(), Some(&content_hash(full.as_bytes())), tint).unwrap();
+        assert_eq!(ink_of_image(&of("#ffffff")), [255, 255, 255]);
+        assert_eq!(ink_of_image(&of("#2a2a2a")), [0x2a, 0x2a, 0x2a], "on a light theme's screens");
     }
 
     #[test]

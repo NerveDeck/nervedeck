@@ -26,7 +26,9 @@ export function PluginSettingsFrame({ pluginId, actionId, instanceId, className 
   useEffect(() => {
     const onMessage = (e) => {
       const h = e.data?.ndPiHeight;
-      if (e.source === frame.current?.contentWindow && h > 0) setHeight({ key, px: Math.min(h, MAX_HEIGHT) });
+      // Once a page has outgrown the frame it stays scrollable: the frame is made anew for that, and
+      // must not be again as the new one grows.
+      if (e.source === frame.current?.contentWindow && h > 0) setHeight((was) => ({ key, px: Math.min(h, MAX_HEIGHT), capped: h >= MAX_HEIGHT || (was.key === key && !!was.capped) }));
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -43,7 +45,7 @@ export function PluginSettingsFrame({ pluginId, actionId, instanceId, className 
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = page.key === key;
-  const capped = height.key === key && height.px === MAX_HEIGHT;
+  const capped = height.key === key && !!height.capped;
   return (
     // Settings pages are drawn for a dark host (the Stream Deck app), in either appearance.
     <div className={cn("relative flex min-w-0 shrink-0 overflow-hidden bg-[#2d2d2d]", className)}

@@ -339,6 +339,21 @@ fn hex_rgb(c: &str) -> Option<[u8; 3]> {
     Some(if h.len() == 3 { [(n >> 8) as u8 * 17, (n >> 4 & 15) as u8 * 17, (n & 15) as u8 * 17] } else { [(n >> 16) as u8, (n >> 8) as u8, n as u8] })
 }
 
+/// Whether all that is drawn is plain white, or plain black: a glyph with no colour of its own, that
+/// a screen may draw in its ink.
+pub fn is_plain(atlas: &Atlas) -> bool {
+    atlas.frames.iter().all(|f| plain(f, true) || plain(f, false))
+}
+
+/// Whether every visible pixel is (nearly) white, or black if not `white`; something must be drawn.
+fn plain(img: &RgbaImage, white: bool) -> bool {
+    let mut drawn = img.pixels().map(|p| p.0).filter(|p| p[3] >= 32).peekable();
+    drawn.peek().is_some() && drawn.all(|p| {
+        let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
+        hi - lo <= 16 && if white { lo >= 216 } else { hi <= 40 }
+    })
+}
+
 /// The colour to redraw `img` in, when it would vanish where icons are drawn in `ink`: a
 /// see-through glyph in plain white (what Stream Deck plugins ship) where the ink is dark, or one
 /// in plain black where it is light. Anything with a colour, a grey or a background is a picture
@@ -346,15 +361,7 @@ fn hex_rgb(c: &str) -> Option<[u8; 3]> {
 fn lost_glyph(img: &RgbaImage, ink: &str) -> Option<[u8; 3]> {
     let ink = hex_rgb(ink)?;
     let dark_ink = lightness(ink) < 128;
-    let mut drawn = 0u32;
-    for p in img.pixels().map(|p| p.0).filter(|p| p[3] >= 32) {
-        let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
-        if hi - lo > 16 || if dark_ink { lo < 216 } else { hi > 40 } {
-            return None;
-        }
-        drawn += 1;
-    }
-    (drawn > 0 && classify(img).0 == Mode::Glyph).then_some(ink)
+    (plain(img, dark_ink) && classify(img).0 == Mode::Glyph).then_some(ink)
 }
 
 /// Redraw a still in `ink` if it would be lost there (white on light, black on dark). True if

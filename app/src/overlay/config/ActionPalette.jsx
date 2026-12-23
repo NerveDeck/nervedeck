@@ -6,6 +6,7 @@
 // One drawer shared by the Overlay and Deck editors (config/Studio.jsx).
 import { useRef, useState } from "react";
 import { IconWell, InkIcon } from "@/components/Icon";
+import { isCustomIcon } from "@/lib/icons";
 import { announce } from "@/lib/announce";
 import { actionColor, kindColor } from "@/lib/kinds";
 import { SearchField } from "@/components/ui/search-field";
@@ -49,7 +50,7 @@ function Item({ payload, icon, iconValue, name, tip, onAdd, color, unavailable }
     >
       <span ref={cap} className="cap flex size-12 shrink-0 items-center justify-center rounded-[14px]">
         {iconValue !== undefined
-          ? <InkIcon value={iconValue} className="size-[22px]" fallback={<span className="text-lg font-bold leading-none">{(name || "?").trim().slice(0, 1).toUpperCase()}</span>} />
+          ? <InkIcon value={iconValue} className={isCustomIcon(iconValue) ? "size-6" : "size-[22px]" /* a plugin's icon has a margin of its own */} fallback={<span className="text-lg font-bold leading-none">{(name || "?").trim().slice(0, 1).toUpperCase()}</span>} />
           : <span className="[&_svg]:size-[22px]">{icon}</span>}
       </span>
       <span className="line-clamp-2 w-full text-balance text-center text-xs leading-tight text-foreground">{name}</span>

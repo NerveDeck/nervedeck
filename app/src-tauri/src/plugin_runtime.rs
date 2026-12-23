@@ -331,8 +331,10 @@ pub fn set_tile_settings(plugin: &str, instance_id: &str, value: Value) {
     }
 }
 
-/// `setImage` as a data URL. Stream Deck takes one, an SVG document, or the path of a picture in
-/// the plugin's folder (the extension may be left out).
+/// `setImage` as an icon value. Stream Deck takes a data URL, an SVG document, or the path of a
+/// picture in the plugin's folder (the extension may be left out). A picture it ships stays a file
+/// (`plugins/<folder>/<path>`), processed once and drawn like the action's own icon; one drawn as the
+/// plugin runs is a data URL, and so is a file of a plugin that lives outside the plugins folder.
 fn picture(dir: &Path, image: &str) -> Option<String> {
     if image.starts_with("data:") {
         return Some(image.to_string());
@@ -350,8 +352,26 @@ fn picture(dir: &Path, image: &str) -> Option<String> {
         if !matches!(ext.as_str(), "svg" | "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp") {
             return None;
         }
+        let plugins = nervedeck_core::config::plugins_dir().ok()?;
+        if let Some(file) = own_file(&plugins, dir, &path).filter(|_| path.is_file()) {
+            return Some(file);
+        }
         Some(data(&ext, &std::fs::read(&path).ok()?))
     })
+}
+
+/// The icon value of `path`, a picture in the plugin folder `dir`, if that is one of those in `plugins`
+/// (a plugin may be run from elsewhere).
+fn own_file(plugins: &Path, dir: &Path, path: &Path) -> Option<String> {
+    if dir.parent() != Some(plugins) {
+        return None;
+    }
+    let parts: Vec<_> = path.strip_prefix(dir).ok()?.components().filter_map(|c| match c {
+        std::path::Component::Normal(p) => p.to_str(),
+        _ => None,
+    }).collect();
+    let value = format!("{}/{}/{}", nervedeck_core::config::PLUGINS_DIR, dir.file_name()?.to_str()?, parts.join("/"));
+    crate::cmd_icons::custom_icon_path(&value).map(|_| value)
 }
 
 /// `event` as the answer to `request`: it carries the request's `id`, which is how a plugin tells
@@ -471,8 +491,9 @@ fn serve_http(mut stream: TcpStream) {
             "payload": {"controller": sess.controller, "coordinates": {"column": col, "row": row}, "isInMultiAction": false, "settings": settings}});
         let lit = |v: &Value| serde_json::to_string(&v.to_string()).unwrap().replace("</", "<\\/");
         let script = format!(
-            // Framed in the editor, the page also reports its height so the frame fits it.
-            "<script>window.addEventListener('load',function(){{var f=window.connectOpenActionSocket||window.connectElgatoStreamDeckSocket;if(f)f({port},\"{tok}\",\"registerPropertyInspector\",{},{});if(parent!==window){{var r=document.documentElement;new ResizeObserver(function(){{parent.postMessage({{ndPiHeight:Math.ceil(r.getBoundingClientRect().height)}},'*')}}).observe(r)}}}});</script>",
+            // Framed in the editor, the page also reports its height so the frame fits it: as it is
+            // laid out, and on any change to it (a frame that isn't being drawn is not laid out).
+            "<script>window.addEventListener('load',function(){{var f=window.connectOpenActionSocket||window.connectElgatoStreamDeckSocket;if(f)f({port},\"{tok}\",\"registerPropertyInspector\",{},{});if(parent!==window){{var r=document.documentElement,was=0,tell=function(){{var h=Math.ceil(r.getBoundingClientRect().height);if(h!==was)parent.postMessage({{ndPiHeight:was=h}},'*')}};new ResizeObserver(tell).observe(r);new MutationObserver(tell).observe(r,{{subtree:true,childList:true,attributes:true,characterData:true}});r.addEventListener('load',tell,true);tell()}}}});</script>",
             lit(&info_param(&sess.manifest, false)),
             lit(&action_info),
         );
@@ -1200,6 +1221,12 @@ mod tests {
         assert!(picture(&dir, "icons/on").is_some());
         assert_eq!(picture(&dir, "icons/off"), None);
         assert_eq!(picture(&dir.join("icons"), "../icons/on"), None, "never outside the plugin");
+        assert!(picture(&dir, "icons/on").unwrap().starts_with("data:"), "not an installed plugin's folder");
+        // An installed plugin's picture is named, not copied.
+        let (plugins, own) = (dir.join("plugins"), dir.join("plugins/oa-test"));
+        assert_eq!(own_file(&plugins, &own, &own.join("./icons/keys/on.svg")).as_deref(), Some("plugins/oa-test/icons/keys/on.svg"));
+        assert_eq!(own_file(&plugins, &dir, &dir.join("icons/on.svg")), None);
+        assert_eq!(own_file(&plugins, &own, &own.join("icons/on.bmp")), None, "not a file an icon can be");
         let _ = std::fs::remove_dir_all(dir);
     }
 
