@@ -14,6 +14,7 @@ import { ConfirmProvider } from "@/components/confirm";
 import { KnobLoader } from "@/components/KnobLoader";
 import { Onboarding } from "./Onboarding";
 import { FirstRun } from "./FirstRun";
+import { QuickSwitch } from "./QuickSwitch";
 import { applyLocale, DEFAULT_LOCALE, strings } from "@/lib/i18n";
 import { Studio } from "./Studio";
 import { withError, userError } from "@/lib/userError";
@@ -101,6 +102,7 @@ export function ConfigApp() {
   // The theme (overlay + connected phones): `settings.theme` = { id, presets }.
   const [themeSettings, setThemeSettings] = useState({});
   const [showTour, setShowTour] = useState(false);
+  const [quickSwitch, setQuickSwitch] = useState(false);
   // The sidebar's body and toolbar elements, which the open view fills (SidebarPortal, SidebarToolbarPortal).
   const [sidebarEl, setSidebarEl] = useState(null);
   const [sidebarToolbarEl, setSidebarToolbarEl] = useState(null);
@@ -425,6 +427,12 @@ export function ConfigApp() {
   }
 
   const onError = (msg) => notify("error", msg);
+  /// A page, on the editor itself where it has one.
+  const openPage = (view) => {
+    if (view === "overlays") setOverlayPage("editor");
+    if (view === "decks") setDeckPage("editor");
+    setConfigView(view);
+  };
   const openPlugin = (id) => { setPendingOpen(id); setConfigView("plugins"); };
   const store = {
     configView, setConfigView, goToNav: setConfigView,
@@ -456,6 +464,7 @@ export function ConfigApp() {
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar
           view={configView}
+          onQuickSwitch={() => setQuickSwitch(true)}
           onToggleSettings={() => setConfigView(configView === "settings" ? lastPage.current : "settings")}
           saveStatus={history?.saveStatus ?? "saved"}
           saveError={history?.saveError ?? null}
@@ -525,6 +534,7 @@ export function ConfigApp() {
         </div>
         </div>
         </SidebarSlotProvider>
+        <QuickSwitch open={quickSwitch} onOpenChange={setQuickSwitch} onPage={openPage} onPlugin={openPlugin} />
         {showTour && configView === "decks" && <Onboarding onClose={finishTour} />}
       </div>
       </ConfirmProvider>

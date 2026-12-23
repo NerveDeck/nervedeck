@@ -1,4 +1,4 @@
-import { Check, Disc3, Grid2x2, Palette, PanelLeft, PanelRight, Puzzle, Redo2, Settings, Share, Smartphone, Undo2 } from "lucide-react";
+import { Check, Disc3, Grid2x2, Palette, PanelLeft, PanelRight, Puzzle, Redo2, Search, Settings, Share, Smartphone, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { strings } from "@/lib/i18n";
@@ -119,11 +119,11 @@ function IconButton({ title, children, ...props }) {
 /// The content column's toolbar:
 /// - leading: the sidebar button while the sidebar is hidden, then undo/redo in an editor;
 /// - centre: Overlay | Deck | Devices | Plugins | Themes (none chosen in Settings);
-/// - trailing: save status, Share (the open overlay/deck profile; disabled on every other
+/// - trailing: save status, Go to (Ctrl/⌘ K), Share (the open overlay/deck profile; disabled on every other
 ///   page), notifications, Settings, and the inspector button in an editor or Plugins.
 /// `view` null: an empty, draggable bar (splash and first run).
 export function TopBar({
-  view, onToggleSettings,
+  view, onToggleSettings, onQuickSwitch,
   saveStatus, saveError, developerMode, notifications, onClearNotifications,
   inStudio, onShare, onUndo, onRedo, canUndo, canRedo,
   sidebarHidden, onToggleSidebar, noSidebar = false,
@@ -156,6 +156,7 @@ export function TopBar({
         {view != null && (
           <>
             {inStudio && <span className="mr-1 min-w-0"><SaveState status={saveStatus} error={saveError} /></span>}
+            <IconButton title={strings.quickSwitch.button.replace("{keys}", IS_MAC ? "⌘K" : "Ctrl+K")} onClick={onQuickSwitch}><Search /></IconButton>
             <IconButton
               title={onShare ? strings.profileTransfer.share : strings.profileTransfer.share_hint}
               disabled={!onShare || sharing}

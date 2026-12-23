@@ -25,9 +25,19 @@ export const OverlayEditorProvider = ({ value, children }) => (
   <OverlayEditorContext.Provider value={value}>{children}</OverlayEditorContext.Provider>
 );
 
+const lastKeyOf = (itemsKey) => `nervedeck.lastProfile.${itemsKey}`;
+/// itemsKey → the mounted editor's `openProfile`.
+const editors = new Map();
+/// Show a profile in its editor ("items": overlay, "slices": deck). One that isn't up starts there.
+export function openProfileIn(itemsKey, id) {
+  const open = editors.get(itemsKey);
+  if (open) { open(id); return; }
+  try { localStorage.setItem(lastKeyOf(itemsKey), id); } catch { /* it opens where it was */ }
+}
+
 export function useOverlayEditorState({ onError, api = overlayApi, model = overlayModel }) {
   const key = model.itemsKey;
-  const lastKey = `nervedeck.lastProfile.${key}`;
+  const lastKey = lastKeyOf(key);
   const [index, setIndex] = useState(null);
   const [profile, setProfile] = useState(null);
   const [path, setPath] = useState([]);
@@ -95,6 +105,11 @@ export function useOverlayEditorState({ onError, api = overlayApi, model = overl
       fail(e);
     }
   }, [flush, fail]);
+
+  useEffect(() => {
+    editors.set(key, openProfile);
+    return () => { if (editors.get(key) === openProfile) editors.delete(key); };
+  }, [key, openProfile]);
 
   useEffect(() => {
     api.getIndex().then((idx) => {
