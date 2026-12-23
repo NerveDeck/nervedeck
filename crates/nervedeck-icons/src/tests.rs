@@ -39,6 +39,16 @@ fn svg_takes_the_tint_and_is_a_still() {
     assert!(render_svg(MIC, Some("red\"/><script>"), 48).is_ok());
 }
 
+/// Strokes along the border don't make a line icon solid: drawn as one, it is a blank disc.
+#[test]
+fn a_line_icon_is_a_glyph_whatever_its_shape() {
+    const COPY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>"#;
+    for px in [64, 128, 256] {
+        let icon = render_svg(COPY, Some("#ffffff"), px).unwrap();
+        assert_eq!((icon.mode, icon.fill), (Mode::Glyph, None), "{px}px");
+    }
+}
+
 #[test]
 fn every_image_comes_out_one_size_whatever_its_source() {
     // Large, small, wide: all 72 square, the wide one centred on transparency.

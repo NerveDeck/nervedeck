@@ -253,7 +253,9 @@ pub fn render_svg(svg: &str, tint: Option<&str>, px: u32) -> Result<Atlas, Error
         let c = src.demultiply();
         *dst = image::Rgba([c.red(), c.green(), c.blue(), c.alpha()]);
     }
-    Ok(Atlas::still(img))
+    // A glyph whatever its shape. Classifying is for pictures: a line icon with strokes along its
+    // border (Lucide's `copy`, `layers`) would read as solid and get a disc in its own colour.
+    Ok(Atlas { frames: vec![img], delays_ms: Vec::new(), mode: Mode::Glyph, fill: None })
 }
 
 /// Read a source's pixel size from its header without decoding it, to refuse a bomb early.
