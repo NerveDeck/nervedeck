@@ -24,6 +24,7 @@ import { ActionInputs, adoptOnCommit } from "./actionInputs";
 import { FIELD, FormLayout, InfoLabel, NumberField, Row, SwitchRow } from "./form";
 import { PluginSettingsFrame } from "./PluginSettingsFrame";
 import { actionColor, kindColor } from "@/lib/kinds";
+import { useSwallowKeys } from "@/lib/swallowKeys";
 import { DialLayoutSwitch } from "@/deck/config/DialSlotItems";
 import { singleAction, slotItems } from "@/deck/config/dialSlot";
 import { getAction, newStep, ringItems, setLockedAngle } from "./items";
@@ -70,6 +71,7 @@ function ItemKeyRow({ item, ring, numberKeys, commit, children }) {
   const t = strings.overlay;
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState("");
+  useSwallowKeys(recording);
   const own = vkOf(item.key);
   const auto = ringKeys(ring, numberKeys)[ring.findIndex((i) => i.id === item.id)];
   const conflict = own != null && ring.some((i) => i.id !== item.id && vkOf(i.key) != null && normalizeVk(vkOf(i.key)) === normalizeVk(own));
@@ -99,7 +101,8 @@ function ItemKeyRow({ item, ring, numberKeys, commit, children }) {
       <div className="flex min-h-9 min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground [&_span]:text-xs [&_span]:text-inherit">
           <InfoLabel title={t.item_key} hint={t.item_key_hint} />
-          <Button variant={recording ? "secondary" : "outline"} size="sm" className="h-7 w-20 justify-center px-2" onClick={record}>
+          <Button variant={recording ? "secondary" : "outline"} size="sm" className="h-7 min-w-20 justify-center px-2" onClick={record}
+            aria-label={`${t.item_key}: ${recording ? strings.topBar.recording_short : shown}`}>
             <span className={cn("truncate !text-xs", own == null && !recording && "text-muted-foreground")}>
               {recording ? strings.topBar.recording_short : shown}
             </span>
@@ -110,7 +113,7 @@ function ItemKeyRow({ item, ring, numberKeys, commit, children }) {
         </div>
         {children}
       </div>
-      {(error || conflict) && <p className="text-xs text-destructive">{error || t.item_key_conflict}</p>}
+      {(error || conflict) && <p role="alert" className="text-xs text-destructive">{error || t.item_key_conflict}</p>}
     </>
   );
 }

@@ -15,8 +15,10 @@ import { AutoOpenRules } from "./AutoOpenRules";
 import { BigIconTile } from "./ItemConfig";
 import { ButtonGroup, Chip, FIELD, FormSection, Hero, Row, SwitchRow } from "./form";
 import { Star } from "lucide-react";
-import { Keycaps } from "@/components/Keycaps";
 import { profileColor } from "@/lib/kinds";
+import { Keycaps } from "@/components/Keycaps";
+import { useSwallowKeys } from "@/lib/swallowKeys";
+import { RecordButton } from "./RecordButton";
 import { useOverlayEditor } from "./store";
 import { useOptionalConfigStore } from "@/config/store";
 import { TagsField } from "@/deck/config/TagsField";
@@ -51,6 +53,7 @@ export const TRIGGER_KEYS = [
 function useBindingRecorder({ onChange, onClear }) {
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState("");
+  useSwallowKeys(recording);
   const record = async () => {
     if (recording) return;
     setRecording(true);
@@ -70,22 +73,10 @@ function useBindingRecorder({ onChange, onClear }) {
   return { recording, error, record, clear };
 }
 
-function RecorderButtons({ label, recording, record, clear, onClear, className }) {
+function RecorderButtons({ label, name, recording, record, clear, onClear, className }) {
   return (
     <div className={cn("flex min-w-0 items-center gap-1.5", className)}>
-      <Button variant="outline" size="sm" onClick={record} title={strings.topBar.keybind_tooltip}
-        className={cn("min-w-0 flex-1 justify-center", recording && "border-destructive/50 bg-destructive/5 ring-[3px] ring-destructive/15")}>
-        {recording ? (
-          <span className="flex min-w-0 items-center gap-2 truncate text-destructive">
-            <span aria-hidden className="size-2 shrink-0 rounded-full bg-destructive [animation:pulse-dot_1s_ease-in-out_infinite]" />
-            {strings.topBar.recording_short}
-          </span>
-        ) : label ? (
-          <Keycaps label={label} animate className="overflow-hidden" />
-        ) : (
-          <span className="truncate text-muted-foreground">{strings.topBar.keybind_placeholder}</span>
-        )}
-      </Button>
+      <RecordButton recording={recording} label={label} name={name} placeholder={strings.topBar.keybind_placeholder} onClick={record} />
       {recording && onClear && (
         <Button variant="destructive" size="sm" title={strings.overlay.clear_keybind} onClick={clear}>{strings.common.clear}</Button>
       )}
@@ -117,19 +108,19 @@ export function KeybindField({ keybind, onChange, label, hint, settings = false,
     onClear: () => onChange(null),
   });
   const shown = keybind ? keybindLabel(keybind) : "";
-  const buttons = <RecorderButtons label={shown} {...rec} onClear={() => onChange(null)} className={label ? "w-full max-w-56" : undefined} />;
+  const buttons = <RecorderButtons label={shown} name={label || strings.topBar.keybind_label} {...rec} onClear={() => onChange(null)} className={label ? "w-full max-w-56" : undefined} />;
   if (compact) {
     return (
       <>
-        <RecorderButtons label={shown} {...rec} onClear={() => onChange(null)} className="w-36" />
-        {rec.error && <span className="max-w-40 truncate text-xs text-destructive" title={rec.error}>{rec.error}</span>}
+        <RecorderButtons label={shown} name={strings.topBar.keybind_label} {...rec} onClear={() => onChange(null)} className="w-36" />
+        {rec.error && <span role="alert" className="max-w-40 truncate text-xs text-destructive" title={rec.error}>{rec.error}</span>}
       </>
     );
   }
   if (settings) {
     return (
       <>
-        <SettingsRow label={label} hint={rec.error ? <span className="text-destructive">{rec.error}</span> : hint} controlClassName="w-56 shrink-0 justify-end">
+        <SettingsRow label={label} hint={rec.error ? <span role="alert" className="text-destructive">{rec.error}</span> : hint} controlClassName="w-56 shrink-0 justify-end">
           {buttons}
         </SettingsRow>
         <SettingsRow label={t.trigger_mode}>
@@ -144,7 +135,7 @@ export function KeybindField({ keybind, onChange, label, hint, settings = false,
     <ButtonGroup label={t.trigger_mode} value={keybind.mode === "hold" ? "hold" : "toggle"} onChange={(m) => onChange({ ...keybind, mode: m })}
       options={[["toggle", t.trigger_toggle], ["hold", t.trigger_hold]]} className={label ? undefined : "w-full"} />
   );
-  const error = rec.error ? <p className="text-xs text-destructive">{rec.error}</p> : null;
+  const error = rec.error ? <p role="alert" className="text-xs text-destructive">{rec.error}</p> : null;
 
   if (label) {
     return (

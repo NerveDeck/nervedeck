@@ -267,7 +267,7 @@ const en = {
     installed_empty:             "No installed plugins are ready yet.",
     registry_title:              "Available",
     registry_loading:            "Loading plugins from the NerveDeck registry…",
-    registry_failed:             "Couldn't load the plugin list. {err}",
+    registry_failed_title:       "Can't reach the plugin list",
     registry_all_installed:      "Every plugin in the registry is installed.",
     update_badge:                "Update",
     update_to:                   "Update to v{version}",
@@ -304,7 +304,8 @@ const en = {
     registry_empty:              "No registry plugins are available yet.",
     registry_no_match:           "No registry plugins match that search.",
     count_label:                 "{count} plugin(s)",
-    select_hint:                 "Select a plugin to view its details, actions, setup, and logs.",
+    select_title:                "Pick a plugin",
+    select_hint:                 "Its actions, setup and logs show up here",
     back_to_plugins:             "Plugins",
     install_cta:                 "Install",
     install_grid_title:          "Install .ndplugin",
@@ -638,6 +639,18 @@ const en = {
   },
 
 
+  // ── Quick switcher (config/QuickSwitch.jsx) ──────────────────────────────────
+  quickSwitch: {
+    button:      "Go to… ({keys})",
+    title:       "Go to",
+    hint:        "Type to find a page, profile or plugin, then press Enter",
+    placeholder: "Where to?",
+    empty:       "Nothing by that name",
+    profiles:    "Profiles",
+    pages:       "Pages",
+    plugins:     "Plugins",
+  },
+
   // ── LibrarySidebar (config/LibrarySidebar.jsx) ───────────────────────────────
   sidebar: {
     search_placeholder:   "Search profiles and folders",
@@ -745,7 +758,8 @@ const en = {
     select_search_placeholder: "Search…",
     select_search_empty:       "No matching options",
     // Keybind input placeholder
-    keybind_placeholder:       "Click, then press a combo…",
+    keybind_placeholder:       "Click to record a shortcut",
+    keybind_recording:         "Press the shortcut…",
     // File-picker input (e.g. Launch Shortcut's shortcut file)
     browse:                    "Browse…",
     plugin_settings_title: "Action settings",

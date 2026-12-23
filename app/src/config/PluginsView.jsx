@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Blocks, ChevronLeft, Download, FileText, FolderOpen, LayoutGrid, Play, RefreshCw, Settings2, Square } from "lucide-react";
+import { Blocks, ChevronLeft, CloudOff, Download, FileText, FolderOpen, LayoutGrid, Play, RefreshCw, Settings2, Square } from "lucide-react";
 import { CardGrid, ChipBar, GetButton, HeroCarousel, HeroSlide, Shelf, ShelfTitle, StoreCard, StoreHeader, StorePage, StoreTabs } from "@/components/store";
 import { profileColor } from "@/lib/kinds";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { Icon, InkIcon } from "@/components/Icon";
 import { isCustomIcon } from "@/lib/icons";
 import { KnobLoader } from "@/components/KnobLoader";
 import { Markdown } from "@/components/Markdown";
-import { SettingsGroup, SettingsRow, StatusBadge, groupBoxClass } from "@/components/app-ui";
+import { EmptyState, SettingsGroup, SettingsRow, StatusBadge, groupBoxClass } from "@/components/app-ui";
 import { SidebarBody, SidebarCard, SidebarItem, SidebarPortal, SidebarSection, WithRightPanel } from "@/components/shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfigStore } from "@/config/store";
@@ -248,10 +248,8 @@ export function PluginListPage({ busy, pending, search, setSearch, setupRequired
   );
 
   const registryState = registry.status === "loading" ? <DiscoverSkeleton /> : registry.status === "error" ? (
-    <SectionNote>
-      <p>{p.registry_failed.replace("{err}", registry.error)}</p>
-      <Button variant="outline" size="sm" className="mt-3" onClick={onRetryRegistry}>{strings.common.retry}</Button>
-    </SectionNote>
+    <EmptyState icon={CloudOff} title={p.registry_failed_title} message={registry.error}
+      action={<Button size="sm" onClick={onRetryRegistry}>{strings.common.retry}</Button>} />
   ) : null;
 
   return (
@@ -612,7 +610,7 @@ export function PluginDetailPage({
 /// and Remove…. A plugin's own page has no right panel.
 export function PluginInspector({ plugin, busy, pending, installing, onInstallFromRegistry, onStart, onStop, onSetup, onOpen, onRemove }) {
   if (!plugin) {
-    return <p className="p-4 text-sm text-muted-foreground">{strings.plugins.select_hint}</p>;
+    return <EmptyState className="m-auto" title={strings.plugins.select_title} message={strings.plugins.select_hint} />;
   }
   const p = plugin;
   const canSetup = p.installed && !!p.settingsPage;
