@@ -187,7 +187,7 @@ export const scenarios = {
   /// Hardware next to a menu: always on, its keys run, its background is the picture chosen for it.
   deck: {
     setup({ dir, write, plugin }) {
-      plugin("com.example.deck", "Fake Deck", { Layouts: [{ id: "keys3x2", label: "Mini", matrix: [["key", "key", "key"], ["key", "key", "key"]], screen: { w: 320, h: 240 } }] });
+      plugin("com.example.deck", "Fake Deck", { Devices: { Layouts: [{ id: "keys3x2", label: "Mini", matrix: [["key", "key", "key"], ["key", "key", "key"]], screen: { w: 320, h: 240 } }] } });
       const type = "oa-com-example-deck:keys3x2";
       write("plugin-devices.json", [{ id: "oa-com-example-deck:deck", plugin: "oa-com-example-deck", device_id: "deck", profile_type: type, label: "Fake Deck", enabled: true, background: JPEG_HASH }]);
       write(`device_backgrounds/${JPEG_HASH}.jpg`, JPEG);

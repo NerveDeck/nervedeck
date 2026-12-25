@@ -64,6 +64,9 @@ const radialLog = () => {
   return existsSync(file) ? readFileSync(file, "utf8") : "";
 };
 
+// A mouse that stays plugged in: with none, the desktop takes the pointer from every window between two pokes.
+if (scenarios[process.argv[2]].real) spawn(process.env.E2E_POKE, ["wait", "60000"], { stdio: "ignore" });
+
 const t = {
   /// The mouse and the keyboard: poke/src/main.rs.
   poke: (what) => execFileSync(process.env.E2E_POKE, what.split(" ")),
@@ -72,12 +75,13 @@ const t = {
     const child = spawn("python3", [join(import.meta.dirname, "under.py"), ...args], { stdio: ["ignore", log, log], env: { ...process.env, GDK_BACKEND: "wayland" } });
     const it = device("under");
     await until("the window under the menu", () => it.all().some((e) => e.what === "focus" && e.on), 8000);
-    return { ...it, close: () => child.kill() };
+    return { ...it, count: (what) => it.all().filter((e) => e.what === what).length, close: () => child.kill() };
   },
+  kill: (name) => execFileSync("pkill", ["-KILL", "-f", name]),
   picture: (name) => execFileSync("spectacle", ["-b", "-n", "-f", "-o", `${E2E}/${name}.png`], { stdio: "ignore", env: { ...process.env, QT_QPA_PLATFORM: "wayland" } }),
   radialLog,
   E2E, home: process.env.NERVEDECK_HOME, sleep, until, phone,
-  menu: device("radial"), deck: device("deck"),
+  menu: device("radial"), deck: device("deck"), dial: device("dial"),
   mode: (m) => writeFileSync(`${E2E}/mode`, m),
   /// `nervedeck-app --overlay…`, as a compositor's keybinding runs it.
   overlay: (...args) => execFileSync(app, args.length ? args : ["--overlay"]),
@@ -100,6 +104,7 @@ try {
   if (/panicked at/.test(t.log())) throw new Error("something panicked in the app");
   console.log("PASSED");
 } catch (e) {
+  if (scenarios[process.argv[2]].real) t.picture("failed");
   console.log(e.stack);
 } finally {
   if (left === null) {
