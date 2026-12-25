@@ -566,7 +566,7 @@ mod tests {
         let full = r##"<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><circle cx="36" cy="36" r="30" fill="none" stroke="#fff" stroke-width="4"/></svg>"##;
         let of = |tint: &str| describe_new(full.as_bytes(), Some(&content_hash(full.as_bytes())), tint).unwrap();
         assert_eq!(ink_of_image(&of("#ffffff")), [255, 255, 255]);
-        assert_eq!(ink_of_image(&of("#2a2a2a")), [0x2a, 0x2a, 0x2a], "on a light theme's screens");
+        assert_eq!(ink_of_image(&of("#2a2a2a")), [0x2a, 0x2a, 0x2a], "on a light screen");
     }
 
     #[test]

@@ -9,8 +9,8 @@
 //! Only the commands in `nervedeck_link_protocol::Command` and the events in its table are
 //! reachable from the LAN; the host crate checks each device's permissions before calling in here.
 //!
-//! Theme: the PC decides the phone's theme (`get_theme`, `phone_theme::phone_theme`, and a `theme`
-//! event per phone). Liveness: ping every 20 s, a silent phone is dropped after 60 s.
+//! Look: the PC tells each phone to be dark or light, as it is itself (`phone_push::look`, the `theme`
+//! event). Liveness: ping every 20 s, a silent phone is dropped after 60 s.
 
 use std::sync::Arc;
 use std::time::Duration;

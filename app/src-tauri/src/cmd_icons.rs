@@ -780,7 +780,7 @@ mod tests {
         };
         let decoded = |m: serde_json::Value| m["mic"].as_str().unwrap().to_owned();
         assert_ne!(decoded(get("#0af")), decoded(get("#00aaff")));
-        assert_eq!(decoded(get("red\"/><script>")), decoded(get("#zzz")), "invalid strokes fall back to the theme path");
+        assert_eq!(decoded(get("red\"/><script>")), decoded(get("#zzz")), "invalid strokes are drawn as if there were none");
         assert!(is_hex_color("#a1B2c3") && !is_hex_color("#12345") && !is_hex_color("0af"));
     }
 

@@ -6,6 +6,7 @@
 //   choose <n>   opens, presses key n, closes          stay     opens and waits
 //   late         opens, but only after 1.2 s           crash    exits
 //   hang         never answers                         ignore   opens, then ignores the dismiss
+//   hold <n>     opens; the shortcut's release presses key n and closes
 const fs = require("fs"), path = require("path");
 const E2E = process.env.E2E;
 const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
@@ -63,5 +64,6 @@ socket.onmessage = (message) => {
   const { event, payload, assets = [] } = frame.payload ?? frame;
   note(event, { payload, assets: assets.map((a) => a.id) });
   if (event === "summon") summoned(payload);
+  if (event === "trigger-up" && mode()[0] === "hold") press(Number(mode()[1])).then(() => command("deck_view_close", { session: payload.session }));
   if (event === "dismiss" && mode()[0] !== "ignore") command("deck_view_close", { session: payload.session });
 };

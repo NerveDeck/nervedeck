@@ -146,6 +146,7 @@ export function ConfigApp() {
             dynamic_actions_preview_side: loadedDynamicPreviewSide,
             onboarding_done: !!s.onboarding_done,
             overlay_moved: s.overlay_moved, // the host's mark that the old overlay's profiles were moved
+            appearance: s.appearance, // read by appearance.rs; kept so saves don't drop it
             terms_accepted: s.terms_accepted,
             first_run_step: s.first_run_step,
             first_run_done: !!s.first_run_done,

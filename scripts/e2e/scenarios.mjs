@@ -68,6 +68,35 @@ export const scenarios = {
     },
   },
 
+  /// Hold to open: the release chooses, also when it comes before the menu has opened.
+  hold: {
+    setup({ dir, write }) {
+      write("deck_profiles.json", [{ id: "ring", name: "Ring", type: "radial", show_labels: true, slices: [writes(dir, "r0", "zero"), writes(dir, "r1", "one")] }]);
+    },
+    async steps(t) {
+      await t.menu.next("attach");
+      t.mode("hold 1");
+      t.overlay("--overlay-down");
+      const { payload } = await t.menu.next("summon");
+      assert.equal(payload.hold, true);
+      await t.menu.next("deck_view_open");
+      assert.deepEqual(ran(t), [], "nothing runs while it is held");
+      t.overlay("--overlay-up");
+      assert.equal((await t.menu.next("trigger-up")).payload.session, payload.session);
+      await t.until("the chosen key", () => ran(t).at(-1) === "one");
+      await t.menu.next("deck_view_close");
+
+      t.mode("late");
+      t.overlay("--overlay-down");
+      t.overlay("--overlay-up");
+      const late = await t.menu.next("trigger-up");
+      assert.equal((await t.menu.next("deck_view_open")).params.session, late.payload.session);
+      t.overlay("--overlay-close");
+      await t.menu.next("deck_view_close");
+      assert.deepEqual(ran(t), ["one"]);
+    },
+  },
+
   crash: {
     async steps(t) {
       const first = await t.menu.next("attach");
