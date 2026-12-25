@@ -1,0 +1,5 @@
+# The GPUI crates need 1.100. The macOS targets are here because the release builds a universal app.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]

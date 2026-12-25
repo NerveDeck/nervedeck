@@ -15,6 +15,12 @@ authors      = ["NerveDeck contributors"]
 license      = "AGPL-3.0-or-later"
 repository   = "https://github.com/NerveDeck/nervedeck"
 
+# Small build folders: backtraces keep their line numbers, other people's crates carry no debug info.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
 # ---------------------------------------------------------------------------
 # Production release profile — optimise for binary size and strip symbols.
 # "z" = smallest binary (over "s"), LTO eliminates dead code across crates.
