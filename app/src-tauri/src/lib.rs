@@ -25,6 +25,8 @@ mod deck_views;
 mod device_backgrounds;
 mod file_cache;
 mod plugin_devices;
+#[allow(dead_code)] // the switch from the engine to this is a commit of its own
+mod on_demand;
 mod terms;
 mod volume_watch;
 mod engine;

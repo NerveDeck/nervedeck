@@ -70,6 +70,10 @@ struct Raw {
 struct RawDevices {
     #[serde(default)]
     layouts: Vec<Value>,
+    #[serde(default)]
+    host_layouts: Vec<String>,
+    #[serde(default)]
+    on_demand: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -319,11 +323,13 @@ pub fn load(dir: &Path, v: &Value) -> Result<(Manifest, Value)> {
     Ok((manifest, json!({ "actions": actions })))
 }
 
-/// The device layouts a headless plugin declares (`Devices.Layouts`), when it has any.
+/// The device layouts a headless plugin declares (`Devices.Layouts` and `Devices.HostLayouts`), when it
+/// has any this host can show.
 fn device_decl(raw: &Raw) -> Option<crate::plugin::DeviceDecl> {
     let d = raw.devices.as_ref()?;
     let profile_types: Vec<crate::profile_types::LayoutDecl> = d.layouts.iter().filter_map(|l| serde_json::from_value(l.clone()).ok()).collect();
-    (!profile_types.is_empty()).then_some(crate::plugin::DeviceDecl { profile_types })
+    let host_layouts: Vec<String> = d.host_layouts.iter().filter(|l| crate::profile_types::is_host_layout(l)).cloned().collect();
+    (!profile_types.is_empty() || !host_layouts.is_empty()).then_some(crate::plugin::DeviceDecl { profile_types, host_layouts, on_demand: d.on_demand })
 }
 
 /// `ApplicationsToMonitor` for this OS: the programs whose start and exit the plugin wants to hear

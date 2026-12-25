@@ -182,6 +182,11 @@ pub fn supports(type_id: &str, kind: &str) -> bool {
     t.kinds.iter().any(|k| k == kind)
 }
 
+/// Whether `id` is a layout of the host's own, which a plugin's device can show (`Devices.HostLayouts`).
+pub fn is_host_layout(id: &str) -> bool {
+    builtins().iter().any(|t| t.id == id && t.is_layout())
+}
+
 /// Whether a new profile of type `type_id` starts with its titles on. A ring has room for them next to
 /// its keys; on a key they would cover the icon.
 pub fn starts_with_titles(type_id: &str) -> bool {

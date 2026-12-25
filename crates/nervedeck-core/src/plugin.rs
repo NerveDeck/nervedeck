@@ -181,6 +181,12 @@ pub struct Manifest {
 pub struct DeviceDecl {
     #[serde(default)]
     pub profile_types: Vec<crate::profile_types::LayoutDecl>,
+    /// Layouts of the host its devices show (`profile_types::is_host_layout`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_layouts: Vec<String>,
+    /// Its devices open when the host summons them (a menu on the screen) and close again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_demand: bool,
 }
 
 /// One `manifest.companions` entry.
@@ -198,10 +204,35 @@ pub struct CompanionRef {
 impl Manifest {
     /// The layouts this plugin provides here (none when it doesn't run on this OS).
     pub fn layouts(&self) -> &[crate::profile_types::LayoutDecl] {
-        match &self.device {
-            Some(d) if self.supports_this_os() => &d.profile_types,
-            _ => &[],
+        match self.device_here() {
+            Some(d) => &d.profile_types,
+            None => &[],
         }
+    }
+
+    /// What it declares about devices, on an OS it runs on.
+    fn device_here(&self) -> Option<&DeviceDecl> {
+        self.device.as_ref().filter(|_| self.supports_this_os())
+    }
+
+    /// Whether it brings devices here, with layouts of its own or the host's.
+    pub fn brings_devices(&self) -> bool {
+        self.device_here().is_some_and(|d| !d.profile_types.is_empty() || !d.host_layouts.is_empty())
+    }
+
+    /// Whether its devices open on demand.
+    pub fn is_on_demand(&self) -> bool {
+        self.brings_devices() && self.device_here().is_some_and(|d| d.on_demand)
+    }
+
+    /// The profile type a device that attaches with `layout` shows: one of the plugin's own layouts, or
+    /// one of the host's it declared. None: the manifest names no such layout.
+    pub fn profile_type_of(&self, layout: &str) -> Option<String> {
+        let d = self.device_here()?;
+        if d.profile_types.iter().any(|l| l.id == layout) {
+            return Some(crate::profile_types::plugin_type_id(&self.id, layout));
+        }
+        (d.host_layouts.iter().any(|l| l == layout) && crate::profile_types::is_host_layout(layout)).then(|| layout.to_owned())
     }
 
     /// Whether the plugin declares a protocol this host can run (`MIN_PROTOCOL..=PROTOCOL`).
@@ -722,7 +753,22 @@ mod tests {
         assert!(plain.layouts().is_empty());
         let other_os: Manifest = serde_json::from_str(r#"{ "id": "p", "name": "P", "platforms": ["nonexistent-os"],
             "device": { "profile_types": [ { "id": "x", "label": "X", "matrix": [] } ] } }"#).unwrap();
-        assert!(other_os.layouts().is_empty(), "a plugin that doesn't run here provides nothing");
+        assert!(other_os.layouts().is_empty() && !other_os.brings_devices(), "a plugin that doesn't run here provides nothing");
+    }
+
+    #[test]
+    fn a_device_shows_a_layout_its_manifest_names_the_plugins_or_the_hosts() {
+        let m: Manifest = serde_json::from_str(r#"{ "id": "menu", "name": "Menu",
+            "device": { "host_layouts": ["radial", "grid", "made-up"], "on_demand": true } }"#).unwrap();
+        assert!(m.layouts().is_empty() && m.brings_devices() && m.is_on_demand());
+        assert_eq!(m.profile_type_of("radial").as_deref(), Some("radial"), "the host's type, tied to no plugin");
+        assert_eq!(m.profile_type_of("grid"), None, "the phones' grid is no layout");
+        assert_eq!(m.profile_type_of("made-up"), None);
+        let hw: Manifest = serde_json::from_str(r#"{ "id": "usb", "name": "USB",
+            "device": { "profile_types": [ { "id": "one", "label": "One", "matrix": [["key"]] } ] } }"#).unwrap();
+        assert!(hw.brings_devices() && !hw.is_on_demand());
+        assert_eq!(hw.profile_type_of("one").as_deref(), Some("usb:one"));
+        assert_eq!(hw.profile_type_of("radial"), None, "it did not ask for it");
     }
 
     #[test]
