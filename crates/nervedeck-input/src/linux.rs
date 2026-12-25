@@ -30,7 +30,7 @@ use crossbeam_channel::Sender;
 use nervedeck_core::linux::{is_virtual_device, keycode_to_vk};
 use log::{debug, info, warn};
 use std::collections::HashMap;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -161,14 +161,47 @@ pub fn warp_pointer(_dx: f64, _dy: f64, _scale: f64) {}
 
 pub struct LinuxInputBackend {
     shared: Arc<Shared>,
-    stop: Arc<AtomicBool>,
-    scanner: Option<JoinHandle<()>>,
-    hid: Option<JoinHandle<()>>,
+    running: Mutex<Option<Running>>,
+}
+
+/// The threads of one `start`.
+struct Running {
+    stop: Arc<Stop>,
+    hid_stop: Arc<AtomicBool>,
+    threads: Vec<JoinHandle<()>>,
+}
+
+/// Tells the scanner to end, also while it sleeps in `poll`.
+struct Stop {
+    now: AtomicBool,
+    wake: OwnedFd,
+}
+
+impl Stop {
+    fn new() -> Result<Self> {
+        // SAFETY: no pointers; the result is checked before it is owned.
+        let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error()).context("eventfd");
+        }
+        // SAFETY: a file descriptor just made, owned by nobody else.
+        Ok(Stop { now: AtomicBool::new(false), wake: unsafe { OwnedFd::from_raw_fd(fd) } })
+    }
+
+    fn set(&self) {
+        self.now.store(true, Ordering::SeqCst);
+        // SAFETY: a live eventfd and the 8 bytes it takes.
+        unsafe { libc::write(self.wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
+    }
+
+    fn is_set(&self) -> bool {
+        self.now.load(Ordering::Relaxed)
+    }
 }
 
 impl LinuxInputBackend {
     pub fn new(tx: Sender<InputEvent>) -> Self {
-        Self { shared: Arc::new(Shared::new(tx)), stop: Arc::new(AtomicBool::new(false)), scanner: None, hid: None }
+        Self { shared: Arc::new(Shared::new(tx)), running: Mutex::new(None) }
     }
 
     /// Record the next combo: every key, button or HID control pressed until
@@ -185,35 +218,43 @@ impl LinuxInputBackend {
 }
 
 impl InputBackend for LinuxInputBackend {
-    fn start(&mut self) -> Result<()> {
-        if self.scanner.is_some() {
+    fn start(&self) -> Result<()> {
+        let mut running = self.running.lock().unwrap();
+        if running.is_some() {
             return Ok(());
         }
-        let (shared, stop) = (Arc::clone(&self.shared), Arc::clone(&self.stop));
-        self.scanner = Some(
+        let (stop, hid_stop) = (Arc::new(Stop::new()?), Arc::new(AtomicBool::new(false)));
+        let r = running.insert(Running { stop: Arc::clone(&stop), hid_stop: Arc::clone(&hid_stop), threads: Vec::new() });
+        let shared = Arc::clone(&self.shared);
+        r.threads.push(
             thread::Builder::new()
                 .name("nervedeck-input-scan".into())
                 .spawn(move || run_scanner(shared, stop))
                 .context("failed to spawn input scanner thread")?,
         );
-        let (shared, stop) = (Arc::clone(&self.shared), Arc::clone(&self.stop));
-        self.hid = Some(
+        let shared = Arc::clone(&self.shared);
+        r.threads.push(
             thread::Builder::new()
                 .name("nervedeck-input-hid".into())
-                .spawn(move || crate::hid::run_hid(shared, stop))
+                .spawn(move || crate::hid::run_hid(shared, hid_stop))
                 .context("failed to spawn HID thread")?,
         );
         Ok(())
     }
 
-    fn stop(mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(h) = self.scanner.take() {
-            let _ = h.join();
+    fn stop(&self) {
+        let mut running = self.running.lock().unwrap();
+        let Some(r) = running.take() else { return };
+        r.stop.set();
+        r.hid_stop.store(true, Ordering::SeqCst);
+        for t in r.threads {
+            let _ = t.join();
         }
-        if let Some(h) = self.hid.take() {
-            let _ = h.join();
-        }
+        self.shared.stopped();
+    }
+
+    fn is_running(&self) -> bool {
+        self.running.lock().unwrap().is_some()
     }
 
     fn set_triggers(&self, triggers: Vec<(u16, Vec<String>)>) {
@@ -260,24 +301,20 @@ struct Reader {
 /// One thread reads every device: `poll` sleeps until one has a key or button event (or the
 /// next hotplug rescan is due). Motion, scroll and touch events are masked in the kernel
 /// ([`mask_motion`]), so moving a mouse doesn't wake the thread at all.
-fn run_scanner(shared: Arc<Shared>, stop: Arc<AtomicBool>) {
+fn run_scanner(shared: Arc<Shared>, stop: Arc<Stop>) {
     let mut readers: Vec<Reader> = Vec::new();
     let mut skipped: Vec<PathBuf> = Vec::new();
     let mut warned_access = false;
     let mut next_scan = std::time::Instant::now();
-    while !stop.load(Ordering::Relaxed) {
+    while !stop.is_set() {
         let now = std::time::Instant::now();
         if now >= next_scan {
             scan_devices(&mut readers, &mut skipped, &mut warned_access);
             next_scan = now + SCAN_EVERY;
         }
         let timeout = next_scan.saturating_duration_since(std::time::Instant::now());
-        if readers.is_empty() {
-            thread::sleep(timeout);
-            continue;
-        }
         let mut fds: Vec<libc::pollfd> =
-            readers.iter().map(|r| libc::pollfd { fd: r.dev.as_raw_fd(), events: libc::POLLIN, revents: 0 }).collect();
+            readers.iter().map(|r| r.dev.as_raw_fd()).chain([stop.wake.as_raw_fd()]).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let ms = timeout.as_millis().clamp(1, i32::MAX as u128) as i32;
         // SAFETY: `fds` is a live array of `fds.len()` pollfd structs.
         let r = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) };
@@ -288,7 +325,7 @@ fn run_scanner(shared: Arc<Shared>, stop: Arc<AtomicBool>) {
             continue;
         }
         let mut gone = Vec::new();
-        for (i, pfd) in fds.iter().enumerate() {
+        for (i, pfd) in fds[..readers.len()].iter().enumerate() {
             if pfd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
                 gone.push(i);
             } else if pfd.revents & libc::POLLIN != 0 && !read_events(&mut readers[i], &shared) {
@@ -433,6 +470,26 @@ mod tests {
         // The same answer as opening, for whatever devices there are here.
         for node in event_nodes() {
             assert_eq!(may_read(&node), std::fs::File::open(&node).is_ok(), "{}", node.display());
+        }
+    }
+
+    /// Starting and stopping takes no permission: without access to the devices the scanner waits for it.
+    #[test]
+    fn the_backend_stops_at_once_and_starts_again() {
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let b = LinuxInputBackend::new(tx);
+        assert!(!b.is_running());
+        b.stop();
+        for _ in 0..2 {
+            b.start().unwrap();
+            b.start().unwrap();
+            assert!(b.is_running());
+            // Long enough for the scanner to be asleep between two scans.
+            thread::sleep(Duration::from_millis(150));
+            let t = std::time::Instant::now();
+            b.stop();
+            assert!(!b.is_running());
+            assert!(t.elapsed() < Duration::from_millis(1500), "took {:?}, the scanner was not woken", t.elapsed());
         }
     }
 

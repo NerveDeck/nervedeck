@@ -26,7 +26,7 @@ use crossbeam_channel::Sender;
 use log::{info, warn};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -234,22 +234,22 @@ static TAP: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 pub struct MacInputBackend {
     shared: Arc<Shared>,
+    running: Mutex<Option<Running>>,
+}
+
+/// The threads of one `start`.
+struct Running {
+    /// For the tap thread and the HID readers.
     quit: Arc<AtomicBool>,
     run_loop: Arc<AtomicPtr<c_void>>,
-    tap_thread: Option<JoinHandle<()>>,
-    hid_stop: Arc<AtomicBool>,
-    hid: Option<JoinHandle<()>>,
+    threads: Vec<JoinHandle<()>>,
 }
 
 impl MacInputBackend {
     pub fn new(tx: Sender<InputEvent>) -> Self {
         Self {
             shared: Arc::new(Shared::new(tx)),
-            quit: Arc::new(AtomicBool::new(false)),
-            run_loop: Arc::new(AtomicPtr::new(std::ptr::null_mut())),
-            tap_thread: None,
-            hid_stop: Arc::new(AtomicBool::new(false)),
-            hid: None,
+            running: Mutex::new(None),
         }
     }
 
@@ -267,11 +267,12 @@ impl MacInputBackend {
 }
 
 impl InputBackend for MacInputBackend {
-    fn start(&mut self) -> Result<()> {
-        if self.tap_thread.is_some() {
+    fn start(&self) -> Result<()> {
+        let mut running = self.running.lock().unwrap();
+        if running.is_some() {
             return Ok(());
         }
-        if SHARED.set(Arc::clone(&self.shared)).is_err() {
+        if !Arc::ptr_eq(SHARED.get_or_init(|| Arc::clone(&self.shared)), &self.shared) {
             anyhow::bail!("only one input backend can run per process");
         }
         if !unsafe { AXIsProcessTrusted() } {
@@ -283,37 +284,46 @@ impl InputBackend for MacInputBackend {
             let _ = request_input_permissions();
         }
 
-        let (quit, run_loop) = (Arc::clone(&self.quit), Arc::clone(&self.run_loop));
-        self.tap_thread = Some(
+        let quit = Arc::new(AtomicBool::new(false));
+        let run_loop = Arc::new(AtomicPtr::new(std::ptr::null_mut()));
+        let r = running.insert(Running { quit: Arc::clone(&quit), run_loop: Arc::clone(&run_loop), threads: Vec::new() });
+        let (shared, hid_stop) = (Arc::clone(&self.shared), Arc::clone(&quit));
+        r.threads.push(
             thread::Builder::new()
                 .name("nervedeck-input-tap".into())
                 .spawn(move || run_tap(quit, run_loop))
                 .context("failed to spawn input tap thread")?,
         );
 
-        let (shared, stop) = (Arc::clone(&self.shared), Arc::clone(&self.hid_stop));
-        self.hid = Some(
+        r.threads.push(
             thread::Builder::new()
                 .name("nervedeck-input-hid".into())
-                .spawn(move || crate::hid::run_hid(shared, stop))
+                .spawn(move || crate::hid::run_hid(shared, hid_stop))
                 .context("failed to spawn HID thread")?,
         );
         Ok(())
     }
 
-    fn stop(mut self) {
-        self.quit.store(true, Ordering::SeqCst);
-        self.hid_stop.store(true, Ordering::SeqCst);
-        let rl = self.run_loop.load(Ordering::SeqCst);
-        if !rl.is_null() {
-            unsafe { CFRunLoopStop(rl) };
+    fn stop(&self) {
+        let mut running = self.running.lock().unwrap();
+        let Some(r) = running.take() else { return };
+        r.quit.store(true, Ordering::SeqCst);
+        for t in r.threads {
+            // Asked again until it ends: a stop that comes just before the loop runs is lost.
+            while !t.is_finished() {
+                let rl = r.run_loop.load(Ordering::SeqCst);
+                if !rl.is_null() {
+                    unsafe { CFRunLoopStop(rl) };
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            let _ = t.join();
         }
-        if let Some(h) = self.tap_thread.take() {
-            let _ = h.join();
-        }
-        if let Some(h) = self.hid.take() {
-            let _ = h.join();
-        }
+        self.shared.stopped();
+    }
+
+    fn is_running(&self) -> bool {
+        self.running.lock().unwrap().is_some()
     }
 
     fn set_triggers(&self, triggers: Vec<(u16, Vec<String>)>) {

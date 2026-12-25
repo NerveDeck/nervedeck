@@ -74,11 +74,16 @@ pub fn open_permission_settings(_kind: &str) {}
 /// the overlay window gets ordinary mouse input. Because that window never takes
 /// focus, keys pressed while it is open are forwarded instead.
 pub trait InputBackend: Send + 'static {
-    /// Start the backend. Should be called once; subsequent calls are no-ops.
-    fn start(&mut self) -> anyhow::Result<()>;
+    /// Watch the keyboard, mouse buttons and HID controls. Nothing is hooked or opened before this;
+    /// a no-op while it runs. Can be started again after [`InputBackend::stop`].
+    fn start(&self) -> anyhow::Result<()>;
 
-    /// Stop the backend and join its thread.
-    fn stop(self);
+    /// Stop watching and wait until every hook is gone. Held keys and a running trigger are forgotten;
+    /// the triggers stay set. A no-op while it doesn't run.
+    fn stop(&self);
+
+    /// Whether it is watching (between `start` and `stop`).
+    fn is_running(&self) -> bool;
 
     /// Set the full set of trigger combos to watch. Each entry is
     /// `(hotkey_id, input_ids)`; the combo fires when every id is held. The

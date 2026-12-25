@@ -55,6 +55,17 @@ impl Shared {
         self.forward_keys.store(on, Ordering::SeqCst);
     }
 
+    /// The hooks are gone: no release will be seen any more, so nothing counts as held.
+    pub fn stopped(&self) {
+        self.set_forwarding(false);
+        self.forwarded_down.lock().unwrap().clear();
+        self.open_modifiers.lock().unwrap().clear();
+        let mut m = self.matcher.lock().unwrap();
+        m.held.clear();
+        m.fired.clear();
+        m.hidden.clear();
+    }
+
     /// Modifiers held right now, as Windows VKs (16 Shift, 17 Ctrl, 18 Alt, 91 Win/Cmd/Super).
     pub fn held_modifiers(&self) -> Vec<u32> {
         let m = self.matcher.lock().unwrap();
@@ -234,6 +245,26 @@ mod tests {
         s.set_forwarding(false);
         s.set_forwarding(true);
         assert!(!s.forward_key(0x31, true), "closing forgets the last overlay's keys");
+    }
+
+    #[test]
+    fn stopping_forgets_what_is_held_but_not_the_triggers() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let s = Shared::new(tx);
+        s.set_triggers(vec![(1, vec!["k:17".into(), "k:32".into()])]);
+        let press = |s: &Shared| {
+            s.match_key_with(17, true, String::new, |_| true);
+            s.match_key_with(32, true, String::new, |_| true)
+        };
+        assert_eq!(press(&s), Verdict::Fired);
+        s.set_forwarding(true);
+        s.forward_key(27, true);
+        s.stopped();
+        assert!(s.held_modifiers().is_empty());
+        assert!(!s.forward_key(27, false), "a release seen after a new start is not hidden");
+        rx.try_iter().count();
+        assert_eq!(press(&s), Verdict::Fired, "the shortcut works again");
+        assert_eq!(rx.try_recv(), Ok(InputEvent::TriggerDown(1)));
     }
 
     #[test]

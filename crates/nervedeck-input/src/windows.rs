@@ -21,7 +21,7 @@ use nervedeck_core::action::INJECTED_INPUT_TAG;
 use crossbeam_channel::Sender;
 use log::error;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use windows_sys::Win32::{
@@ -34,7 +34,7 @@ use windows_sys::Win32::{
             HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
         },
         WindowsAndMessaging::{
-            CallNextHookEx, GetCursorPos, GetMessageW, PostThreadMessageW, SetCursorPos, WM_HOTKEY,
+            CallNextHookEx, GetCursorPos, GetMessageW, PeekMessageW, PostThreadMessageW, SetCursorPos, PM_NOREMOVE, WM_HOTKEY,
             SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_EXTENDED,
             MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
             WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN,
@@ -90,19 +90,22 @@ static SHARED: std::sync::OnceLock<Arc<Shared>> = std::sync::OnceLock::new();
 
 pub struct WindowsInputBackend {
     shared: Arc<Shared>,
-    /// (thread id, handle) of the hook thread.
-    hooks: Option<(u32, JoinHandle<()>)>,
+    running: Mutex<Option<Running>>,
+}
+
+/// The threads of one `start`.
+struct Running {
+    /// The hook thread's id (0: its hooks could not be installed, and it has ended).
+    hook_thread: u32,
     hid_stop: Arc<AtomicBool>,
-    hid: Option<JoinHandle<()>>,
+    threads: Vec<JoinHandle<()>>,
 }
 
 impl WindowsInputBackend {
     pub fn new(tx: Sender<InputEvent>) -> Self {
         Self {
             shared: Arc::new(Shared::new(tx)),
-            hooks: None,
-            hid_stop: Arc::new(AtomicBool::new(false)),
-            hid: None,
+            running: Mutex::new(None),
         }
     }
 
@@ -120,11 +123,12 @@ impl WindowsInputBackend {
 }
 
 impl InputBackend for WindowsInputBackend {
-    fn start(&mut self) -> Result<()> {
-        if self.hooks.is_some() {
+    fn start(&self) -> Result<()> {
+        let mut running = self.running.lock().unwrap();
+        if running.is_some() {
             return Ok(());
         }
-        if SHARED.set(Arc::clone(&self.shared)).is_err() {
+        if !Arc::ptr_eq(SHARED.get_or_init(|| Arc::clone(&self.shared)), &self.shared) {
             anyhow::bail!("only one input backend can run per process");
         }
 
@@ -136,34 +140,41 @@ impl InputBackend for WindowsInputBackend {
         let tid = tid_rx
             .recv_timeout(Duration::from_secs(2))
             .context("input hook thread did not start in time")?;
-        self.hooks = Some((tid, handle));
+        let hid_stop = Arc::new(AtomicBool::new(false));
+        let r = running.insert(Running { hook_thread: tid, hid_stop: Arc::clone(&hid_stop), threads: vec![handle] });
 
-        let (shared, stop) = (Arc::clone(&self.shared), Arc::clone(&self.hid_stop));
-        self.hid = Some(
+        let shared = Arc::clone(&self.shared);
+        r.threads.push(
             thread::Builder::new()
                 .name("nervedeck-input-hid".into())
-                .spawn(move || crate::hid::run_hid(shared, stop))
+                .spawn(move || crate::hid::run_hid(shared, hid_stop))
                 .context("failed to spawn HID thread")?,
         );
         Ok(())
     }
 
-    fn stop(mut self) {
-        self.hid_stop.store(true, Ordering::SeqCst);
-        if let Some((tid, handle)) = self.hooks.take() {
-            unsafe { PostThreadMessageW(tid, WM_NERVEDECK_QUIT, 0, 0) };
-            let _ = handle.join();
+    fn stop(&self) {
+        let mut running = self.running.lock().unwrap();
+        let Some(r) = running.take() else { return };
+        r.hid_stop.store(true, Ordering::SeqCst);
+        if r.hook_thread != 0 {
+            unsafe { PostThreadMessageW(r.hook_thread, WM_NERVEDECK_QUIT, 0, 0) };
         }
-        if let Some(handle) = self.hid.take() {
-            let _ = handle.join();
+        for t in r.threads {
+            let _ = t.join();
         }
+        self.shared.stopped();
+    }
+
+    fn is_running(&self) -> bool {
+        self.running.lock().unwrap().is_some()
     }
 
     fn set_triggers(&self, triggers: Vec<(u16, Vec<String>)>) {
         self.shared.set_triggers(triggers);
         // Hotkeys belong to the thread that registered them.
-        if let Some((tid, _)) = &self.hooks {
-            unsafe { PostThreadMessageW(*tid, WM_NERVEDECK_HOTKEYS, 0, 0) };
+        if let Some(r) = self.running.lock().unwrap().as_ref().filter(|r| r.hook_thread != 0) {
+            unsafe { PostThreadMessageW(r.hook_thread, WM_NERVEDECK_HOTKEYS, 0, 0) };
         }
     }
 
@@ -203,6 +214,8 @@ fn run_hooks(tid_tx: Sender<u32>) {
         let _ = tid_tx.send(0);
         return;
     }
+    // The queue has to exist before anyone is told where to post: a quit sent before it is lost.
+    unsafe { PeekMessageW(&mut std::mem::zeroed::<MSG>(), std::ptr::null_mut(), 0, 0, PM_NOREMOVE) };
     let _ = tid_tx.send(unsafe { GetCurrentThreadId() });
     let mut hotkeys = register_hotkeys(&[]);
 
@@ -367,6 +380,19 @@ fn key_label(vk: u32, scan: u32, extended: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hooks_go_and_come_back() {
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let b = WindowsInputBackend::new(tx);
+        b.stop();
+        for _ in 0..2 {
+            b.start().unwrap();
+            assert!(b.is_running());
+            b.stop();
+            assert!(!b.is_running());
+        }
+    }
 
     #[test]
     fn only_plain_key_chords_become_hotkeys() {

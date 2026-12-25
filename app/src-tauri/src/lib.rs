@@ -530,7 +530,7 @@ pub(crate) fn start_services(app: &AppHandle) {
             // Unbounded so a release (TriggerUp/MouseButtonUp/…) is never dropped;
             // mouse moves are coalesced in the backend, so it can't grow.
             let (tx, rx) = crossbeam_channel::unbounded::<nervedeck_input::InputEvent>();
-            let mut b = PlatformInputBackend::new(tx);
+            let b = PlatformInputBackend::new(tx);
             // Non-fatal: the deck, actions and config window still work
             // without global input (e.g. a missing macOS permission).
             if let Err(e) = b.start() {
