@@ -123,23 +123,31 @@ const COMMANDS: &[&str] = &[
 ];
 
 /// Embed every Lucide SVG (from the `lucide-static` npm package, pinned to the
-/// same version as `lucide-react`) as a sorted `LUCIDE: &[(name, svg)]` table.
+/// same version as `lucide-react`) as a sorted `LUCIDE: &[(name, svg)]` table, with the icons
+/// Lucide 1.0 removed (`icons/lucide-removed`), so keys that use them keep their icon.
 fn embed_lucide() {
-    let dir = std::path::Path::new("../node_modules/lucide-static/icons");
-    println!("cargo:rerun-if-changed={}", dir.display());
-    let mut icons: Vec<(String, String)> = std::fs::read_dir(dir)
-        .expect("lucide-static missing: run npm install in app/")
-        .filter_map(|e| {
-            let path = e.ok()?.path();
-            let name = path.file_stem()?.to_str()?.to_owned();
-            if path.extension()? != "svg" {
-                return None;
-            }
-            let text = std::fs::read_to_string(&path).ok()?;
-            let svg = &text[text.find("<svg")?..];
-            Some((name, svg.split_whitespace().collect::<Vec<_>>().join(" ")))
-        })
-        .collect();
+    let read = |dir: &str| -> Vec<(String, String)> {
+        println!("cargo:rerun-if-changed={dir}");
+        std::fs::read_dir(dir)
+            .unwrap_or_else(|e| panic!("{dir}: {e} (run npm install in app/)"))
+            .filter_map(|e| {
+                let path = e.ok()?.path();
+                let name = path.file_stem()?.to_str()?.to_owned();
+                if path.extension()? != "svg" {
+                    return None;
+                }
+                let text = std::fs::read_to_string(&path).ok()?;
+                let svg = &text[text.find("<svg")?..];
+                Some((name, svg.split_whitespace().collect::<Vec<_>>().join(" ")))
+            })
+            .collect()
+    };
+    let mut icons = read("../node_modules/lucide-static/icons");
+    for (name, svg) in read("icons/lucide-removed") {
+        if !icons.iter().any(|(n, _)| *n == name) {
+            icons.push((name, svg));
+        }
+    }
     icons.sort();
     let mut out = String::from(
         "pub static LUCIDE: &[(&str, &str)] = &[

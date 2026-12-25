@@ -1,6 +1,6 @@
 [package]
 name    = "nervedeck-app"
-version = "0.5.0"
+version = "0.6.0"
 license.workspace = true
 edition = "2021"
 
@@ -49,10 +49,10 @@ nervedeck-events      = { workspace = true }
 nervedeck-protocol    = { workspace = true }
 nervedeck-input       = { path = "../../crates/nervedeck-input" }
 # The device link (github.com/NerveDeck/nervedeck-link): protocol, Noise, session engine, WebSocket transport.
-nervedeck-link-protocol = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "55ec59e4bfab99dddb26cb6ef670fc8da706ee11" }
-nervedeck-link-noise = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "55ec59e4bfab99dddb26cb6ef670fc8da706ee11" }
-nervedeck-link-host = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "55ec59e4bfab99dddb26cb6ef670fc8da706ee11" }
-nervedeck-link-ws = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "55ec59e4bfab99dddb26cb6ef670fc8da706ee11" }
+nervedeck-link-protocol = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "cf5b47dafcc86b290a6f8e239d28e419c38f6b20" }
+nervedeck-link-noise = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "cf5b47dafcc86b290a6f8e239d28e419c38f6b20" }
+nervedeck-link-host = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "cf5b47dafcc86b290a6f8e239d28e419c38f6b20" }
+nervedeck-link-ws = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "cf5b47dafcc86b290a6f8e239d28e419c38f6b20" }
 async-trait = "0.1"
 network-interface = "2.0.1"
 mdns-sd = "0.23"

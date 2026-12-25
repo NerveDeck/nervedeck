@@ -766,6 +766,11 @@ mod tests {
         assert!(LUCIDE.windows(2).all(|w| w[0].0 < w[1].0));
         assert!(lucide_svg("mic").is_some_and(|s| s.contains("currentColor")));
         assert!(lucide_svg("no-such-icon").is_none());
+        // Lucide 1.0 removed these; saved profiles still use them.
+        for name in ["chrome", "codepen", "codesandbox", "dribbble", "facebook", "figma", "framer", "github", "gitlab", "instagram",
+            "linkedin", "pocket", "rail-symbol", "slack", "trello", "twitch", "twitter", "youtube"] {
+            assert!(lucide_svg(name).is_some_and(|s| s.contains("currentColor")), "{name}");
+        }
     }
 
     #[test]
