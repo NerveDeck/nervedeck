@@ -16,7 +16,7 @@ async function until(what, test, ms = 6000) {
   throw new Error(`waited ${ms} ms for ${what}`);
 }
 
-/// What a fake plugin's device wrote down. `next` waits for the next entry called `what` after the last
+/// What a fake plugin's device (or the window under the real menu) wrote down. `next` waits for the next entry called `what` after the last
 /// one it returned.
 function device(name) {
   let read = 0;
@@ -58,7 +58,24 @@ const host = spawn(app, ["--autostart"], { stdio: ["ignore", log, log] });
 let left = null;
 host.on("exit", (code, signal) => { left = code ?? signal; });
 
+/// The real menu's own log: the SDK writes it into the plugin's folder.
+const radialLog = () => {
+  const file = join(process.env.NERVEDECK_HOME, "plugins/com.nervedeck.radial/logs/com.nervedeck.radial.0.log");
+  return existsSync(file) ? readFileSync(file, "utf8") : "";
+};
+
 const t = {
+  /// The mouse and the keyboard: poke/src/main.rs.
+  poke: (what) => execFileSync(process.env.E2E_POKE, what.split(" ")),
+  /// The window a menu is opened over, once it is there.
+  async under(...args) {
+    const child = spawn("python3", [join(import.meta.dirname, "under.py"), ...args], { stdio: ["ignore", log, log], env: { ...process.env, GDK_BACKEND: "wayland" } });
+    const it = device("under");
+    await until("the window under the menu", () => it.all().some((e) => e.what === "focus" && e.on), 8000);
+    return { ...it, close: () => child.kill() };
+  },
+  picture: (name) => execFileSync("spectacle", ["-b", "-n", "-f", "-o", `${E2E}/${name}.png`], { stdio: "ignore", env: { ...process.env, QT_QPA_PLATFORM: "wayland" } }),
+  radialLog,
   E2E, home: process.env.NERVEDECK_HOME, sleep, until, phone,
   menu: device("radial"), deck: device("deck"),
   mode: (m) => writeFileSync(`${E2E}/mode`, m),

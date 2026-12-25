@@ -1,0 +1,17 @@
+[package]
+name = "poke"
+version = "0.0.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "Mouse and keyboard for the hidden desktop of scripts/e2e"
+
+# A workspace of its own: its libraries must not decide which versions the app ships.
+[workspace]
+
+[dependencies]
+wayland-client = "0.31"
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+
+[profile.dev]
+debug = false

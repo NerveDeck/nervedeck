@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { real } from "./real.mjs";
 
 const key = (id, label, action_type, inputs = {}) => ({ id, label, icon: "play", kind: { type: "key", plugin: "nervedeck-actions", action_type, inputs } });
 /// A key that writes `word` into the file `ran` of the scenario.
@@ -28,6 +29,8 @@ async function opens(t) {
 }
 
 export const scenarios = {
+  ...real,
+
   /// A new user installs the menu: there is a ring to start with, and choosing runs.
   first_menu: {
     async steps(t) {

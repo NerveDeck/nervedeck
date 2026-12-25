@@ -4,12 +4,16 @@
 //
 //   node scripts/e2e/run.mjs [--keep] [scenario …]      builds the app first; --keep leaves the folders
 //
+// The scenarios called `radial…` (real.mjs) run the real menu, the plugin of the sibling checkout
+// ../nervedeck-plugins, with a mouse on a hidden screen (poke/), over a window that writes down what reaches
+// it (under.py, needs GTK for Python). Without that checkout they are left out.
+//
 // Nothing of the real desktop is touched: a sandbox has no input devices, no USB, no network, a desktop
 // and a D-Bus of its own, every file outside its folder is read-only, and the real NerveDeck's data is not
 // there at all. That is also its limit: with no input devices, a shortcut can't be pressed. What becomes
 // of the keys is tested in on_demand.rs and nervedeck-input.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,15 +21,23 @@ import { scenarios } from "./scenarios.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../..");
-const BIN = { app: join(ROOT, "target/debug/nervedeck-app"), phone: join(ROOT, "target/fake-phone/debug/fake-phone") };
+const PLUGINS = resolve(ROOT, "../nervedeck-plugins");
+const BIN = {
+  app: join(ROOT, "target/debug/nervedeck-app"), phone: join(ROOT, "target/fake-phone/debug/fake-phone"),
+  poke: join(ROOT, "target/poke/debug/poke"), radial: join(PLUGINS, "target/debug/radial"),
+};
 const LIMIT_S = 50;
 
 const args = process.argv.slice(2);
 const keep = args.includes("--keep");
-const names = args.filter((a) => !a.startsWith("--"));
+let names = args.filter((a) => !a.startsWith("--"));
 for (const n of names) if (!scenarios[n]) throw new Error(`no scenario '${n}'; there are ${Object.keys(scenarios).join(", ")}`);
-for (const build of [["-p", "nervedeck-app"], ["--manifest-path", join(HERE, "fake-phone/Cargo.toml"), "--target-dir", join(ROOT, "target/fake-phone")]]) {
-  const { status, stderr } = spawnSync("cargo", ["build", "-q", ...build], { cwd: ROOT, encoding: "utf8" });
+if (!names.length) names = Object.keys(scenarios).filter((n) => !scenarios[n].real || existsSync(join(PLUGINS, "radial")));
+const tool = (name) => ["--manifest-path", join(HERE, name, "Cargo.toml"), "--target-dir", join(ROOT, "target", name)];
+const builds = [[ROOT, "-p", "nervedeck-app"], [ROOT, ...tool("fake-phone")]];
+if (names.some((n) => scenarios[n].real)) builds.push([ROOT, ...tool("poke")], [PLUGINS, "-p", "radial"]);
+for (const [cwd, ...build] of builds) {
+  const { status, stderr } = spawnSync("cargo", ["build", "-q", ...build], { cwd, encoding: "utf8" });
   if (status !== 0) throw new Error(`the build failed\n${stderr}`);
 }
 
@@ -43,6 +55,15 @@ function plugin(dir, uuid, name, devices) {
   return { id: `oa-${uuid.replaceAll(".", "-")}`, name, dir: to, unpacked: true };
 }
 
+/// The real menu, as its package has it.
+function radial(dir) {
+  const from = join(PLUGINS, "radial"), to = join(dir, "plugins/com.nervedeck.radial");
+  mkdirSync(join(to, "bin"), { recursive: true });
+  for (const part of ["manifest.json", "icons"]) cpSync(join(from, part), join(to, part), { recursive: true });
+  symlinkSync(BIN.radial, join(to, "bin/radial-linux"));
+  return { id: "oa-com-nervedeck-radial", name: "Radial Menu", dir: to, unpacked: true };
+}
+
 function run(name) {
   const dir = mkdtempSync(join(tmpdir(), "nd-e2e-"));
   const home = join(dir, "home");
@@ -52,19 +73,21 @@ function run(name) {
     writeFileSync(join(home, file), typeof data === "string" || Buffer.isBuffer(data) ? data : JSON.stringify(data));
   };
   write("settings.json", { language: "en", start_minimized: true, terms_accepted: { version: "2026-12-19" }, onboarding_done: true, first_run_done: true, controlApi: { enabled: true } });
-  const { setup, menu = true } = scenarios[name];
-  const plugins = menu ? [plugin(home, "com.nervedeck.radial", "Fake Radial", { HostLayouts: ["radial"], OnDemand: true })] : [];
+  const { setup, menu = true, real, screens = 1 } = scenarios[name];
+  const plugins = real ? [radial(home)] : menu ? [plugin(home, "com.nervedeck.radial", "Fake Radial", { HostLayouts: ["radial"], OnDemand: true })] : [];
   setup?.({ dir, home, write, plugins, plugin: (...a) => plugins.push(plugin(home, ...a)), phone: BIN.phone });
   write("plugin-registry.json", plugins);
   writeFileSync(join(dir, "mode"), "stay");
 
   const own = [HERE, dirname(BIN.app), dirname(BIN.phone), dir];
   const env = {
-    E2E: dir, E2E_APP: BIN.app, E2E_PHONE: BIN.phone, NERVEDECK_HOME: home, RUST_LOG: "info,zbus=warn,tracing=warn", XDG_RUNTIME_DIR: join(dir, "run"), KDE_FULL_SESSION: "",
+    E2E: dir, E2E_APP: BIN.app, E2E_PHONE: BIN.phone, E2E_POKE: BIN.poke, KWIN_WAYLAND_NO_PERMISSION_CHECKS: "1", KWIN_SCREENSHOT_NO_PERMISSION_CHECKS: "1", NERVEDECK_HOME: home, RUST_LOG: "info,zbus=warn,tracing=warn", XDG_RUNTIME_DIR: join(dir, "run"), KDE_FULL_SESSION: "",
     XDG_CONFIG_HOME: join(dir, "xdg/config"), XDG_CACHE_HOME: join(dir, "xdg/cache"), XDG_DATA_HOME: join(dir, "xdg/data"),
   };
   const box = [
     "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/run", "--tmpfs", "/tmp",
+    // KWin puts XWayland's socket there, but does not make the folder.
+    "--perms", "1777", "--dir", "/tmp/.X11-unix",
     ...(existsSync("/dev/dri") ? ["--dev-bind", "/dev/dri", "/dev/dri"] : []),
     ...(existsSync(join(homedir(), ".config/NerveDeck")) ? ["--tmpfs", join(homedir(), ".config/NerveDeck")] : []),
     ...own.flatMap((d) => [d === dir ? "--bind" : "--ro-bind", d, d]),
@@ -73,11 +96,13 @@ function run(name) {
     ...Object.entries(env).flatMap(([k, v]) => ["--setenv", k, v]),
   ];
   writeFileSync(join(dir, "inside.sh"), `#!/bin/sh\nexec "${process.execPath}" "${join(HERE, "inside.mjs")}" ${name} > "${dir}/out" 2>&1\n`, { mode: 0o755 });
-  const kwin = ["kwin_wayland", "--virtual", "--no-lockscreen", "--no-global-shortcuts", "--width", "1300", "--height", "1000", "--socket", "nd-e2e", "--exit-with-session", join(dir, "inside.sh")];
+  const kwin = ["kwin_wayland", "--virtual", "--no-lockscreen", "--no-global-shortcuts", "--width", "1300", "--height", "1000", "--socket", "nd-e2e", ...(real ? ["--xwayland", "--output-count", String(screens)] : []), "--exit-with-session", join(dir, "inside.sh")];
   const started = Date.now();
+  const desktop = openSync(join(dir, "desktop.log"), "w");
   return new Promise((done) => {
-    const child = spawn("timeout", ["-k", "3", String(LIMIT_S), "bwrap", ...box, "dbus-run-session", "--", ...kwin], { stdio: "ignore" });
+    const child = spawn("timeout", ["-k", "3", String(LIMIT_S), "bwrap", ...box, "dbus-run-session", "--", ...kwin], { stdio: ["ignore", desktop, desktop] });
     child.on("exit", () => {
+      if (keep && real) console.log(`       pictures: ${dir}/*.png`);
       const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : "");
       const out = read("out").trim();
       const ok = out.endsWith("PASSED");
@@ -90,5 +115,5 @@ function run(name) {
   });
 }
 
-const results = await Promise.all((names.length ? names : Object.keys(scenarios)).map(run));
+const results = await Promise.all(names.map(run));
 process.exit(results.every(Boolean) ? 0 : 1);

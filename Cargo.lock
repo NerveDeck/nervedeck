@@ -3746,8 +3746,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tray-icon 0.28.0",
- "wayland-client",
- "wayland-protocols-plasma",
  "windows-sys 0.59.0",
  "zbus 5.19.0",
 ]

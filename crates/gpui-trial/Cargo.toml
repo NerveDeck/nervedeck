@@ -42,8 +42,3 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
-
-# examples/poke.rs: mouse and keyboard for a hidden test session.
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-wayland-client           = "0.31"
-wayland-protocols-plasma = { version = "0.3", features = ["client"] }
