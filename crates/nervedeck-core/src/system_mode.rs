@@ -24,7 +24,7 @@ mod os {
     pub fn watch(on_mode: super::OnMode) {
         let spawned = std::thread::Builder::new().name("system-mode".into()).spawn(move || {
             if let Err(e) = run(on_mode) {
-                log::info!("The system's dark or light setting can't be read ({e:#}); dark is assumed");
+                log::warn!("The system's dark or light setting can't be watched: {e:#}");
             }
         });
         if let Err(e) = spawned {
@@ -44,16 +44,16 @@ mod os {
             .build();
         // Listening starts before the first answer, so a change in between is not lost.
         let changes = zbus::blocking::MessageIterator::for_match_rule(rule, bus, Some(8))?;
-        let first = ask(bus);
-        if let Ok(dark) = first {
-            on_mode(dark);
+        match ask(bus) {
+            Ok(dark) => on_mode(dark),
+            Err(e) => log::info!("The desktop portal does not say dark or light ({e:#})"),
         }
         for change in changes {
             if let Some(dark) = change.ok().and_then(|m| m.body().deserialize::<(String, String, OwnedValue)>().ok()).and_then(|(_, _, v)| dark(&v)) {
                 on_mode(dark);
             }
         }
-        first.map(|_| ())
+        Ok(())
     }
 
     fn ask(bus: &zbus::blocking::Connection) -> anyhow::Result<bool> {

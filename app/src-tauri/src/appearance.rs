@@ -67,9 +67,10 @@ fn change(app: &AppHandle, set: impl FnOnce(&mut Mode)) {
         let mut mode = MODE.lock().unwrap_or_else(|e| e.into_inner());
         let before = mode.dark();
         set(&mut mode);
-        mode.dark() != before
+        (mode.dark() != before).then_some(mode.dark())
     };
-    if turned {
+    if let Some(dark) = turned {
+        log::info!("This PC is {} now", if dark { "dark" } else { "light" });
         crate::phone_push::look_all(app);
         crate::deck_views::refresh_ink(app);
     }

@@ -1,0 +1,19 @@
+[package]
+name = "fake-phone"
+version = "0.0.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "A phone without a screen, for scripts/e2e: it connects like the app and prints what the host sends"
+
+# A workspace of its own: its libraries must not decide which versions the app ships.
+[workspace]
+
+[dependencies]
+# The same commit as the host's (app/src-tauri/Cargo.toml).
+nervedeck-link-client = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "cf5b47dafcc86b290a6f8e239d28e419c38f6b20" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "io-std", "io-util"] }
+
+[profile.dev]
+debug = false

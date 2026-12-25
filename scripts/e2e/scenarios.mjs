@@ -1,0 +1,208 @@
+// The scenarios of run.mjs: what is in the app's folder before it starts (`setup`, outside the sandbox)
+// and what happens (`steps`, inside it, with the tools of inside.mjs).
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const key = (id, label, action_type, inputs = {}) => ({ id, label, icon: "play", kind: { type: "key", plugin: "nervedeck-actions", action_type, inputs } });
+/// A key that writes `word` into the file `ran` of the scenario.
+const writes = (dir, id, word) => key(id, word, "run", { command: `sh -c 'echo ${word} >> ${dir}/ran'` });
+const dial = (id) => ({ id, label: "Volume", icon: "volume-2", kind: { type: "dial", plugin: "nervedeck-actions", action_type: "system-volume", inputs: {} } });
+const ran = (t) => (existsSync(`${t.E2E}/ran`) ? readFileSync(`${t.E2E}/ran`, "utf8").trim().split("\n") : []);
+const titles = (view) => view.tiles.map((x) => x.title ?? "");
+const icons = (view) => view.tiles.map((x) => x.icon?.id).filter(Boolean);
+
+/// A JPEG of one grey pixel, and the name a chosen picture is stored under.
+const JPEG = Buffer.from("/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==", "base64");
+const JPEG_HASH = createHash("sha256").update(JPEG).digest("hex");
+
+/// The menu still works: it opens and closes.
+async function opens(t) {
+  t.mode("stay");
+  t.overlay();
+  assert.equal((await t.menu.next("deck_view_open")).ok, true);
+  t.overlay("--overlay-close");
+  await t.menu.next("deck_view_close");
+}
+
+export const scenarios = {
+  /// A new user installs the menu: there is a ring to start with, and choosing runs.
+  first_menu: {
+    async steps(t) {
+      const attached = await t.menu.next("attach");
+      assert.ok(attached.ok && attached.extensions.includes("devicesOnDemand"), JSON.stringify(attached));
+      t.overlay();
+      const { params } = await t.menu.next("deck_view_open");
+      const { view } = t.menu.all().find((e) => e.what === "deck_view_open");
+      assert.equal(params.session, 1);
+      assert.equal(view.layout, "radial");
+      assert.equal(view.tiles.length, 8);
+      assert.ok(icons(view).length >= 7, "the sample ring has icons");
+      // The shortcut's second press closes, and so does the plugin's own close.
+      t.overlay();
+      assert.equal((await t.menu.next("dismiss")).payload.session, 1);
+      await t.menu.next("deck_view_close");
+      const [device] = t.json("plugin-devices.json");
+      assert.ok(device.enabled, "installing it was the choice");
+      assert.deepEqual(device.keybind.inputs, ["k:17", "k:18", "k:32"]);
+    },
+  },
+
+  /// Slow is fine up to a point; an opening that is over is refused.
+  late: {
+    async steps(t) {
+      await t.menu.next("attach");
+      t.mode("late");
+      t.overlay();
+      assert.equal((await t.menu.next("deck_view_open")).ok, true, "1.2 s is in time");
+      t.overlay("--overlay-close");
+      await t.menu.next("deck_view_close");
+      t.overlay();
+      await t.menu.next("summon");
+      t.overlay("--overlay-close");
+      const open = await t.menu.next("deck_view_open");
+      assert.equal(open.ok, false, "closed before it had opened");
+      assert.match(open.error, /over/);
+    },
+  },
+
+  crash: {
+    async steps(t) {
+      const first = await t.menu.next("attach");
+      t.mode("crash");
+      t.overlay();
+      await t.menu.next("summon");
+      assert.notEqual((await t.menu.next("attach")).pid, first.pid, "it was started again");
+      await opens(t);
+    },
+  },
+
+  hang_on_summon: {
+    async steps(t) {
+      const first = await t.menu.next("attach");
+      t.mode("hang");
+      t.overlay();
+      const { at } = await t.menu.next("summon");
+      const again = await t.menu.next("attach");
+      assert.notEqual(again.pid, first.pid);
+      assert.ok(again.at - at > 1400, `it had its time to answer: ${again.at - at} ms`);
+      await opens(t);
+    },
+  },
+
+  hang_on_dismiss: {
+    async steps(t) {
+      const first = await t.menu.next("attach");
+      t.mode("ignore");
+      t.overlay();
+      await t.menu.next("deck_view_open");
+      t.overlay("--overlay-close");
+      await t.menu.next("dismiss");
+      assert.notEqual((await t.menu.next("attach")).pid, first.pid, "its window would have stayed on the screen");
+      await opens(t);
+    },
+  },
+
+  /// The overlay of 0.6 becomes rings: the owner's two shapes, their shortcut, and what assistants may see.
+  old_overlay: {
+    setup({ dir, write }) {
+      const profile = (id, name, items, more = {}) => ({ id, name, icon: "sparkles", keybind: null, auto_open: null, placement: { mode: "cursor" }, anchored: false, hover_mode: false, items, ...more });
+      const list = [
+        profile("one", "One", [writes(dir, "a", "first")]),
+        profile("many", "Many", [...[0, 1, 2, 3, 4].map((n) => writes(dir, `k${n}`, `key${n}`)), dial("d0"), dial("d1")], { assistant: true }),
+      ];
+      for (const p of list) write(`overlay/profiles/${p.id}.json`, p);
+      write("overlay/index.json", {
+        default_profile: "one", global_keybind: { device: "keyboard", inputs: ["k:17", "k:16", "k:88"], label: "Ctrl + Shift + X", mode: "hold" },
+        profiles: list.map(({ id, name, icon, keybind, auto_open, assistant = null }) => ({ id, name, icon, keybind, auto_open, assistant })),
+      });
+    },
+    async steps(t) {
+      await t.menu.next("attach");
+      const [device] = t.json("plugin-devices.json");
+      assert.deepEqual([device.keybind.inputs, device.keybind.mode, device.deck_default], [["k:17", "k:16", "k:88"], "hold", "one"]);
+      const rings = t.json("deck_profiles.json").filter((p) => p.type === "radial");
+      assert.deepEqual(rings.map((p) => p.id), ["one", "many"], "and no sample ring next to them");
+      assert.ok(existsSync(join(t.home, "overlay/profiles/many.json")), "the old files stay");
+
+      t.mode("choose 0");
+      t.overlay();
+      await t.until("the default profile's key", () => ran(t).at(-1) === "first");
+      await t.menu.next("deck_view_close");
+      t.mode("choose 2");
+      t.overlay("--overlay", "--profile=many");
+      const { view } = await t.menu.next("deck_view_open");
+      assert.deepEqual(titles(view), ["key0", "key1", "key2", "key3", "key4", "Volume", "Volume", ""]);
+      await t.until("another profile's key", () => ran(t).at(-1) === "key2");
+      await t.menu.next("deck_view_close");
+
+      assert.deepEqual(t.mcp("list_profiles").map((p) => p.id), ["many"], "assistants see what was opened to them");
+      assert.equal(t.mcp("list_items", { profile_id: "many" }).length, 7);
+      assert.match(t.mcp("open_overlay", { profile_id: "one" }).error, /not open to AI assistants/);
+      t.mcp("run_item", { profile_id: "many", item_id: "k4" });
+      await t.until("the assistant's key", () => ran(t).at(-1) === "key4");
+      t.mode("stay");
+      t.mcp("open_overlay", { profile_id: "many" });
+      assert.equal((await t.menu.next("deck_view_open")).view.profile, "many");
+      t.mcp("close_overlay");
+      await t.menu.next("deck_view_close");
+      assert.equal(ran(t).length, 3, "nothing ran twice");
+    },
+  },
+
+  /// Hardware next to a menu: always on, its keys run, its background is the picture chosen for it.
+  deck: {
+    setup({ dir, write, plugin }) {
+      plugin("com.example.deck", "Fake Deck", { Layouts: [{ id: "keys3x2", label: "Mini", matrix: [["key", "key", "key"], ["key", "key", "key"]], screen: { w: 320, h: 240 } }] });
+      const type = "oa-com-example-deck:keys3x2";
+      write("plugin-devices.json", [{ id: "oa-com-example-deck:deck", plugin: "oa-com-example-deck", device_id: "deck", profile_type: type, label: "Fake Deck", enabled: true, background: JPEG_HASH }]);
+      write(`device_backgrounds/${JPEG_HASH}.jpg`, JPEG);
+      write("deck_profiles.json", [{ id: "hw", name: "Hardware", type, show_labels: true, slices: [writes(dir, "h0", "deck")] }]);
+    },
+    async steps(t) {
+      assert.equal((await t.deck.next("deck_view_open")).view.profile, "hw");
+      await t.until("the deck's key", () => ran(t).at(-1) === "deck");
+      const background = await t.until("its background", () => t.deck.all().find((e) => e.what === "background"));
+      assert.deepEqual([background.payload, background.assets], [{ full: { id: JPEG_HASH }, strip: null }, [JPEG_HASH]]);
+      await opens(t);
+      assert.equal(t.menu.all().find((e) => e.what === "deck_view_open").view.profiles.some((p) => p.id === "hw"), false, "a menu only shows rings");
+    },
+  },
+
+  /// A phone, with and without dark mode on the PC: the look it is told and its icons change together.
+  phone: {
+    setup({ dir, write, phone }) {
+      const [key, host] = [0, 1].map(() => JSON.parse(execFileSync(phone, ["key"], { encoding: "utf8" })));
+      write("phone-key", key.private);
+      write("link-key", host.private); // the app makes one when a phone first connects
+      write("approved-clients.json", [{ id: "p1", token: "", public_key: key.public, label: "Fake phone", approved_at: "1", phone_id: "fake-phone-0001", background: JPEG_HASH }]);
+      write(`phone_backgrounds/${JPEG_HASH}.jpg`, JPEG);
+      write("deck_profiles.json", [{ id: "grid", name: "Grid", type: "grid", show_labels: true, slices: [writes(dir, "g0", "phone")] }]);
+    },
+    async steps(t) {
+      await t.menu.next("attach");
+      const phone = t.phone(readFileSync(join(t.home, "phone-key"), "utf8"));
+      const theme = await phone.next("its look", (e) => e.event === "theme");
+      assert.deepEqual([theme.payload.id, theme.payload.background], ["nervedeck-dark", JPEG_HASH]);
+      await t.until("its picture", () => phone.got.some((e) => e.asset === JPEG_HASH));
+
+      phone.send("deck_view_open", { cols: 4, rows: 2 });
+      const { answer } = await phone.next("its deck", (e) => e.answer);
+      const view = answer.view ?? answer;
+      assert.deepEqual([view.profile, view.profiles.map((p) => p.id), titles(view)[0]], ["grid", ["grid"], "phone"], "a phone is not offered the menu's ring");
+      for (const event of ["keyDown", "keyUp"]) phone.send("deck_view_intent", { event, payload: { coordinates: { column: 0, row: 0 } } });
+      await t.until("the phone's key", () => ran(t).at(-1) === "phone");
+
+      t.system(false);
+      assert.equal((await phone.next("the light look", (e) => e.event === "theme")).payload.id, "nervedeck-light");
+      const light = await phone.next("its deck in dark ink", (e) => e.event === "deck-view" && icons(e.payload.view ?? e.payload)[0] !== icons(view)[0]);
+      assert.equal(icons(light.payload.view ?? light.payload).length, icons(view).length);
+      t.system(true);
+      assert.equal((await phone.next("the dark look", (e) => e.event === "theme")).payload.id, "nervedeck-dark");
+      await phone.next("its deck in light ink again", (e) => e.event === "deck-view" && icons(e.payload.view ?? e.payload)[0] === icons(view)[0]);
+      phone.close();
+    },
+  },
+};
