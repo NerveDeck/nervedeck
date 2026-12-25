@@ -3,8 +3,9 @@
 //! A client is a dumb terminal: it shows what the host sends and sends back what the user does. So
 //! the state a phone used to *ask* for is pushed instead, when it connects and whenever it changes:
 //!
-//! * `theme`: the theme's id, version, preset and the phone spec (`phone.json`), then the images
-//!   the phone does not keep (named by their SHA-256, as asset frames sent just before the event);
+//! * `theme`: which of the phone's two built-in looks to show (this PC's mode, `appearance`) and the
+//!   picture chosen for this phone in Devices, named by its SHA-256 and sent as an asset frame just
+//!   before the event when the phone does not keep it;
 //! * `power-info`: this PC's adapters, for Wake-on-LAN.
 //!
 //! The phone says what it keeps in its hello (`have`), so an image it has is never sent again.
@@ -37,7 +38,7 @@ pub fn have_of(device: &str) -> HashSet<String> {
 /// A connection of `device` opened in push mode: send it its state.
 pub fn session_opened(app: &AppHandle, device: &str, have: Vec<String>) {
     devices().lock().unwrap().insert(device.to_owned(), have.into_iter().collect());
-    theme(app, device);
+    look(app, device);
     power_info(app, device);
 }
 
@@ -54,58 +55,40 @@ fn send_event(app: &AppHandle, device: &str, event: &str, payload: Value) {
     app.state::<Arc<WebClients>>().send_to(device, &frame);
 }
 
-/// The phone's theme: the spec, the images it lacks, then the event naming them.
-pub fn theme(app: &AppHandle, device: &str) {
-    let (app, device) = (app.clone(), device.to_owned());
-    spawn(async move {
-        let settings = nervedeck_core::config::settings_json();
-        let background = web_clients::load_approved().into_iter().find(|c| c.id == device).and_then(|c| c.background);
-        let mut payload = crate::phone_theme::phone_theme(&settings, background.as_deref());
-        let mut images: Vec<(String, Vec<u8>)> = Vec::new();
-        if let Some(id) = payload["id"].as_str().map(str::to_owned) {
-            // A built-in theme has no phone counterpart: the phone has it built in.
-            if let Ok(answer) = crate::phone_theme::phone_theme_spec(id.clone()).await {
-                payload["spec"] = answer["spec"].clone();
-                let mut seen = HashSet::new();
-                for (url, sha) in crate::phone_theme::phone_spec_images(&answer["spec"]) {
-                    if !seen.insert(sha.clone()) || have_of(&device).contains(&sha) {
-                        continue;
-                    }
-                    match crate::phone_theme::phone_theme_image_bytes(id.clone(), url).await {
-                        Ok((sha, bytes)) => images.push((sha, bytes)),
-                        Err(e) => log::warn!("phone theme {id}: image not sent: {e}"),
-                    }
-                }
-            }
-        }
-        if let Some(hash) = background.as_deref() {
-            if !have_of(&device).contains(hash) {
-                if let Some(bytes) = crate::cmd_system::read_phone_background(hash) {
-                    images.push((hash.to_owned(), bytes));
-                }
-            }
-        }
-        let clients = app.state::<Arc<WebClients>>();
-        // The images go as their own frames, then the event, all on the raw channel so they keep
-        // their order (the phone has every image before it applies the theme).
-        for (name, bytes) in &images {
-            if let Some(frame) = binary::asset(name, false, bytes) {
-                clients.send_bytes_to(&device, &frame);
-            }
-            devices().lock().unwrap().get_mut(&device).map(|h| h.insert(name.clone()));
-        }
-        let frame = json!({ "event": "theme", "payload": payload }).to_string();
-        if let Some(bundle) = binary::event_with_assets(&frame, &[]) {
-            clients.send_bytes_to(&device, &bundle);
-        }
-    });
+/// The `theme` event. Always one of the two looks every phone has built in, never one that follows the
+/// phone's own setting: the icons are drawn for this PC's mode, so the keys behind them must be too.
+fn look_of(dark: bool, background: Option<&str>) -> Value {
+    let id = if dark { "nervedeck-dark" } else { "nervedeck-light" };
+    json!({ "event": "theme", "payload": { "id": id, "version": null, "preset": null, "background": background } })
 }
 
-/// Every push device gets the (changed) theme.
-pub fn theme_all(app: &AppHandle, _settings: &Value) {
-    let ids: Vec<String> = devices().lock().unwrap().keys().cloned().collect();
-    for id in ids {
-        theme(app, &id);
+/// Tell `device` its look.
+pub fn look(app: &AppHandle, device: &str) {
+    let background = web_clients::load_approved().into_iter().find(|c| c.id == device).and_then(|c| c.background);
+    let frame = look_of(crate::appearance::is_dark(), background.as_deref()).to_string();
+    let clients = app.state::<Arc<WebClients>>();
+    if !is_push(device) {
+        clients.send_to(device, &frame);
+        return;
+    }
+    // The picture goes as a frame of its own, then the event, both on the raw channel so they keep
+    // their order (the phone has the picture before it shows it).
+    if let Some(hash) = background.filter(|h| !have_of(device).contains(h)) {
+        if let Some(picture) = crate::cmd_system::read_phone_background(&hash).and_then(|bytes| binary::asset(&hash, false, &bytes)) {
+            clients.send_bytes_to(device, &picture);
+            devices().lock().unwrap().get_mut(device).map(|have| have.insert(hash));
+        }
+    }
+    if let Some(event) = binary::event_with_assets(&frame, &[]) {
+        clients.send_bytes_to(device, &event);
+    }
+}
+
+/// Tell every connected phone its look: this PC's mode changed.
+pub fn look_all(app: &AppHandle) {
+    let Some(clients) = app.try_state::<Arc<WebClients>>() else { return };
+    for device in clients.connected() {
+        look(app, &device);
     }
 }
 
@@ -116,4 +99,15 @@ pub fn power_info(app: &AppHandle, device: &str) {
         let adapters = tokio::task::spawn_blocking(crate::wake::adapters).await.unwrap_or_default();
         send_event(&app, &device, "power-info", json!({ "adapters": adapters }));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_phone_is_told_one_of_its_two_looks_and_its_own_picture() {
+        let look = super::look_of(false, Some("ab"));
+        assert_eq!((look["event"].as_str(), look["payload"]["id"].as_str(), look["payload"]["background"].as_str()), (Some("theme"), Some("nervedeck-light"), Some("ab")));
+        let look = super::look_of(true, None);
+        assert!(look["payload"]["id"] == "nervedeck-dark" && look["payload"]["background"].is_null());
+    }
 }

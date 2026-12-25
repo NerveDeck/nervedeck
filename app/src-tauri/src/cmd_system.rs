@@ -66,7 +66,7 @@ pub fn set_plugin_device_deck(device: String, profiles: Option<Vec<String>>, def
 }
 
 /// A hardware device's own background: `which` is `full` (its whole display) or `strip` (its display
-/// strip alone); `data` the picked image (base64), or None to go back to the theme's / none.
+/// strip alone); `data` the picked image (base64), or None to take it away.
 #[tauri::command]
 pub fn set_plugin_device_background(device: String, which: String, data: Option<String>, app: AppHandle) -> Result<(), String> {
     let which = crate::device_backgrounds::Which::parse(&which).ok_or("which must be full or strip")?;
@@ -109,7 +109,7 @@ pub fn read_phone_background(hash: &str) -> Option<Vec<u8>> {
 }
 
 /// Devices → a phone → Background. `data`: a JPEG (base64; the config window crops and resizes
-/// it), or None for the theme's background. Sent to the phone at once (its `theme` event).
+/// it), or None for no picture. Sent to the phone at once (its `theme` event).
 #[tauri::command]
 pub fn set_device_background(client_id: String, data: Option<String>, app: AppHandle) -> Result<(), String> {
     use base64::Engine as _;
@@ -138,11 +138,11 @@ pub fn set_device_background(client_id: String, data: Option<String>, app: AppHa
             }
         }
     }
-    crate::phone_theme::push_phone_theme(&app, &nervedeck_core::config::settings_json());
+    crate::phone_push::look(&app, &client_id);
     Ok(())
 }
 
-/// The background a phone has (a `data:` URL for the Devices preview), or None for the theme's.
+/// The background a phone has (a `data:` URL for the Devices preview), if it has one.
 #[tauri::command]
 pub fn get_device_background(client_id: String) -> Option<String> {
     use base64::Engine as _;

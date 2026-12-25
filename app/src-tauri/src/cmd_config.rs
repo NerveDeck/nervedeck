@@ -19,7 +19,7 @@ pub fn get_profiles() -> Result<String, String> {
 
 /// Write settings (editor UI prefs) to disk. Triggers no longer live here, so
 /// this does not re-arm anything. Broadcasts "settings-changed" so every open
-/// window can live-apply changes like the UI theme.
+/// window can live-apply changes.
 #[tauri::command]
 pub fn save_settings(text: String, app: AppHandle) -> Result<(), String> {
     config::write_settings(&text).map_err(|e| e.to_string())?;
@@ -29,7 +29,7 @@ pub fn save_settings(text: String, app: AppHandle) -> Result<(), String> {
         crate::app_log::apply_settings(&v);
         crate::control_api::apply_settings(&app, &v);
         crate::control_gateway::apply_settings(&app, &v);
-        crate::phone_theme::broadcast_phone_theme(&app, &v);
+        crate::appearance::apply_settings(&app, &v);
         let _ = plugin_host::bus_emit(&app, "settings-changed", v);
     }
     Ok(())

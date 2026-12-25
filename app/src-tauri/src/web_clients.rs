@@ -38,7 +38,7 @@ pub struct ApprovedClient {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permissions: Option<Permissions>,
     /// Devices → the phone → Background: the SHA-256 of its own background image
-    /// (`phone_backgrounds/<hash>.jpg`). None = the theme's.
+    /// (`phone_backgrounds/<hash>.jpg`), if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
     /// The phone's screen in dp as it last reported it (`set_device_info`), so Devices can draw
@@ -273,16 +273,12 @@ impl WebClients {
         serde_json::json!({ "approved": approved_json, "pending": pending_json })
     }
 
-    /// Send `frame(client id)` to every open connection (each phone gets its own; None = skip it).
-    pub fn send_each(&self, frame: impl Fn(&str) -> Option<String>) {
-        for conn in self.live.lock().unwrap().values() {
-            if let Some(text) = frame(&conn.client_id) {
-                let _ = conn.out.send(text);
-            }
-        }
+    /// The devices connected now, each once.
+    pub fn connected(&self) -> std::collections::BTreeSet<String> {
+        self.live.lock().unwrap().values().map(|c| c.client_id.clone()).collect()
     }
 
-    /// Devices → phone `id` → Background (`hash` of its image, None = the theme's). Returns the
+    /// Devices → phone `id` → Background (`hash` of its image, None for no picture). Returns the
     /// hash it had, so the caller can drop that image when nothing uses it any more.
     pub fn set_background(&self, id: &str, hash: Option<String>) -> Option<Option<String>> {
         let mut list = load_approved();

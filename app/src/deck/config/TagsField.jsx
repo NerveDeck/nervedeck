@@ -17,7 +17,7 @@ export function LayoutSelect() {
   const d = strings.deck;
   // The deck types the host provides: a profile's type decides which kinds it holds (an item the
   // type doesn't support stays in the file, shown disabled, so changing the type loses nothing).
-  const deckTypes = useProfileTypes().filter((t) => t.surface === "deck");
+  const deckTypes = useProfileTypes();
   if (deckTypes.length <= 1) return <span className="text-sm text-muted-foreground">{d.profile_types[profileType(profile)] ?? profileType(profile)}</span>;
   return (
     <NativeSelect aria-label={d.profile_type_label} value={profileType(profile)}

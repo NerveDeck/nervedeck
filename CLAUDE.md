@@ -65,18 +65,16 @@ this repo.
 
 ## Profile state: one processed snapshot, clients are pointers
 
-The host keeps **one processed copy of every profile** (`deck_views.rs`: `Snap` for deck profiles,
-`OverlayProcessed` for overlay ones), built by the one resolver in `nervedeck_core::deck_view`
+The host keeps **one processed copy of every profile** (`Snap` in `deck_views.rs`), built by the one resolver in `nervedeck_core::deck_view`
 (`process_profile`, `resolve_slice_view`). A processed profile has a page per container (the profile,
 each folder, each dial slot); every tile on it is final: title already filtered by the Show title
 switches of the container and the item, icon, error, slider, a dial slot's window and position.
-It is rebuilt when the profile is saved (`on_profiles`, `on_overlay_profile`) or the live state of an
+It is rebuilt when the profile is saved (`on_profiles`) or the live state of an
 instance in it changes (`on_state`), and only a result that differs is sent.
 
-A **client** (overlay window, phone, plugin device, the editors' canvases) holds only a pointer: its
+A **client** (phone, plugin device, a menu among them, the editor's canvas) holds only a pointer: its
 active profile (and open folder or slot), the grid it reported, its lock. It reads its page of the
-snapshot and is sent changes to it. The editors' canvases are clients too (`deck_preview_open`,
-`overlay_view_open`); editing is a separate pipeline (save the profile, and the new page arrives like
+snapshot and is sent changes to it. The editor's canvas is a client too (`deck_preview_open`); editing is a separate pipeline (save the profile, and the new page arrives like
 any other change). **No client resolves anything**: no title rule, no Show title logic, no slot or
 folder handling in JS or in a device plugin: if a drawing needs it, the host's tile carries it.
 A client's own state (a wheel's selected action, a stack's current dial, its profile, folder, lock) is
@@ -84,17 +82,25 @@ never part of the snapshot and never reaches another client: the processed slot 
 a device is sent all of them (`dial.all`) and keeps what is in front itself, telling the host only which
 action to run (`dial_item`); the editor's canvas shows the first (`apply_pos`). A preview is never linked to a device.
 
-## Overlay: one behaviour, themes only change the look
+## Menus: devices on demand
 
-The overlay is a device like any other: a mouse button on a key is key down / up, a folder opens a
-new wheel, a dial opens as a knob (`app/src/overlay/runtime/dialface.js`) that the mouse wheel turns
-and the middle button presses (relative only: the pointer never picks a value). There is one dial.
-A theme restyles it (its colours, the `.nd-dial*` classes) and never changes what anything does:
-no theme field may switch behaviour or pick between kinds of control.
+The host draws no menu. A menu (the radial one, `nervedeck-plugins`) is a plugin's device that is only there
+when asked for (`"OnDemand": true`, the protocol is `nervedeck_protocol::device::on_demand`). It shows profiles
+like any other device; the profile type `radial` is the host's own, so a ring belongs to no plugin.
+
+- **The host owns the shortcut and the keyboard, the plugin owns the window.** `on_demand.rs` is one opening, from
+  the shortcut to the last released key; `menu.rs` connects it to the app. Placing, drawing, hovering and giving
+  the focus back are the plugin's.
+- **The keys are always released.** Every way an opening can end goes through `Sessions::end`, which lets go of the
+  keys first. A plugin that does not answer is restarted.
+- A plugin only gets the menu's own keys, and only while its menu is open. The hooks run only while a menu's
+  shortcut is armed or one is being recorded.
+- What is chosen runs in the window the menu was opened over, after the focus is back there.
+- The names `open_overlay`, `close_overlay` and `nervedeck-app --overlay…` are public and stay.
 
 ## Signals (context for profile rules)
 
-What decides which overlay or deck profile opens is data, not a fixed struct: **signals**
+What decides which profile a device shows is data, not a fixed struct: **signals**
 (`crates/nervedeck-events`). The OS ones are `core.window.app` / `.title` / `.state`
 (`sources.rs`, on `nervedeck-os`); a plugin declares its own in its manifest
 (`signals`) and reports them with `signal` / `signal_clear` frames (`nervedeck-sdk`
@@ -108,22 +114,26 @@ or none (never reported, cleared, plugin not running): a rule never holds on "no
   behind it is not a signal. Sources run only while a rule uses them (`signals::update`).
 - Each device re-picks its profile among its own when a signal changes (`deck_views::on_signals`)
   and is told only when its pick moved; a lock holds, and a manual switch holds until the pick
-  changes. The overlay matches its rules in memory as it opens, against the bus's last values.
+  changes. A menu matches its rules in memory as it opens, against the bus's last
+  values, and keeps its profile until it closes.
 - Signal ids are `<namespace>.<name>`, never tied to a plugin id (plugins ship per OS); `core.` is
   ours. A plugin must not report values outside its declared `enum` options; the host drops them.
 - A signal read from the OS belongs in `nervedeck-events::sources` (one source, one place), not in a
-  rule's matcher or in the engine.
+  rule's matcher or in a device's code.
 
 ## Icons
 
-Every screen that draws a tile or overlay item gets a **processed image**, never a ref: the host
+Every screen that draws a tile gets a **processed image**, never a ref: the host
 (`crates/nervedeck-icons`, `app/src-tauri/src/icon_assets.rs`) renders Lucide/SVG live in the ink the
 screen needs and processes every imported image once (a PNG atlas: frames side by side, GIF is the only
 animation, 20 frames max). A file whose glyph is drawn small, with room for a title (Stream Deck key art), is
 sent as its glyph, sized like a Lucide icon, and a plain white or black one is redrawn where it would vanish; what a
 plugin pushes as it runs keeps its own framing. Screens draw descriptors (`app/src/lib/iconImage.js`, the phone's `AtlasIcon`);
 do not add ref/format/tint logic to a consumer. New import paths go through `save_custom_icon`.
-The ink of the overlay and the phone decks is the theme's `colors."icon-ink"` (a preset may override it), read by the host (`icon_assets::theme_ink`); a screen never reports or sends one. The overlay/deck editor previews keep their own ink.
+There are no themes. A Lucide icon is drawn in white on a plugin's device (`KEY_INK`) and in the ink of this PC's mode on a
+phone (`appearance::ink`); a screen never reports or sends an ink. **Dark or light is said once**, in `appearance.rs`: the
+`appearance` setting, where "system" is what the OS says (`nervedeck_core::system_mode`, pushed, no window needed). The phone
+is told the same mode with its `theme` event, so its keys and icons match. The editor's canvas keeps its own ink.
 The phone fetches images by id over the link's binary mode (`get_icon_assets`). The config window's chrome
 (`lib/icons.js`: picker, `Icon`, `IconWell`) still resolves refs with `get_icons_for_refs`.
 
@@ -131,5 +141,5 @@ The phone fetches images by id over the link's binary mode (`get_icon_assets`). 
 
 NerveDeck ships no API keys, OAuth client IDs or secrets and runs no server. A feature that talks to an
 account-based service takes the user's own credential, kept in the OS credential store; nothing is baked in
-at build time. Updates come from this repository's GitHub releases (`updates.rs`), the plugin and theme
-registries from `nervedeck-registry`'s GitHub Pages.
+at build time. Updates come from this repository's GitHub releases (`updates.rs`), the plugin
+registry from `nervedeck-registry`'s GitHub Pages.

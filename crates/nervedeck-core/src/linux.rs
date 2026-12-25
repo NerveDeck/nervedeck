@@ -22,7 +22,7 @@ use std::time::Duration;
 // ── Keycode table ───────────────────────────────────────────────────────────
 
 /// (Linux evdev keycode, Windows VK, label). Every platform speaks Windows VKs
-/// (`k:<vk>` trigger ids, the overlay's key events), so this is the one
+/// (`k:<vk>` trigger ids, a menu's keys), so this is the one
 /// translation table. Left/right modifiers fold into one side-agnostic VK;
 /// the first entry per VK is the canonical key.
 pub const KEYS: &[(u16, u32, &str)] = &[
@@ -568,7 +568,7 @@ pub fn adapter_is_wired(iface: &str) -> Option<bool> {
 
 // ── D-Bus: session lock and power (logind) ──────────────────────────────────
 
-fn session_bus() -> Result<&'static zbus::blocking::Connection> {
+pub(crate) fn session_bus() -> Result<&'static zbus::blocking::Connection> {
     static BUS: OnceLock<zbus::blocking::Connection> = OnceLock::new();
     if let Some(c) = BUS.get() {
         return Ok(c);

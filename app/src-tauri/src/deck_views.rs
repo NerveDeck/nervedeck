@@ -395,15 +395,15 @@ fn emit_preview(app: &AppHandle, device: &str, view: &DeckView, ink: &str) {
     let _ = app.emit("deck-preview", json!({ "client": client, "view": preview_json(view, ink) }));
 }
 
-/// The ink of a hardware deck: its keys are lit screens, drawn on black whatever the theme is (a
-/// light theme's dark ink would be lost on them).
+/// The ink of a hardware deck: its keys are lit screens, drawn on black whatever this PC's mode is (the
+/// dark ink of light mode would be lost on them).
 const KEY_INK: &str = "#ffffff";
 
-/// The ink a device's icons are drawn in, for tiles and profile cards alike: the theme's on a
+/// The ink a device's icons are drawn in, for tiles and profile cards alike: this PC's mode's on a
 /// phone, [`KEY_INK`] on a plugin's device. What the device names (`tint`, `card_tint`) is ignored:
 /// the PC owns the ink.
 fn wire_ink(device: &str) -> (String, String) {
-    let ink = if crate::plugin_devices::record(device).is_some() { KEY_INK.to_owned() } else { crate::icon_assets::theme_ink() };
+    let ink = if crate::plugin_devices::record(device).is_some() { KEY_INK.to_owned() } else { crate::appearance::ink().to_owned() };
     (ink.clone(), ink)
 }
 
@@ -480,7 +480,7 @@ pub async fn intent_raw(app: &AppHandle, device: &str, params: &Value) -> Result
 }
 
 async fn intent_assets(app: &AppHandle, device: &str, params: &Value) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
-    // Not a deck action: the device's theme changed its icon ink. Its view is sent again, the
+    // Not a deck action: the device names another icon ink. Its view is sent again, the
     // icons re-rendered in it (their ids change with the tint, so nothing stale is reused).
     if params["intent"].as_str() == Some("set_tint") {
         return set_tint(app, device, (params["tint"].as_str(), params["card_tint"].as_str())).map(|(v, a)| (v, a));
@@ -544,7 +544,7 @@ async fn intent_assets(app: &AppHandle, device: &str, params: &Value) -> Result<
 }
 
 /// The view `entry`'s device already has, sent again as a whole, when nothing it draws changed: its
-/// ink is still the theme's (or it draws no ink at all) and a view was sent. None: rebuild it.
+/// ink is still the one it is due (or it draws no ink at all) and a view was sent. None: rebuild it.
 fn resend_if_current(entry: &mut Entry, ink: Option<&(String, String)>) -> Option<(Value, Vec<nervedeck_link_protocol::binary::Asset>)> {
     if ink.is_some_and(|ink| entry.wire_tint.as_ref() != Some(ink)) {
         return None;
@@ -555,7 +555,7 @@ fn resend_if_current(entry: &mut Entry, ink: Option<&(String, String)>) -> Optio
 }
 
 /// DEPRECATED, kept for the phones already out: a screen does not tell the PC its ink, the PC owns it
-/// (`refresh_ink` sends every device its view again when the theme changes). What the phone names is
+/// (`refresh_ink` sends every device its view again when the mode changes). What the phone names is
 /// ignored. The answer is the view the device has, rebuilt only when its ink really is another one.
 fn set_tint(app: &AppHandle, device: &str, _tint: (Option<&str>, Option<&str>)) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
     {
@@ -584,7 +584,7 @@ fn set_tint(app: &AppHandle, device: &str, _tint: (Option<&str>, Option<&str>)) 
     Ok((json!({ "view": wired }), assets))
 }
 
-/// The theme changed: every open atlas device whose icons are drawn in another ink gets its view again.
+/// This PC's mode changed: every open atlas device whose icons are drawn in another ink gets its view again.
 pub fn refresh_ink(app: &AppHandle) {
     let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
     let doc = app.state::<ProfileStore>().snapshot();
@@ -1122,7 +1122,7 @@ mod tests {
         assert_eq!((p.cell, e.cell), (None, Some(0)));
     }
 
-    /// A theme signal from a device whose ink is the theme's changes nothing: the view it has comes
+    /// A tint signal from a device whose ink is right changes nothing: the view it has comes
     /// back as it was, with no image and no rebuild. Another ink, or no view sent yet, rebuilds.
     #[test]
     fn a_tint_signal_that_changes_nothing_resends_the_view_it_has() {
@@ -1130,11 +1130,11 @@ mod tests {
         let mut e = entry();
         assert!(resend_if_current(&mut e, Some(&ink)).is_none(), "no view sent yet: build one");
         e.sent = Some(ViewState::default().view_of(&json!({}), 7, None));
-        let (v, assets) = resend_if_current(&mut e, Some(&ink)).expect("the ink is the theme's");
+        let (v, assets) = resend_if_current(&mut e, Some(&ink)).expect("the ink is right");
         assert_eq!(v["rev"], 7, "the same view, not a new rev");
         assert!(assets.is_empty());
         let other = ("#000000".to_owned(), "#000000".to_owned());
-        assert!(resend_if_current(&mut e, Some(&other)).is_none(), "the theme's ink changed: rebuild in it");
+        assert!(resend_if_current(&mut e, Some(&other)).is_none(), "another ink is due: rebuild in it");
         // A device that draws no ink (refs): nothing depends on it.
         e.wire_tint = None;
         assert!(resend_if_current(&mut e, None).is_some());

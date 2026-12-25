@@ -2,7 +2,7 @@
 //! `{app}`, `{title}`, `{url}`, `{document}`, `{date}`, `{time}` in Open URL, Run Command, Launch (path and arguments) and Reveal.
 //!
 //! The parser and escaping are `nervedeck_os::placeholders`, shared with plugins (`ctx.expand`).
-//! Values are read when the action runs, after the overlay has handed focus back, and only the ones
+//! Values are read when the action runs, after a menu has handed focus back, and only the ones
 //! the text uses. `{input:Prompt}` asks with the OS's input box; cancelling it stops the action
 //! quietly ([`Cancelled`]). Settings can stop built-in actions from reading the selection, the
 //! selected files and the clipboard ([`set_private`]).

@@ -3,23 +3,22 @@
 //! cuts them to the sizes the plugin's layout declares (`screen`, `strip`) and hands them over as a
 //! `background` device event; the plugin draws every key and strip section on top of them.
 //!
-//!   full   the user's image for the device, else the theme's background image (as the phones show it)
+//!   full   the user's image for the device, else none (plain black)
 //!   strip  the user's image for the strip only, else none (the strip shows the full background)
 //!
 //! An image bigger than the display in either direction is scaled down to cover it exactly and cut.
 //! A smaller one is kept as it is (the plugin scales it to cover when it draws).
 
 use std::io::Cursor;
-use std::sync::Arc;
 
 use base64::Engine as _;
 use image::{imageops, DynamicImage, ImageFormat};
 use nervedeck_core::profile_types;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
-use crate::plugin_devices::{self, DeviceRecord, PluginDevices};
+use crate::plugin_devices::{self, DeviceRecord};
 
 /// Largest image taken from the user.
 const MAX_UPLOAD: usize = 16 << 20;
@@ -141,32 +140,11 @@ pub fn get(id: &str, which: Which) -> Option<String> {
     Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
-/// The theme's background image for a screen of `w x h`: the phone theme's image (its preset's
-/// when the preset has its own), cut down like the user's. None when the theme has none (the plain
-/// themes). The theme's colour layers are not drawn.
-async fn theme_background(w: u32, h: u32) -> Option<Vec<u8>> {
-    let settings = nervedeck_core::config::settings_json();
-    let (id, presets) = if settings["theme"].is_object() {
-        (settings["theme"]["id"].clone(), settings["theme"]["presets"].clone())
-    } else {
-        (settings["overlay"]["theme"].clone(), settings["overlay"]["themePresets"].clone())
-    };
-    let id = id.as_str().filter(|s| !s.is_empty())?.to_owned();
-    let answer = crate::phone_theme::phone_theme_spec(id.clone()).await.ok()?;
-    let spec = &answer["spec"];
-    let preset = presets[&id].as_str().unwrap_or_default();
-    let bg = if spec["presets"][preset]["background"]["image"].is_string() { &spec["presets"][preset]["background"] } else { &spec["background"] };
-    let url = bg["image"].as_str()?.to_owned();
-    let (_, bytes) = crate::phone_theme::phone_theme_image_bytes(id, url).await.ok()?;
-    let img = image::load_from_memory(&bytes).ok()?;
-    fit_down(img, w, h).ok()
-}
-
 /// Send device `id`'s plugin its backgrounds (the `background` event). Nothing for a device that is
 /// not plugged in or has no screen.
 pub fn push(app: &AppHandle, id: &str) {
     let (app, id) = (app.clone(), id.to_owned());
-    tauri::async_runtime::spawn(async move {
+    tauri::async_runtime::spawn_blocking(move || {
         let Some(r) = plugin_devices::record(&id) else { return };
         if plugin_devices::owner(&app, &id).is_none() {
             return;
@@ -174,35 +152,15 @@ pub fn push(app: &AppHandle, id: &str) {
         let (screen, strip) = sizes(&r.profile_type);
         let mut assets: Vec<(String, Vec<u8>)> = Vec::new();
         let mut payload = json!({ "full": null, "strip": null });
-        if let Some((w, h)) = screen {
-            let user = r.background.as_deref().and_then(|hash| read(hash).map(|b| (hash.to_owned(), b)));
-            let full = match user {
-                Some(x) => Some(x),
-                None => theme_background(w, h).await.map(|b| (format!("theme-{}", sha(&b)), b)),
-            };
-            if let Some((hash, bytes)) = full {
-                payload["full"] = json!({ "id": hash });
-                assets.push((hash, bytes));
-            }
-        }
-        if strip.is_some() {
-            if let Some(hash) = r.strip_background.as_deref() {
-                if let Some(bytes) = read(hash) {
-                    payload["strip"] = json!({ "id": hash });
-                    assets.push((hash.to_owned(), bytes));
-                }
+        for (name, there, hash) in [("full", screen.is_some(), &r.background), ("strip", strip.is_some(), &r.strip_background)] {
+            let Some(hash) = hash.as_ref().filter(|_| there) else { continue };
+            if let Some(bytes) = read(hash) {
+                payload[name] = json!({ "id": hash });
+                assets.push((hash.clone(), bytes));
             }
         }
         plugin_devices::send_event(&app, &id, "background", payload, assets);
     });
-}
-
-/// Every plugged-in device gets its backgrounds again (the theme changed).
-pub fn push_all(app: &AppHandle) {
-    let Some(d) = app.try_state::<Arc<PluginDevices>>() else { return };
-    for id in d.live_ids() {
-        push(app, &id);
-    }
 }
 
 #[cfg(test)]

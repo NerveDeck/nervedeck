@@ -1,8 +1,8 @@
 //! File I/O for the config files.
 //!
 //!   settings.json  — editor UI prefs only (opaque to backend)
-//!   deck_profiles.json — the deck profiles (phones, later hardware decks); folders live inside profiles
-//!   overlay/          — the overlay's own storage, see `overlay.rs`
+//!   deck_profiles.json — every profile (phones, hardware decks, menus); folders live inside profiles
+//!   overlay/          — what the overlay of 0.6 and older kept, read once by `overlay_move`
 //!
 //! Runtime slice state (toggle/hold/error) is NOT persisted: it is owned by the
 //! plugins and lives only in memory. On (re)connect a plugin is handed its
@@ -471,7 +471,7 @@ fn read_json_array(path: PathBuf) -> Result<Vec<serde_json::Value>> {
 
 /// DEPRECATED (remove once every dev machine has run it): one-time cleanup after the naming reset: the deck profiles file got its name (`deck_profiles.json`),
 /// the leftover `overlay_deck.json` record goes, and so does `active_overlay` in settings.json (it
-/// picked among the old deck "overlays"; the word now belongs to the radial overlay only).
+/// picked among the old deck "overlays").
 fn retire_old_deck_files() -> Result<()> {
     let old = config_dir()?.join(OLD_DECK_PROFILES_FILE);
     let new = deck_profiles_path()?;

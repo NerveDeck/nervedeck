@@ -14,7 +14,6 @@ pub mod deck;
 pub mod deck_view;
 pub mod overlay_move;
 pub mod profile_types;
-pub mod overlay_themes;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "macos")]
@@ -25,6 +24,7 @@ pub mod placeholders;
 pub mod plugin;
 pub mod profile_io;
 pub mod shortcut;
+pub mod system_mode;
 pub mod volume_watch;
 
 pub use action::{execute, get_system_volume, send_keys};

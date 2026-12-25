@@ -312,7 +312,7 @@ pub fn send_keys(keys: &str) -> Result<()> {
 }
 
 /// `dwExtraInfo` stamped on input NerveDeck injects, so the input backend can
-/// ignore it and a sendkeys action can never re-fire an overlay trigger.
+/// ignore it and a sendkeys action can never re-fire a shortcut.
 pub const INJECTED_INPUT_TAG: usize = 0x4B4E_4F42; // "KNOB"
 
 #[cfg(target_os = "windows")]

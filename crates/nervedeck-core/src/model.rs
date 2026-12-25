@@ -1,11 +1,11 @@
 //! The only data model the backend understands: a single executable action.
 //!
-//! Everything else (profiles, menus, slices, folders, overlay geometry, colors)
+//! Everything else (profiles, menus, slices, folders, colors)
 //! lives entirely in the UI as opaque JSON. The backend reads/writes those files
 //! as raw text and never parses them. The *one* thing it parses is an action,
 //! because it has to execute it.
 //!
-//! An action's JSON is sent by the overlay when the user commits a slice:
+//! An action's JSON:
 //!   { "executable": "builtin:launch", "params": ["notepad.exe"], "cwd": null }
 //!
 //! `id`, `name`, and `icon` are accepted (so the UI can send a whole action

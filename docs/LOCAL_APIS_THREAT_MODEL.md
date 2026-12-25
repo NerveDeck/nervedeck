@@ -6,7 +6,7 @@ API** (`app/src-tauri/src/control_api.rs`), both built. Written 2026-11-16. The 
 
 ## What is worth protecting
 
-1. **Acting as the user.** A plugin can type keys (`send_keys`), open the overlay and drive apps
+1. **Acting as the user.** A plugin can type keys (`send_keys`), open a menu and drive apps
    (OBS, Photoshop, the browser). Whoever can make a plugin act can do those things.
 2. **What companions see.** A companion relays app state to its plugin (the current tool, the
    open document, browser tabs). Another program must not read that stream.
@@ -56,7 +56,17 @@ Entry point: `ws://127.0.0.1:<32150–32154>/companion`. Frames and fields:
 |---|---|
 | Toast spam | 5 per plugin per 10 s, then dropped and logged; 200 characters max |
 | A toast pretending to be NerveDeck | Prefixed with the plugin's name |
-| The overlay opened in a loop | One `open_overlay` per plugin every 3 s; unknown profiles refused; nothing happens before setup/licensing |
+| A menu opened in a loop | One `open_overlay` per plugin every 3 s; unknown profiles refused; nothing happens before setup/licensing |
+
+## Devices on demand (a plugin that draws a menu)
+
+The host passes keys to a plugin while its menu is open (`on_demand.rs`, `menu.rs`).
+
+| Threat | Mitigation | Test |
+|---|---|---|
+| A plugin reads what the user types | Only the menu's keys are passed on (1 to 8, arrows, Enter, Esc, Backspace, modifiers), and only between a summon and its end. Anything else goes to the app in front as always | `only_the_menus_keys_are_reported_and_hidden` |
+| A plugin that hangs or crashes keeps the keyboard | Ending an opening releases the keys first, whoever ends it; Esc is handled by the host; no answer within 1.5 s ends it and restarts the plugin | the tests of `on_demand.rs` |
+| A plugin runs something the user did not choose | A choice names a slot of the open profile, and only the opening that is on now is heard. It can run what the user placed there, as any device plugin can | `late_messages_do_not_reach_the_next_opening` |
 
 ## External control API
 
@@ -68,7 +78,7 @@ Entry point: `<runtime dir>/nervedeck/control.sock` (macOS/Linux) or
 | A web page drives NerveDeck | No TCP at all: browsers can't open Unix sockets or named pipes | n/a |
 | Another local user connects | Socket `0600` in a `0700` folder (`$XDG_RUNTIME_DIR` on Linux, the per-user `$TMPDIR` on macOS); the pipe refuses remote clients; **and** every connection must send the token from `control-token` (`0600`, new on every start), which covers the Windows pipe's default DACL | `the_unix_socket_and_token_file_are_private`, `the_token_is_required` |
 | On by surprise | Off unless `controlApi.enabled` is `true` in settings (Settings > Automation > Local control API). Turning it off while running refuses new connections and every further request | `off_unless_enabled_in_settings`, `turning_it_off_refuses_connections_and_requests` |
-| Arbitrary input (keys, scripts) | Allow-list: `open_overlay`, `close_overlay`, `run_item`, `list_profiles`, `list_plugins`, `list_items`, `subscribe`. `run_item` runs only what the user placed on an overlay profile; nothing types keys directly. Only host events can be subscribed (no companion traffic) | `commands_run_and_answer`, `subscribed_events_reach_only_subscribers` |
+| Arbitrary input (keys, scripts) | Allow-list: `open_overlay`, `close_overlay`, `run_item`, `list_profiles`, `list_plugins`, `list_items`, `subscribe`. `run_item` runs only what the user placed on a profile; nothing types keys directly. Only host events can be subscribed (no companion traffic) | `commands_run_and_answer`, `subscribed_events_reach_only_subscribers` |
 | Spam / loops | `open_overlay` once per 3 s, `run_item` 10 per second (all clients), 64 KiB lines, 5 s to say `hello` | `run_item_is_rate_limited`, `a_huge_line_closes_the_connection` |
 | No trace of what happened | Every command is logged with the client's name from `hello` | — |
 

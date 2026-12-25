@@ -10,8 +10,7 @@
  * the image sits in a round container: absent = a glyph as is, "fill" = the container takes
  * `fill`, "cover" = scale to fill the circle. `image`: a picture of its own, not a Lucide glyph.
  *
- * The ink is the colour vectors are drawn in: the system appearance in the app's windows, the
- * overlay theme's icon colour in the overlay (`probeInk`).
+ * The ink is the colour vectors are drawn in: the system appearance's.
  */
 
 /// The image size asked of the host (it rounds up to a bucket and never upscales).
@@ -26,38 +25,13 @@ export function appearanceInk() {
   return dark ? "#f5f5f5" : "#111111";
 }
 
-let currentInk = null;
-/// The ink icons are asked in (a window sets it once: the overlay from its theme).
-export function setIconInk(ink) { currentInk = ink; }
-export const getIconInk = () => currentInk ?? appearanceInk();
-
-const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
-
-/// The colour a theme gives an item's icon, read from the CSS the way an item is built:
-/// `.menu-node > .nd-icon-layer > .icon-container` under `container`. `#rrggbb`.
-export function probeInk(container, fallback = "#ffffff") {
-  const node = document.createElement("div");
-  node.className = "menu-node";
-  const layer = document.createElement("div");
-  layer.className = "nd-icon-layer";
-  const box = document.createElement("div");
-  box.className = "icon-container";
-  layer.append(box);
-  node.append(layer);
-  container.append(node);
-  const css = getComputedStyle(box).color;
-  node.remove();
-  const m = css.match(/rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/);
-  return m ? `#${toHex(m[1])}${toHex(m[2])}${toHex(m[3])}` : fallback;
-}
-
 // ── Playback ────────────────────────────────────────────────────────────────
 
 const playing = new Set();
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     for (const a of playing) {
-      // An element that left the page (the overlay rebuilds its items) stops being tracked.
+      // An element that left the page stops being tracked.
       if (a.effect?.target && !a.effect.target.isConnected) { a.cancel(); playing.delete(a); continue; }
       try { document.hidden ? a.pause() : a.play(); } catch { /* gone */ }
     }
@@ -102,15 +76,7 @@ export function createIconElement(icon) {
   img.src = icon.url;
   img.alt = "";
   img.draggable = false;
-  // A Lucide glyph (drawn by the host in the theme's ink) is sized like one; a picture of its own is not.
+  // A Lucide glyph (drawn by the host in the ink asked for) is sized like one; a picture of its own is not.
   if (!icon.image) img.classList.add("icon-glyph");
   return img;
-}
-
-/// Mark a round `.icon-container` with how the icon sits in it (overlay.css): the container takes a
-/// solid icon's colour, or lets a photo fill the circle.
-export function applyIconMode(box, icon) {
-  if (!icon?.mode) return;
-  box.dataset.iconMode = icon.mode;
-  if (icon.fill) box.style.setProperty("--icon-fill", icon.fill);
 }

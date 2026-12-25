@@ -414,91 +414,6 @@ pub const PHONE_PX: u32 = 256;
 /// The size a Lucide glyph is drawn at for the app's own windows (a bucket).
 pub const ICON_PX: u32 = 128;
 
-// ── The theme's icon ink ────────────────────────────────────────────────────
-
-static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
-
-/// Remember the app handle (Auto follows the system appearance).
-pub fn attach(app: tauri::AppHandle) {
-    let _ = APP.set(app);
-}
-
-fn system_is_dark() -> bool {
-    APP.get()
-        .and_then(|app| tauri::Manager::webview_windows(app).into_values().find_map(|w| w.theme().ok()))
-        .is_none_or(|t| t == tauri::Theme::Dark)
-}
-
-/// `#rrggbb` of a CSS colour a theme names: `#rgb`, `#rrggbb`, `rgb()` / `rgba()` (alpha dropped).
-fn css_hex(css: &str) -> Option<String> {
-    let css = css.trim();
-    if nervedeck_icons::is_hex_color(css) {
-        return Some(match css.len() {
-            4 => format!("#{}", css[1..].chars().flat_map(|c| [c, c]).collect::<String>()),
-            _ => css[..7].to_ascii_lowercase(),
-        });
-    }
-    let inner = css.strip_prefix("rgba(").or_else(|| css.strip_prefix("rgb("))?.strip_suffix(')')?;
-    let mut c = inner.split([',', ' ', '/']).filter(|p| !p.is_empty()).take(3).map(|p| p.parse::<f32>().ok());
-    let (r, g, b) = (c.next()??, c.next()??, c.next()??);
-    Some(format!("#{:02x}{:02x}{:02x}", r.round().clamp(0.0, 255.0) as u8, g.round().clamp(0.0, 255.0) as u8, b.round().clamp(0.0, 255.0) as u8))
-}
-
-/// The ink in a theme's `colors`: `icon-ink`, else the colour it gives icons / text.
-fn ink_in(doc: &Value, key: &str) -> Option<String> {
-    doc["colors"][key].as_str().and_then(css_hex)
-}
-
-fn ink_of(theme: &Value, preset: Option<&Value>) -> Option<String> {
-    ["icon-ink", "icon-color", "text-color"].into_iter().find_map(|k| preset.and_then(|p| ink_in(p, k)).or_else(|| ink_in(theme, k)))
-}
-
-/// Built-in overlay themes (their files ship in the app bundle, so they are embedded here too).
-fn builtin(id: &str, preset: Option<&str>) -> Option<(Value, Option<Value>)> {
-    let theme = match id {
-        "nervedeck-dark" => include_str!("../../public/overlay-themes/nervedeck-dark/theme.json"),
-        "nervedeck-light" => include_str!("../../public/overlay-themes/nervedeck-light/theme.json"),
-        _ => return None,
-    };
-    let preset = match (id, preset) {
-        ("nervedeck-dark", Some("Amber")) => Some(include_str!("../../public/overlay-themes/nervedeck-dark/presets/Amber.json")),
-        ("nervedeck-dark", Some("Ice")) => Some(include_str!("../../public/overlay-themes/nervedeck-dark/presets/Ice.json")),
-        ("nervedeck-dark", Some("Mono")) => Some(include_str!("../../public/overlay-themes/nervedeck-dark/presets/Mono.json")),
-        ("nervedeck-dark", Some("Rose")) => Some(include_str!("../../public/overlay-themes/nervedeck-dark/presets/Rose.json")),
-        ("nervedeck-dark", Some("Violet")) => Some(include_str!("../../public/overlay-themes/nervedeck-dark/presets/Violet.json")),
-        _ => None,
-    };
-    Some((serde_json::from_str(theme).ok()?, preset.and_then(|p| serde_json::from_str(p).ok())))
-}
-
-/// The ink of the theme the settings choose (the colour every Lucide icon on the overlay and
-/// the phone decks is drawn in): the theme's `colors."icon-ink"`, a preset overriding it.
-pub fn ink_for(settings: &Value, system_dark: bool) -> String {
-    let (id, presets) = if settings["theme"].is_object() {
-        (&settings["theme"]["id"], &settings["theme"]["presets"])
-    } else {
-        (&settings["overlay"]["theme"], &settings["overlay"]["themePresets"])
-    };
-    let id = id.as_str().filter(|s| !s.is_empty()).unwrap_or("nervedeck-auto");
-    let id = if id == "nervedeck-auto" { if system_dark { "nervedeck-dark" } else { "nervedeck-light" } } else { id };
-    let preset = presets[id].as_str().filter(|p| !p.is_empty() && !p.contains(['/', '\\']) && !p.contains(".."));
-    let docs = builtin(id, preset).or_else(|| {
-        if !nervedeck_core::overlay_themes::is_valid_theme_id(id) {
-            return None;
-        }
-        let dir = nervedeck_core::overlay_themes::themes_dir().ok()?.join(id);
-        let theme = serde_json::from_slice(&std::fs::read(dir.join("theme.json")).ok()?).ok()?;
-        let preset = preset.and_then(|p| serde_json::from_slice(&std::fs::read(dir.join("presets").join(format!("{p}.json"))).ok()?).ok());
-        Some((theme, preset))
-    });
-    docs.and_then(|(theme, preset)| ink_of(&theme, preset.as_ref())).unwrap_or_else(|| DEFAULT_TINT.to_owned())
-}
-
-/// The ink icons are drawn in now, for the theme the user picked.
-pub fn theme_ink() -> String {
-    ink_for(&nervedeck_core::config::settings_json(), system_is_dark())
-}
-
 /// Swap every `icon` ref of a deck view (`tiles`, `profiles`) for its descriptor, in place: what
 /// a device that asked for `icon_atlas` is sent. An icon that can't be processed is dropped.
 /// Returns what the view names: `("tiles:<id>" | "profiles:<id>", image id)` for each item that kept an icon.
@@ -577,10 +492,10 @@ pub fn desktop_json(d: &Descriptor) -> Value {
 }
 
 /// `resolve_icons`: `{ ref: descriptor }` for the refs that are icons, as the app's windows
-/// draw them (vectors are drawn in `tint`, the theme's ink when none is given; images ignore it).
+/// draw them (vectors are drawn in `tint`, this PC's ink when none is given; images ignore it).
 #[tauri::command]
 pub fn resolve_icons(refs: Vec<String>, tint: Option<String>, px: Option<u32>) -> Value {
-    let tint = tint.map_or_else(theme_ink, |t| valid_ink(&t));
+    let tint = tint.map_or_else(|| crate::appearance::ink().to_owned(), |t| valid_ink(&t));
     let px = px_for(px);
     let map: serde_json::Map<String, Value> =
         refs.into_iter().filter_map(|r| describe(&r, &tint, px).map(|d| (r, desktop_json(&d)))).collect();
@@ -594,29 +509,6 @@ pub fn valid_ink(tint: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn the_theme_names_its_icon_ink() {
-        use serde_json::json;
-        let theme = json!({ "colors": { "icon-ink": "#FF9F2E", "icon-color": "#111111" } });
-        assert_eq!(ink_of(&theme, None).as_deref(), Some("#ff9f2e"));
-        let preset = json!({ "colors": { "icon-ink": "#5fd4ff" } });
-        assert_eq!(ink_of(&theme, Some(&preset)).as_deref(), Some("#5fd4ff"));
-        // A preset that only recolours the accent keeps the theme's ink.
-        assert_eq!(ink_of(&theme, Some(&json!({ "colors": { "accent-color": "#fff" } }))).as_deref(), Some("#ff9f2e"));
-        // Without one: the icon colour, alpha dropped, then the text colour.
-        assert_eq!(ink_of(&json!({ "colors": { "icon-color": "rgba(255, 255, 255, 0.82)" } }), None).as_deref(), Some("#ffffff"));
-        assert_eq!(ink_of(&json!({ "colors": { "text-color": "#abc" } }), None).as_deref(), Some("#aabbcc"));
-        assert_eq!(ink_of(&json!({ "colors": {} }), None), None);
-    }
-
-    #[test]
-    fn built_in_themes_have_an_ink_and_auto_follows_the_system() {
-        let auto = serde_json::json!({});
-        assert_eq!(ink_for(&auto, true), "#f2f2f2");
-        assert_eq!(ink_for(&auto, false), "#2e2e2e");
-        assert_eq!(ink_for(&serde_json::json!({ "theme": { "id": "nervedeck-dark" } }), false), "#f2f2f2");
-    }
-
     use super::*;
 
     #[test]
@@ -624,7 +516,7 @@ mod tests {
         let a = describe("mic", "#ff0000", 60).unwrap();
         assert_eq!((a.frames, a.w.max(a.h)), (1, 64), "rounded up to a bucket");
         assert_eq!(describe("mic", "#ff0000", 60).unwrap().id, a.id, "same inputs, same id");
-        assert_ne!(describe("mic", "#0000ff", 60).unwrap().id, a.id, "a theme change is a new id");
+        assert_ne!(describe("mic", "#0000ff", 60).unwrap().id, a.id, "another ink is a new id");
         assert_ne!(describe("mic", "#ff0000", 128).unwrap().id, a.id);
         let png = png_for(&a.id).unwrap();
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");

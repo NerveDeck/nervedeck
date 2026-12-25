@@ -55,7 +55,7 @@ pub struct DeviceRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deck_lock: Option<String>,
     /// The device's own background images (hashes, `device_backgrounds/`): its whole display and its
-    /// strip alone. None = the theme's / none.
+    /// strip alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

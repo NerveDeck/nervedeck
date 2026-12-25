@@ -1,4 +1,4 @@
-//! Auto-open rules: which profile the global keybind (overlay) or the focused app (deck)
+//! Auto-open rules: which profile a menu's shortcut or the focused app (every other device)
 //! picks. Modelled on Kando's menu conditions.
 //!
 //! ```json
@@ -21,8 +21,8 @@
 //!
 //! A text value matches as a case-insensitive substring, or as a regular expression when
 //! written `/pattern/flags` (flags `i m s x U`, as in Kando). `screen` is the pointer's
-//! position as a fraction of the display it's on (0..1, top-left origin); only the overlay
-//! has a pointer, so for the deck it never matches.
+//! position as a fraction of the display it's on (0..1, top-left origin); only a menu opens
+//! at the pointer, so on any other device it never matches.
 //!
 //! The older `{ "match": "code.exe", "match_mode": "process" | "title" }` is still read,
 //! as one condition.
@@ -35,12 +35,12 @@ use std::collections::HashSet;
 
 pub use nervedeck_events::matching::pattern_error;
 
-/// What a rule is tested against when the overlay or the deck chooses a profile.
+/// What a rule is tested against when a device chooses its profile.
 #[derive(Debug, Default, Clone)]
 pub struct Context<'a> {
     /// The signals' values now (unset ones are absent).
     pub signals: Option<&'a Snapshot>,
-    /// Pointer as a fraction of its display's work area, when there is one (the overlay).
+    /// Pointer as a fraction of its display's work area, when there is one (a menu that is opening).
     pub pointer: Option<(f64, f64)>,
 }
 
@@ -131,8 +131,7 @@ fn holds(c: &Condition, ctx: &Context) -> bool {
     }
 }
 
-/// The signals some profile's rule tests. The host keeps their sources running (and reads the
-/// ones that can't be watched as the overlay opens) only for these.
+/// The signals some profile's rule tests. The host keeps their sources running only for these.
 pub fn signals_used<'a>(profiles: impl IntoIterator<Item = &'a Value>) -> HashSet<String> {
     let mut ids = HashSet::new();
     for p in profiles {

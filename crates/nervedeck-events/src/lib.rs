@@ -3,8 +3,8 @@
 //! Signals about the user's context, kept apart from the things that use them. A *signal* is a
 //! named value with a declaration: `core.window.app` (the app in front), `files.extension` (the
 //! types of the selected files, reported by the Files plugin). Sources report values to the
-//! [`Bus`]; the bus keeps the last value of each; whoever decides something (which profile the
-//! overlay opens, which deck profile the phone shows) reads the values and tests them with
+//! [`Bus`]; the bus keeps the last value of each; whoever decides something (which profile a
+//! menu opens with, which one the phone shows) reads the values and tests them with
 //! [`matching`].
 //!
 //! - **Sources.** The OS ones live in [`sources`] (the window watcher). A plugin

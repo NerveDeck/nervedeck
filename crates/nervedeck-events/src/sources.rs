@@ -10,7 +10,7 @@
 //! signals are never polled or read on demand.
 //!
 //! "The app in front" is `nervedeck_os::window::target()`: the frontmost window that isn't
-//! NerveDeck's, so when the overlay or the config window takes focus the signals keep the last app's
+//! NerveDeck's, so when a menu or the config window takes focus the signals keep the last app's
 //! values. The window watcher reports the window as it starts and on every change, and runs only
 //! while some rule uses a `core.window.*` signal.
 

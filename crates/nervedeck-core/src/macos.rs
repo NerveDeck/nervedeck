@@ -18,7 +18,7 @@ use std::ffi::c_void;
 // ── Keycode table ───────────────────────────────────────────────────────────
 
 /// (macOS kVK keycode, Windows VK, label). Every platform speaks Windows VKs
-/// (`k:<vk>` trigger ids, the overlay's key events, sendkeys), so this is the
+/// (`k:<vk>` trigger ids, a menu's keys, sendkeys), so this is the
 /// one translation table. Modifiers appear twice (left/right) and fold into
 /// one side-agnostic VK; the first entry per VK is the canonical key.
 pub const KEYS: &[(u16, u32, &str)] = &[

@@ -1,14 +1,15 @@
 # NerveDeck Privacy Note
 
-_Version 2026-12-19_
+_Version 2026-12-25_
 
 NerveDeck has **no accounts, no telemetry, no analytics and no servers of its own**. Nobody runs a
 NerveDeck service that sees your data.
 
 ## What the app reads but never sends
 
-To detect your overlay trigger, NerveDeck listens to keyboard and mouse input system-wide. It **does not
-record, store or send** that input; it only compares it with the trigger you chose. Profiles, settings,
+To detect the shortcut that opens a menu, NerveDeck listens to keyboard and mouse input system-wide. It does so
+only while a plugin with a menu is installed or you record a shortcut. It **does not record, store or send**
+that input; it only compares it with the shortcut you chose. Profiles, settings,
 plugins and logs stay in the NerveDeck data folder on your computer. "Copy diagnostics" only copies text for
 you to paste where you choose.
 
@@ -16,7 +17,7 @@ you to paste where you choose.
 
 - **Updates**: the app asks GitHub for the latest release of
   `NerveDeck/nervedeck` and downloads it from GitHub.
-- **Plugin and theme registry**: when you open those pages the app downloads the list from GitHub Pages
+- **Plugin registry**: when you open the Plugins page the app downloads the list from GitHub Pages
   (`nervedeck.github.io`) and the files from GitHub releases. The Stream Deck plugin catalogue comes from
   the OpenAction project (`openactionapi.github.io`).
 - **Icon picker**: website icons are fetched through Google's favicon service, which sees the site's

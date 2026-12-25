@@ -14,6 +14,7 @@
 //! Profiles JSON is now also held in memory (ProfileStore) so `execute_slice`
 //! can look up any slice without the UI having to compile or route actions.
 
+mod appearance;
 mod app_log;
 mod companion_hub;
 mod companion_state;
@@ -32,7 +33,6 @@ mod volume_watch;
 mod icon_assets;
 mod cmd_icon_packs;
 mod phone_push;
-mod phone_theme;
 mod icon_extract;
 #[cfg(target_os = "linux")]
 mod overlay_socket;
@@ -616,7 +616,7 @@ pub fn run() {
             }
 
             app_log::attach(app.handle().clone());
-            icon_assets::attach(app.handle().clone());
+            appearance::start(app.handle());
             plugin_mgr.init(app.handle().clone());
             signals::init(app.handle());
 

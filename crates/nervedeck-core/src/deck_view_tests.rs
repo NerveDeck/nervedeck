@@ -242,7 +242,7 @@ fn typed_doc(profile_type: &str, placed: &[(usize, Value)]) -> Value {
 
 #[test]
 fn a_dial_turn_runs_left_or_right_with_its_ticks_and_the_press_runs() {
-    let d = typed_doc("overlay", &[(0, dial("d0")), (1, dial("d1"))]);
+    let d = typed_doc("radial", &[(0, dial("d0")), (1, dial("d1"))]);
     let mut s = ViewState::open(&d, None, None, Some("p1"), 4, 4);
     assert_eq!(s.apply(&d, Intent::DialTurn("d0".into(), 3), &no_error),
         Effect::Execute { profile: "p1".into(), slice: "d0".into(), trigger: "right", value: Some(3.0) });
@@ -268,13 +268,13 @@ fn a_dial_does_nothing_on_a_grid() {
 
 #[test]
 fn an_unsupported_item_stays_in_the_file_and_comes_back_with_the_type() {
-    let mut d = typed_doc("overlay", &[(0, dial("d"))]);
+    let mut d = typed_doc("radial", &[(0, dial("d"))]);
     let s = ViewState::open(&d, None, None, Some("p1"), 4, 4);
     assert_eq!(s.view(&d, 1, &none).tiles[0].kind, "dial");
     d["deck_profiles"][0]["type"] = json!("grid");
     assert_eq!(s.view(&d, 2, &none).tiles[0].kind, "empty", "a grid (a phone) has only keys");
     assert_eq!(d["deck_profiles"][0]["slices"][0]["id"], "d", "the file is untouched");
-    d["deck_profiles"][0]["type"] = json!("overlay");
+    d["deck_profiles"][0]["type"] = json!("radial");
     assert_eq!(s.view(&d, 3, &none).tiles[0].kind, "dial");
 }
 

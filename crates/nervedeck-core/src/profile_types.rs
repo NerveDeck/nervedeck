@@ -17,7 +17,7 @@
 
 use std::sync::RwLock;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 pub const KEY: &str = "key";
 pub const DIAL: &str = "dial";
@@ -27,8 +27,6 @@ pub const LINK: &str = "link";
 /// One hardware dial's place: a layout (single, stack, wheel, trigger) and its dials.
 pub const DIAL_SLOT: &str = "dial_slot";
 
-/// The overlay's one profile type (the radial menu on the PC's screen).
-pub const OVERLAY_TYPE: &str = "overlay";
 /// The deck's default type: an 8×8 grid that smaller devices show the corner of.
 pub const GRID_TYPE: &str = "grid";
 /// A ring of 8 keys on the PC's screen, the first at the top and the others clockwise. The host's own
@@ -37,16 +35,6 @@ pub const RADIAL_TYPE: &str = "radial";
 const RADIAL_KEYS: usize = 8;
 /// Every kind a region may list (a plugin's declaration is cut to these).
 pub const ALL_KINDS: &[&str] = &[KEY, DIAL, MULTI, FOLDER, LINK, DIAL_SLOT];
-
-/// Where a profile type is used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Surface {
-    /// The radial overlay on the PC.
-    Overlay,
-    /// Remote surfaces: a phone, a hardware deck.
-    Deck,
-}
 
 pub use nervedeck_protocol::device::{places, Control, LayoutDecl, Size};
 
@@ -71,7 +59,6 @@ pub enum Shape {
 pub struct ProfileType {
     pub id: String,
     pub label: String,
-    pub surface: Surface,
     /// The item kinds (`kind.type`) it can hold (a device layout: those of any control).
     pub kinds: Vec<String>,
     /// A fixed grid `[cols, rows]` a host type is laid out in, or none for the free 8×8.
@@ -93,18 +80,17 @@ pub struct ProfileType {
     pub plugin: Option<String>,
 }
 
-fn builtin(id: &str, label: &str, surface: Surface, kinds: &[&str], grid: Option<[u8; 2]>) -> ProfileType {
-    ProfileType { id: id.into(), label: label.into(), surface, kinds: kinds.iter().map(|k| (*k).into()).collect(), grid, matrix: Vec::new(), shape: None, screen: None, strip: None, plugin: None }
+fn builtin(id: &str, label: &str, kinds: &[&str], grid: Option<[u8; 2]>) -> ProfileType {
+    ProfileType { id: id.into(), label: label.into(), kinds: kinds.iter().map(|k| (*k).into()).collect(), grid, matrix: Vec::new(), shape: None, screen: None, strip: None, plugin: None }
 }
 
 fn builtins() -> Vec<ProfileType> {
     vec![
-        builtin(OVERLAY_TYPE, "Overlay", Surface::Overlay, &[KEY, DIAL, MULTI, FOLDER, LINK], None),
-        builtin(GRID_TYPE, "Grid", Surface::Deck, &[KEY, MULTI, FOLDER, LINK], None),
+        builtin(GRID_TYPE, "Grid", &[KEY, MULTI, FOLDER, LINK], None),
         ProfileType {
             matrix: vec![vec![Control::Key; RADIAL_KEYS]],
             shape: Some(Shape::Ring),
-            ..builtin(RADIAL_TYPE, "Radial", Surface::Deck, RING_KEY_KINDS, None)
+            ..builtin(RADIAL_TYPE, "Radial", RING_KEY_KINDS, None)
         },
     ]
 }
@@ -144,7 +130,6 @@ pub fn set_plugin_types(plugin: &str, layouts: &[LayoutDecl]) {
         types.push(ProfileType {
             id: plugin_type_id(plugin, &l.id),
             label: l.label.clone(),
-            surface: Surface::Deck,
             kinds,
             grid: None,
             matrix: l.matrix.clone(),
@@ -245,16 +230,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_overlay_holds_keys_and_dials_and_the_layouts() {
-        for k in ["key", "dial", "multi", "folder", "link"] {
-            assert!(supports(OVERLAY_TYPE, k), "{k}");
-        }
-        for k in ["button", "toggle", "hold", "slider", "dynamic_wheel"] {
-            assert!(!supports(OVERLAY_TYPE, k), "{k} is gone");
-        }
-    }
-
-    #[test]
     fn the_grid_has_keys_and_layouts_but_no_dial() {
         for k in ["key", "multi", "folder", "link"] {
             assert!(supports(GRID_TYPE, k), "{k}");
@@ -265,7 +240,7 @@ mod tests {
 
     #[test]
     fn the_filler_fits_everywhere() {
-        for t in [OVERLAY_TYPE, GRID_TYPE] {
+        for t in [RADIAL_TYPE, GRID_TYPE] {
             for k in ["empty", "back", ""] {
                 assert!(supports(t, k), "{t} {k}");
             }

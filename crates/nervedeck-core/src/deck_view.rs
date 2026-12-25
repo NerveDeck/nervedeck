@@ -1,8 +1,7 @@
-//! The one resolver: what a deck tile or overlay item shows right now, and what a device's deck
+//! The one resolver: what a tile shows right now, and what a device's deck
 //! screen holds (plans/DUMB_TERMINAL_PLAN.md). Every screen renders this output: the phone gets
-//! it as a `deck_view` over the link, the PC's own previews (the deck editor's canvas through
-//! `deck_preview_open`, the overlay and its editor through `overlay_view_open`). Nothing else
-//! decides what a tile shows.
+//! it as a `deck_view` over the link, a plugin's device as the same event, the editor's canvas through
+//! `deck_preview_open`. Nothing else decides what a tile shows.
 //!
 //!   slice + live runtime          → [`SliceView`] (icon, label, error, a dial's bar and number)
 //!   grid + runtime + view state   → [`Tile`]s for the size the device reports
