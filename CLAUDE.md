@@ -43,6 +43,15 @@ the MediaRemote API is restricted to Apple's apps since 15.4).
   paths from an old checkout location, `cargo clean` the packages whose `target/*/build/*/output`
   mention it.
 
+## Test builds stay away from the installed app
+
+`NERVEDECK_HOME=/absolute/folder` starts a second, separate NerveDeck: its data is in that folder, and the sockets, the
+"already running" check and the ports are its own (`test_home` in `nervedeck-core/src/config.rs`). Always set it when
+running a build by hand; without it a build uses the user's real profiles and takes over the installed app's sockets.
+A name or port that exists once per user must go through `config::instance_suffix` or `config::is_test_home`, and
+what belongs to the installed app only (start on login, updates) is behind `config::is_installed_app`.
+Still shared: the keyboard hooks, a Stream Deck's USB connection, and plugins' sign-ins (the OS credential store).
+
 ## Device link (phone remote)
 
 The phone link is not written here: the protocol, the Noise link, the session engine and the

@@ -556,6 +556,14 @@ pub(crate) fn start_services(app: &AppHandle) {
 // ── App entry point ───────────────────────────────────────────────────────────
 
 pub fn run() {
+    // A test folder that can't be used must not fall back to anything: stop before touching data.
+    if let Err(e) = config::config_dir() {
+        eprintln!("NerveDeck can't use its data folder: {e:#}");
+        std::process::exit(2);
+    }
+    // The id names the "already running" check and the web view's folder.
+    let mut context = tauri::generate_context!();
+    context.config_mut().identifier.push_str(&config::instance_suffix());
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     limit_malloc_arenas();
     #[cfg(target_os = "linux")]
@@ -863,7 +871,7 @@ pub fn run() {
             updates::apply_update,
             updates::move_to_applications,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
             // Closing the last window (the config window before the overlay exists)

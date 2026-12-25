@@ -391,19 +391,9 @@ fn write_token(dir: &std::path::Path, token: &str) -> std::io::Result<()> {
     std::fs::write(&path, token)
 }
 
-/// Linux: `$XDG_RUNTIME_DIR` (per user, `0700`), else a per-uid folder in `/tmp`.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub fn socket_path() -> std::path::PathBuf {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("nervedeck-{}", unsafe { libc::getuid() })));
-    runtime.join("nervedeck").join(ctl::UNIX_SOCKET)
-}
-
-/// macOS: `$TMPDIR` is already a private per-user folder (`/var/folders/…`).
-#[cfg(all(unix, not(target_os = "linux")))]
-pub fn socket_path() -> std::path::PathBuf {
-    std::env::temp_dir().join("nervedeck").join(ctl::UNIX_SOCKET)
+    nervedeck_core::config::socket_dir().join(ctl::UNIX_SOCKET)
 }
 
 #[cfg(unix)]
@@ -427,7 +417,7 @@ async fn listen(api: Arc<ControlApi>, path: std::path::PathBuf) -> std::io::Resu
 pub fn pipe_name() -> String {
     let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
     let user: String = user.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-    format!("{}{user}", ctl::PIPE_PREFIX)
+    format!("{}{user}{}", ctl::PIPE_PREFIX, nervedeck_core::config::instance_suffix())
 }
 
 #[cfg(windows)]

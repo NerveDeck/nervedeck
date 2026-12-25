@@ -102,11 +102,11 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
     let move_to_applications = false;
     set(app, |s| {
         s.current = app.package_info().version.to_string();
-        s.supported = !cfg!(debug_assertions);
+        s.supported = nervedeck_core::config::is_installed_app();
         s.move_to_applications = move_to_applications;
     });
-    if cfg!(debug_assertions) {
-        return; // dev builds never check
+    if !nervedeck_core::config::is_installed_app() {
+        return; // dev and test builds never check
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

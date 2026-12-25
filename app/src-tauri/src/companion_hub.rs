@@ -356,8 +356,12 @@ async fn run_link(mut socket: WebSocket, hub: Arc<Hub>, from_extension: bool) {
     info!("Companion link {link} closed");
 }
 
-/// Bind the first free port of the hub's range on loopback.
+/// Bind the first free port of the hub's range on loopback. A test setup takes any port outside it:
+/// the range belongs to the installed app, whose companions try every port of it.
 fn bind() -> Option<std::net::TcpListener> {
+    if nervedeck_core::config::is_test_home() {
+        return std::net::TcpListener::bind(("127.0.0.1", 0)).ok();
+    }
     (0..c::PORT_RANGE).find_map(|i| std::net::TcpListener::bind(("127.0.0.1", c::DEFAULT_PORT + i)).ok())
 }
 

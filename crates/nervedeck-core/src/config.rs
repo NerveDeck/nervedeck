@@ -69,10 +69,66 @@ const BACKUP_INTERVAL_MS: u128 = 5 * 60 * 1000;
 pub const DEFAULT_SETTINGS: &str = include_str!("../defaults/settings.json");
 pub const DEFAULT_DECK_PROFILES: &str = include_str!("../defaults/deck_profiles.json");
 
+/// `NERVEDECK_HOME=/absolute/folder` runs a second, separate NerveDeck for testing: its data is in
+/// that folder, and everything that exists once per user (sockets, the "already running" check,
+/// ports) gets a name of its own from [`instance_suffix`]. The keyboard, a Stream Deck's USB
+/// connection and the plugins' saved sign-ins are still shared with the installed app.
+pub const HOME_VAR: &str = "NERVEDECK_HOME";
+
+/// The test folder, if there is one. Set but not absolute is an error, never the user's real folder.
+fn test_home() -> Result<Option<PathBuf>> {
+    let Some(v) = std::env::var_os(HOME_VAR) else { return Ok(None) };
+    let dir = PathBuf::from(v);
+    anyhow::ensure!(dir.is_absolute(), "{HOME_VAR} must be an absolute path, not {dir:?}");
+    Ok(Some(dir))
+}
+
+/// Whether this is a separate test setup ([`HOME_VAR`]).
+pub fn is_test_home() -> bool {
+    std::env::var_os(HOME_VAR).is_some()
+}
+
+/// The app as users run it. Only this one may change what the user has once: the start-on-login
+/// entry and the installed version.
+pub fn is_installed_app() -> bool {
+    !cfg!(debug_assertions) && !is_test_home()
+}
+
+/// What a name that exists once per user ends with: nothing normally, `-t<hash of the folder>` in
+/// a test setup. Starts with a letter after the dash, so it also fits in a D-Bus name.
+pub fn instance_suffix() -> String {
+    std::env::var_os(HOME_VAR).map(|v| suffix_of(std::path::Path::new(&v))).unwrap_or_default()
+}
+
+fn suffix_of(home: &std::path::Path) -> String {
+    use std::hash::{Hash, Hasher};
+    // By component, so a trailing slash is the same folder. `new()` has fixed keys: every process
+    // of one build gets the same answer.
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    home.components().for_each(|c| c.hash(&mut h));
+    format!("-t{:08x}", h.finish() as u32)
+}
+
+/// The folder of the local sockets, private to the user: `$XDG_RUNTIME_DIR/nervedeck` on Linux (else
+/// a per-user folder in `/tmp`), `$TMPDIR/nervedeck` on macOS, which is per user already. Not in the
+/// data folder: a socket's path may only be about 100 characters long.
+#[cfg(unix)]
+pub fn socket_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("nervedeck-{}", unsafe { libc::getuid() })));
+    #[cfg(not(target_os = "linux"))]
+    let base = std::env::temp_dir();
+    base.join(format!("nervedeck{}", instance_suffix()))
+}
+
 /// The config directory, created if missing.
 pub fn config_dir() -> Result<PathBuf> {
-    let base = dirs::config_dir().context("could not determine OS config directory")?;
-    let dir = base.join(APP_NAME);
+    let dir = match test_home()? {
+        Some(dir) => dir,
+        None => dirs::config_dir().context("could not determine OS config directory")?.join(APP_NAME),
+    };
     std::fs::create_dir_all(&dir)
         .with_context(|| format!("failed to create config dir {dir:?}"))?;
     Ok(dir)

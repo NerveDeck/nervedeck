@@ -409,14 +409,12 @@ mod tests {
     /// The whole life of a pack against a scratch config dir: install, use (master + map entry
     /// appear only then), remove (they go, unless a file outside the pack shares the master).
     #[test]
-    // The scratch config dir comes from XDG_CONFIG_HOME, which dirs::config_dir only follows on Linux.
-    #[cfg_attr(not(target_os = "linux"), ignore = "needs XDG_CONFIG_HOME, which only Linux follows")]
     fn a_used_pack_icon_gets_a_master_and_removing_the_pack_takes_it_away() {
         static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let cfg = scratch("lifecycle");
         // SAFETY: the only test that changes the environment; the guard serialises it.
-        unsafe { std::env::set_var("XDG_CONFIG_HOME", &cfg) };
+        unsafe { std::env::set_var(nervedeck_core::config::HOME_VAR, &cfg) };
 
         let png = tiny_png();
         let mut files = good("any.sdIconPack");
@@ -428,7 +426,7 @@ mod tests {
         let id = install_into(&zip, &packs_root().unwrap(), |_| {}).unwrap();
         assert_eq!(id, "Lava_Pack");
 
-        let assets = cfg.join("NerveDeck/icon-assets");
+        let assets = cfg.join("icon-assets");
         let map = || std::fs::read(assets.join("map.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or(json!({}));
         let masters = || std::fs::read_dir(&assets).map(|d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "png")).count()).unwrap_or(0);
         assert_eq!((masters(), map().as_object().map_or(0, |m| m.len())), (0, 0), "installing processes nothing");
@@ -447,7 +445,7 @@ mod tests {
 
         // Used again, then with no other file using it: gone with the pack.
         assert!(crate::icon_assets::describe(&value, "#ffffff", 64).is_some());
-        let _ = std::fs::remove_file(cfg.join("NerveDeck/icons").join(&shared));
+        let _ = std::fs::remove_file(cfg.join("icons").join(&shared));
         crate::icon_assets::forget_prefix(&shared);
         crate::icon_assets::forget_prefix(&format!("packs/{id}/"));
         assert_eq!(masters(), 0);

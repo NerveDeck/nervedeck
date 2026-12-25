@@ -17,10 +17,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 
 fn socket_path() -> PathBuf {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("nervedeck-{}", unsafe { libc::getuid() })));
-    runtime.join("nervedeck").join("overlay.sock")
+    nervedeck_core::config::socket_dir().join("overlay.sock")
 }
 
 /// The command a `--overlay*` invocation asks for: (verb, profile id).

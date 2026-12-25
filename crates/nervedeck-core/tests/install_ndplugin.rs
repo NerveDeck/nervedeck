@@ -8,8 +8,7 @@ fn a_ndplugin_installs_and_loads() {
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
-    std::env::set_var("XDG_CONFIG_HOME", tmp.path());
-    std::env::set_var("HOME", tmp.path());
+    std::env::set_var(nervedeck_core::config::HOME_VAR, tmp.path());
     let cat = nervedeck_core::plugin::install_plugin_bundle(&pkg, |_| {}).expect("install");
     assert_eq!(cat.manifest.id, "oa-com-nervedeck-sd-devices");
     assert!(cat.manifest.device.is_some());

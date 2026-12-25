@@ -288,9 +288,8 @@ pub fn cancel_capture_binding(app: AppHandle) {
 /// autostart entry) so it follows the app if it was moved.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn repair_autostart() {
-    // A dev build would point the installed app's login item at itself, and it
-    // loads its UI from the Vite dev server, so at login it opens a blank window.
-    if cfg!(debug_assertions) {
+    // A dev or test build would point the installed app's login item at itself.
+    if !nervedeck_core::config::is_installed_app() {
         return;
     }
     if launch_agent::exists() {
@@ -500,6 +499,10 @@ pub async fn get_autostart() -> bool {
 /// Turn start-on-login on or off.
 #[tauri::command]
 pub async fn set_autostart(enabled: bool) -> Result<(), String> {
+    // See repair_autostart: the entry belongs to the installed app.
+    if !nervedeck_core::config::is_installed_app() {
+        return Err("Start at login is not available in dev and test builds".into());
+    }
     #[cfg(target_os = "windows")]
     {
         crate::win_startup::set_startup(enabled)?;
@@ -509,10 +512,6 @@ pub async fn set_autostart(enabled: bool) -> Result<(), String> {
     #[cfg(not(target_os = "windows"))]
     {
         if enabled {
-            // See repair_autostart: a dev build must not own the login item.
-            if cfg!(debug_assertions) {
-                return Err("Start at login is not available in dev builds (they need the dev server)".into());
-            }
             launch_agent::write()?;
         } else {
             launch_agent::remove()?;

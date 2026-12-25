@@ -27,7 +27,7 @@ use tokio::sync::oneshot;
 use crate::plugin_host::ControlBus;
 use crate::web_clients::{self, WebClients};
 
-/// The gateway's port unless `NERVEDECK_CONTROL_PORT` says otherwise.
+/// The gateway's port unless `NERVEDECK_CONTROL_PORT` says otherwise. A test setup takes any free one.
 const DEFAULT_PORT: u16 = 7878;
 
 /// `lanGateway.enabled` in settings.json; on unless turned off.
@@ -58,7 +58,8 @@ pub fn set_running(app: &tauri::AppHandle, on: bool) {
         info!("Control gateway stopped (Settings: phone remote off)");
         return;
     }
-    let port: u16 = std::env::var("NERVEDECK_CONTROL_PORT").ok().and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_PORT);
+    let default = if nervedeck_core::config::is_test_home() { 0 } else { DEFAULT_PORT };
+    let port: u16 = std::env::var("NERVEDECK_CONTROL_PORT").ok().and_then(|s| s.parse().ok()).unwrap_or(default);
     // Right after a stop, the old listener may still be closing: try for a moment.
     let mut bound = std::net::TcpListener::bind(("0.0.0.0", port));
     for _ in 0..10 {
@@ -101,11 +102,12 @@ pub fn set_running(app: &tauri::AppHandle, on: bool) {
     }
 }
 /// Stable per machine (salted hash of the OS machine id, truncated): enough for a phone to recognise this PC on a new address.
+/// A test setup is another PC to a phone.
 pub(crate) fn gateway_id() -> &'static str {
     static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     ID.get_or_init(|| {
         use sha2::{Digest, Sha256};
-        let digest = Sha256::digest(format!("{}nervedeck-gateway-v1", machine_id()));
+        let digest = Sha256::digest(format!("{}nervedeck-gateway-v1{}", machine_id(), nervedeck_core::config::instance_suffix()));
         digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
     })
 }
