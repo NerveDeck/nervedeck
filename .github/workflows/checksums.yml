@@ -1,0 +1,36 @@
+# Rebuilds a release's SHA256SUMS.txt from the files on it, for a file attached or replaced by hand
+# after the release workflow ran. Actions -> Refresh checksums -> Run workflow with the tag.
+name: Refresh checksums
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Tag of the release (e.g. v0.6.0)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  checksums:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.version }}
+    steps:
+      - name: SHA256SUMS.txt for every file on the release
+        run: |
+          mkdir files && cd files
+          names=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' |
+            grep -v '^SHA256SUMS' || true)
+          [ -n "$names" ] || { echo "::error::$TAG has no files to checksum"; exit 1; }
+          for n in $names; do gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$n"; done
+          sha256sum $names | sort -k2 > ../SHA256SUMS.txt
+          cd .. && cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --clobber
+          { echo "## SHA256SUMS.txt for $TAG"; echo '```'; cat SHA256SUMS.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
