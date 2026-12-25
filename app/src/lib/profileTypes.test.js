@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 const TYPES = [
   { id: "overlay", label: "Overlay", surface: "overlay", kinds: ["key", "dial", "multi", "folder", "link"] },
   { id: "grid", label: "Grid", surface: "deck", kinds: ["key", "multi", "folder", "link"] },
+  { id: "radial", label: "Radial", surface: "deck", kinds: ["key", "dial", "multi", "folder", "link"], matrix: [Array(8).fill("key")], shape: "ring" },
   { id: "usb-deck:keys4x2-dials4", label: "4 x 2 keys, 4 dials", surface: "deck", kinds: ["key", "folder", "dial_slot"], plugin: "usb-deck",
     matrix: [["key", "key", "key", "key"], ["key", "key", "key", "key"], ["strip", "strip", "strip", "strip"], ["dial", "dial", "dial", "dial"]] },
 ];
@@ -61,6 +62,13 @@ describe("a device layout", () => {
     expect(neighbourIn(matrix, 5, "down")).toBe(9);
     expect(neighbourIn(matrix, 1, "up")).toBe(-1);
     expect(neighbourIn(matrix, 11, "right")).toBe(-1);
+  });
+
+  it("lets a ring's key take a dial, which a device's key does not", () => {
+    expect(supportsKindAt("radial", 7, "dial")).toBe(true);
+    expect(supportsKindAt("radial", 8, "key")).toBe(false);
+    expect(supportsKindAt("radial", 0, "dial_slot")).toBe(false);
+    expect(supportsKindAt(T, 0, "dial")).toBe(false);
   });
 
   it("takes each control's own kinds", () => {

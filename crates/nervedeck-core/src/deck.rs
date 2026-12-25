@@ -105,12 +105,16 @@ fn profiles_mut(doc: &mut Value) -> &mut Vec<Value> {
     doc["deck_profiles"].as_array_mut().unwrap()
 }
 
-/// Replace the profile with the same id, or append it. Its type and tags are put in order.
+/// Replace the profile with the same id, or append it. Its type and tags are put in order, and one
+/// that doesn't say whether it shows titles gets its type's start.
 pub fn put_profile(doc: &mut Value, mut profile: Value) -> Result<(), String> {
     let id = profile["id"].as_str().filter(|id| !id.is_empty()).ok_or("deck profile needs an id")?.to_owned();
     check_folder_depth(&profile)?;
     profile["type"] = json!(profile_type(&profile));
     profile["tags"] = json!(clean_tags(&profile["tags"]));
+    if profile["show_labels"].is_null() && crate::profile_types::starts_with_titles(profile_type(&profile)) {
+        profile["show_labels"] = json!(true);
+    }
     let list = profiles_mut(doc);
     match list.iter_mut().find(|p| p["id"].as_str() == Some(&id)) {
         Some(p) => *p = profile,
@@ -324,6 +328,16 @@ mod tests {
         assert!(remove_profile(&mut doc, "a").is_err(), "last profile stays");
         let nested = json!({ "id": "c", "slices": [{ "id": "f", "kind": { "type": "folder", "slices": [{ "id": "g", "kind": { "type": "folder" } }] } }] });
         assert!(put_profile(&mut doc, nested).is_err());
+    }
+
+    #[test]
+    fn a_new_ring_starts_with_its_titles_on_and_keeps_the_users_choice() {
+        let mut doc = json!({});
+        put_profile(&mut doc, json!({ "id": "r", "type": "radial", "slices": [] })).unwrap();
+        put_profile(&mut doc, json!({ "id": "g", "slices": [] })).unwrap();
+        put_profile(&mut doc, json!({ "id": "off", "type": "radial", "show_labels": false, "slices": [] })).unwrap();
+        let shows: Vec<Option<bool>> = doc["deck_profiles"].as_array().unwrap().iter().map(|p| p["show_labels"].as_bool()).collect();
+        assert_eq!(shows, [Some(true), None, Some(false)]);
     }
 
     #[test]

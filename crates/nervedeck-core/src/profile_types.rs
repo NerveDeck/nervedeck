@@ -31,6 +31,10 @@ pub const DIAL_SLOT: &str = "dial_slot";
 pub const OVERLAY_TYPE: &str = "overlay";
 /// The deck's default type: an 8×8 grid that smaller devices show the corner of.
 pub const GRID_TYPE: &str = "grid";
+/// A ring of 8 keys on the PC's screen, the first at the top and the others clockwise. The host's own
+/// type, so a profile of it belongs to no plugin and any plugin that draws a ring can show it.
+pub const RADIAL_TYPE: &str = "radial";
+const RADIAL_KEYS: usize = 8;
 /// Every kind a region may list (a plugin's declaration is cut to these).
 pub const ALL_KINDS: &[&str] = &[KEY, DIAL, MULTI, FOLDER, LINK, DIAL_SLOT];
 
@@ -49,8 +53,18 @@ pub use nervedeck_protocol::device::{places, Control, LayoutDecl, Size};
 /// The item kinds a key of a device layout takes, and a dial of one.
 const LAYOUT_KEY_KINDS: &[&str] = &[KEY, MULTI, FOLDER, LINK];
 const LAYOUT_DIAL_KINDS: &[&str] = &["dial_slot"];
+/// A ring's key also takes a dial: the mouse wheel turns it, so it needs no hardware dial of its own.
+const RING_KEY_KINDS: &[&str] = &[KEY, DIAL, MULTI, FOLDER, LINK];
 /// The most controls a layout can have: the cells a profile holds.
 const MAX_CONTROLS: usize = crate::deck::GRID;
+
+/// How a layout's controls are arranged when the rows of its matrix are not the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shape {
+    /// The keys sit on a circle, the first at the top, then clockwise.
+    Ring,
+}
 
 /// One profile type.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -63,10 +77,12 @@ pub struct ProfileType {
     /// A fixed grid `[cols, rows]` a host type is laid out in, or none for the free 8×8.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grid: Option<[u8; 2]>,
-    /// A device layout's controls and where they are, as its plugin declared them; empty for the
-    /// host's own types.
+    /// A layout's controls and where they are: a device's as its plugin declared them, or the host's
+    /// ring; empty for the types that are no layout.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub matrix: Vec<Vec<Control>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Shape>,
     /// The device's whole display and its strip alone, in px (what a background is cut to).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub screen: Option<Size>,
@@ -78,13 +94,18 @@ pub struct ProfileType {
 }
 
 fn builtin(id: &str, label: &str, surface: Surface, kinds: &[&str], grid: Option<[u8; 2]>) -> ProfileType {
-    ProfileType { id: id.into(), label: label.into(), surface, kinds: kinds.iter().map(|k| (*k).into()).collect(), grid, matrix: Vec::new(), screen: None, strip: None, plugin: None }
+    ProfileType { id: id.into(), label: label.into(), surface, kinds: kinds.iter().map(|k| (*k).into()).collect(), grid, matrix: Vec::new(), shape: None, screen: None, strip: None, plugin: None }
 }
 
 fn builtins() -> Vec<ProfileType> {
     vec![
         builtin(OVERLAY_TYPE, "Overlay", Surface::Overlay, &[KEY, DIAL, MULTI, FOLDER, LINK], None),
         builtin(GRID_TYPE, "Grid", Surface::Deck, &[KEY, MULTI, FOLDER, LINK], None),
+        ProfileType {
+            matrix: vec![vec![Control::Key; RADIAL_KEYS]],
+            shape: Some(Shape::Ring),
+            ..builtin(RADIAL_TYPE, "Radial", Surface::Deck, RING_KEY_KINDS, None)
+        },
     ]
 }
 
@@ -127,6 +148,7 @@ pub fn set_plugin_types(plugin: &str, layouts: &[LayoutDecl]) {
             kinds,
             grid: None,
             matrix: l.matrix.clone(),
+            shape: None,
             screen: l.screen,
             strip: l.strip,
             plugin: Some(plugin.to_owned()),
@@ -160,8 +182,14 @@ pub fn supports(type_id: &str, kind: &str) -> bool {
     t.kinds.iter().any(|k| k == kind)
 }
 
+/// Whether a new profile of type `type_id` starts with its titles on. A ring has room for them next to
+/// its keys; on a key they would cover the icon.
+pub fn starts_with_titles(type_id: &str) -> bool {
+    type_id == RADIAL_TYPE
+}
+
 impl ProfileType {
-    /// Whether this is a device's layout (not one of the host's own types).
+    /// Whether this is a layout: a list of controls (a device's, or the host's ring), not a free grid.
     pub fn is_layout(&self) -> bool {
         !self.matrix.is_empty()
     }
@@ -185,6 +213,17 @@ impl ProfileType {
         }
     }
 
+    /// Whether a `control` of this layout can hold an item of `kind` (the filler kinds fit everywhere).
+    pub fn takes(&self, control: Control, kind: &str) -> bool {
+        let of = match control {
+            Control::Key if self.shape == Some(Shape::Ring) => RING_KEY_KINDS,
+            Control::Key => LAYOUT_KEY_KINDS,
+            Control::Dial => LAYOUT_DIAL_KINDS,
+            Control::Strip | Control::Gap => &[],
+        };
+        matches!(kind, "" | "empty" | "back") || of.contains(&kind)
+    }
+
     /// The profile item a device's input lands on: a key by its place in the matrix (region
     /// `keys`), a dial by its number as the column (region `dials`).
     pub fn slot_at(&self, region: &str, column: usize, row: usize) -> Option<usize> {
@@ -194,17 +233,6 @@ impl ProfileType {
             _ => None,
         }
     }
-}
-
-/// Whether a `control` of a device layout can hold an item of `kind` (the filler kinds fit
-/// everywhere).
-pub fn control_supports(control: Control, kind: &str) -> bool {
-    let of = match control {
-        Control::Key => LAYOUT_KEY_KINDS,
-        Control::Dial => LAYOUT_DIAL_KINDS,
-        Control::Strip | Control::Gap => &[],
-    };
-    matches!(kind, "" | "empty" | "back") || of.contains(&kind)
 }
 
 #[cfg(test)]
@@ -247,7 +275,16 @@ mod tests {
     }
 
     #[test]
-    fn only_the_grid_resizes() {
+    fn the_ring_is_eight_keys_that_also_take_a_dial() {
+        let t = get(RADIAL_TYPE).unwrap();
+        assert!(t.is_layout() && t.plugin.is_none());
+        assert_eq!((t.keys().len(), t.dials()), (8, 0));
+        for k in ["key", "dial", "multi", "folder", "link", "empty"] {
+            assert!(t.takes(Control::Key, k) && supports(RADIAL_TYPE, k), "{k}");
+        }
+        assert!(!t.takes(Control::Key, "dial_slot"), "only a hardware dial has a dial slot");
+        let v = serde_json::to_value(&t).unwrap();
+        assert_eq!((v["shape"].as_str(), v["matrix"][0].as_array().map(Vec::len)), (Some("ring"), Some(8)));
     }
 
     fn deck4x2() -> LayoutDecl {
@@ -279,8 +316,8 @@ mod tests {
         assert_eq!(t.slot_at("dials", 1, 0), Some(12));
         assert_eq!(t.slot_at("dials", 2, 0), None);
         assert_eq!((t.control(10), t.control(11), t.control(13)), (Some(Key), Some(Control::Dial), None));
-        assert!(control_supports(Key, "key") && !control_supports(Key, "dial_slot"));
-        assert!(control_supports(Control::Dial, "dial_slot") && control_supports(Control::Dial, "empty"));
+        assert!(t.takes(Key, "key") && !t.takes(Key, "dial_slot") && !t.takes(Key, "dial"));
+        assert!(t.takes(Control::Dial, "dial_slot") && t.takes(Control::Dial, "empty"));
         set_plugin_types("test-deck-d", &[]);
     }
 

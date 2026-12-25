@@ -1056,3 +1056,64 @@ fn a_layout_is_not_bound_to_the_grids_width_and_a_device_names_its_controls_by_t
     assert_eq!((tiles[12].col, tiles[12].region.as_deref(), tiles[12].id.as_str()), (1, Some("dials"), "@dials:1"));
     crate::profile_types::set_plugin_types("t-odd", &[]);
 }
+
+// ── The ring ──────────────────────────────────────────────────────────────────
+
+/// A `radial` profile with `slots` filled, as a client of the ring sees it.
+fn ring_doc(slots: &[(usize, Value)]) -> Value {
+    let mut p = json!({ "id": "r", "name": "Ring", "type": "radial", "slices": grid("r", slots) });
+    p["show_labels"] = json!(true);
+    json!({ "deck_profiles": [p] })
+}
+
+fn ring_input(event: &str, column: usize, ticks: i32) -> Intent {
+    Intent::Input { event: event.into(), region: Some("keys".into()), column, row: 0, ticks }
+}
+
+#[test]
+fn a_ring_shows_eight_places_that_stay_where_they_are() {
+    let d = ring_doc(&[(0, btn("top")), (3, btn("fourth")), (8, btn("outside"))]);
+    let deck = Deck::of(&d, "radial", None, None);
+    let v = ViewState::open(&deck, None, None, None, 8, 1).view(&deck, 1, &none);
+    assert_eq!((v.layout.as_deref(), v.tiles.len()), (Some("radial"), 8));
+    assert_eq!(v.tiles.iter().map(|t| t.col).collect::<Vec<_>>(), (0..8).collect::<Vec<u8>>());
+    assert_eq!((v.tiles[0].id.as_str(), v.tiles[3].id.as_str()), ("top", "fourth"));
+    assert_eq!(v.tiles[1].kind, "empty", "an empty place stays empty");
+}
+
+#[test]
+fn a_dial_on_a_ring_turns_and_is_pressed_and_shows_its_number() {
+    let volume = json!({ "id": "vol", "label": "Volume", "kind": { "type": "dial", "plugin": "p", "action_type": "a", "min": 0, "max": 100, "unit": "%" } });
+    let d = ring_doc(&[(2, volume.clone())]);
+    let mut s = ViewState::open(&d, None, None, Some("r"), 8, 1);
+    let ok = |_: &str| false;
+    let run = |trigger, value| Effect::Execute { profile: "r".into(), slice: "vol".into(), trigger, value };
+    assert_eq!(s.apply(&d, ring_input("dialRotate", 2, -3), &ok), run("left", Some(3.0)));
+    assert_eq!(s.apply(&d, ring_input("dialDown", 2, 0), &ok), run("down", None));
+    assert_eq!(s.apply(&d, ring_input("dialUp", 2, 0), &ok), run("up", None));
+    assert_eq!(s.apply(&d, ring_input("keyDown", 2, 0), &ok), Effect::None, "a dial is no key");
+    let live = |id: &str| (id == "vol").then(|| SliceRuntime { state: Some("42".into()), ..Default::default() });
+    let t = &s.view(&d, 1, &live).tiles[2];
+    assert_eq!((t.kind.as_str(), t.title.as_str(), t.value_text.as_deref()), ("dial", "Volume", Some("42%")));
+    assert_eq!(t.bar.as_ref().map(|b| b.value), Some(42.0));
+
+    // The same dial on a Stream Deck's key is still refused.
+    let (hw, _) = device_doc("t-ring-hw", &[(2, volume)]);
+    let mut s = ViewState::open(&hw, None, None, Some("p1"), 4, 4);
+    assert_eq!(s.apply(&hw, ring_input("dialRotate", 2, 1), &ok), Effect::None);
+    assert_eq!(s.view(&hw, 1, &none).tiles[2].kind, "empty");
+    crate::profile_types::set_plugin_types("t-ring-hw", &[]);
+}
+
+#[test]
+fn a_folder_on_a_ring_has_back_at_the_top_and_seven_places() {
+    let folder = json!({ "id": "f", "label": "F", "kind": { "type": "folder", "slices": grid("f", &[(0, btn("hidden")), (1, btn("in"))]) } });
+    let d = ring_doc(&[(4, folder)]);
+    let mut s = ViewState::open(&d, None, None, Some("r"), 8, 1);
+    let ok = |_: &str| false;
+    assert_eq!(s.apply(&d, ring_input("keyDown", 4, 0), &ok), Effect::Changed);
+    let v = s.view(&d, 2, &none);
+    assert_eq!((v.tiles[0].kind.as_str(), v.tiles[1].id.as_str(), v.tiles.len()), ("back", "in", 8));
+    assert_eq!(s.apply(&d, ring_input("keyDown", 0, 0), &ok), Effect::Changed);
+    assert_eq!(s.folder, None);
+}

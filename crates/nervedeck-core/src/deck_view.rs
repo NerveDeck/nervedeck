@@ -508,13 +508,13 @@ pub fn layout_tiles(
     busy: Option<&str>,
     in_folder: bool,
 ) -> Vec<Tile> {
-    use crate::profile_types::{control_supports, Control};
+    use crate::profile_types::Control;
     let keys = ty.keys();
     let total = keys.len() + ty.dials();
     let mut cells: Vec<Value> = (0..total)
         .map(|i| {
             let (Some(s), Some(control)) = (slices.get(i), ty.control(i)) else { return Value::Null };
-            if control_supports(control, s["kind"]["type"].as_str().unwrap_or("")) {
+            if ty.takes(control, s["kind"]["type"].as_str().unwrap_or("")) {
                 s.clone()
             } else {
                 serde_json::json!({ "id": s["id"], "label": "", "icon": null, "show_title": false, "kind": { "type": "empty" } })
@@ -536,6 +536,10 @@ pub fn layout_tiles(
             t.id = format!("@{region}:{index}");
         }
         t.region = Some(region.into());
+        // A dial on a key (a ring's): its bar and number, as a hardware dial shows them.
+        if t.kind == "dial" {
+            (t.bar, t.value_text) = dial_value(&cells[i], runtime(&t.id).as_ref());
+        }
     }
     out
 }
@@ -1068,7 +1072,7 @@ impl ViewState {
                 .iter()
                 .position(|s| s["id"].as_str() == Some(tile))
                 .and_then(|i| t.control(i))
-                .is_some_and(|c| crate::profile_types::control_supports(c, kind)),
+                .is_some_and(|c| t.takes(c, kind)),
             None => crate::profile_types::supports(ty, kind),
         }
     }

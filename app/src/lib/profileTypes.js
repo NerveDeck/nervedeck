@@ -99,12 +99,15 @@ export function neighbourIn(matrix, idx, dir) {
 }
 
 const KINDS_OF = { key: ["key", "multi", "folder", "link"], dial: ["dial_slot"] };
+/// A ring's key also takes a dial (the mouse wheel turns it).
+const RING_KEY = [...KINDS_OF.key, "dial"];
 
 /// Whether item `idx` can be of `kind`: what its control takes for a device layout, else the type's.
 export function supportsKindAt(typeId, idx, kind) {
   if (FILLER.has(kind ?? "")) return true;
   if (!types.length) return true;
-  const matrix = typeInfo(typeId)?.matrix;
-  if (!matrix?.length) return supportsKind(typeId, kind);
-  return !!KINDS_OF[controlAt(matrix, idx)]?.includes(kind);
+  const info = typeInfo(typeId);
+  if (!info?.matrix?.length) return supportsKind(typeId, kind);
+  const control = controlAt(info.matrix, idx);
+  return !!(control === "key" && info.shape === "ring" ? RING_KEY : KINDS_OF[control])?.includes(kind);
 }
