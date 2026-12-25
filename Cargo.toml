@@ -5,6 +5,7 @@ members = [
     "crates/nervedeck-input",
     "crates/nervedeck-icons",
     "crates/nervedeck-events",
+    "crates/gpui-trial",
     "app/src-tauri",
 ]
 
@@ -40,6 +41,42 @@ opt-level = 3
 [profile.release.package.nervedeck-core]
 opt-level = 3
 [profile.release.package.serde_json]
+opt-level = 3
+
+# The window: drawing a screen in one frame matters more than its size.
+[profile.release.package.gpui]
+opt-level = 3
+[profile.release.package.gpui-base]
+opt-level = 3
+[profile.release.package.gpui-component]
+opt-level = 3
+[profile.release.package.gpui_platform_linux]
+opt-level = 3
+[profile.release.package.gpui_platform_windows]
+opt-level = 3
+[profile.release.package.gpui_platform_macos]
+opt-level = 3
+[profile.release.package.gpui_renderer_wgpu]
+opt-level = 3
+[profile.release.package.gpui_scheduler]
+opt-level = 3
+[profile.release.package.gpui_sum_tree]
+opt-level = 3
+[profile.release.package.taffy]
+opt-level = 3
+[profile.release.package.cosmic-text]
+opt-level = 3
+[profile.release.package.wgpu]
+opt-level = 3
+[profile.release.package.wgpu-core]
+opt-level = 3
+[profile.release.package.wgpu-hal]
+opt-level = 3
+[profile.release.package.resvg]
+opt-level = 3
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.gpui-trial]
 opt-level = 3
 
 [workspace.dependencies]

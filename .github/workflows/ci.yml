@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  BRANCH: ${{ github.head_ref || github.ref_name }}
+
 # A new push to a pull request cancels its older run; runs on master always finish.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -29,12 +32,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libxdo-dev libssl-dev libudev-dev
-      # The SDK crates are used by the sibling path ../nervedeck-sdk.
+            librsvg2-dev libxdo-dev libssl-dev libudev-dev libxkbcommon-x11-dev
+      # The SDK crates are used by the sibling path ../nervedeck-sdk: its branch of the same name if
+      # there is one, else its default branch.
       - name: SDK next to the app
         shell: bash
-        run: git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
-      - uses: dtolnay/rust-toolchain@stable
+        run: |
+          git clone --depth 1 --branch "$BRANCH" https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk ||
+            git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
+      # The version in rust-toolchain.toml.
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           # Only master writes the cache, so pull requests can't evict it (10 GB per repository).
@@ -62,7 +69,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: SDK next to the app
-        run: git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$BRANCH" https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk ||
+            git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
       # Run natively, not in the cargo-deny container: the SDK is a path dependency outside this checkout.
       - uses: taiki-e/install-action@v2
         with:
@@ -71,3 +81,66 @@ jobs:
         run: cargo deny check licenses sources
       - name: The install script parses
         run: sh -n install.sh
+
+  # Downloads for testing by hand. In this file because GitHub starts a workflow by hand only once
+  # it is on the default branch.
+  downloads:
+    name: test download (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev
+      - name: SDK next to the app
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$BRANCH" https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk ||
+            git clone --depth 1 https://github.com/NerveDeck/nervedeck-sdk ../nervedeck-sdk
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: Build
+        if: runner.os != 'macOS'
+        run: cargo build --release -p gpui-trial
+      - name: Build the app (macOS, both processors)
+        if: runner.os == 'macOS'
+        run: |
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do cargo build --release -p gpui-trial --target $t; done
+          app="target/release/NerveDeck GPUI trial.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources"
+          lipo -create -output "$app/MacOS/gpui-trial" target/*-apple-darwin/release/gpui-trial
+          cp app/src-tauri/icons/icon.icns "$app/Resources/"
+          cp crates/gpui-trial/Info.plist "$app/"
+          codesign --force --sign - "target/release/NerveDeck GPUI trial.app"
+          ditto -c -k --keepParent "target/release/NerveDeck GPUI trial.app" target/release/gpui-trial-mac.zip
+          system_profiler SPDisplaysDataType
+      # Whether these machines can show a GPUI window is not known: the log says so.
+      - name: Try it
+        if: runner.os != 'Linux'
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS) "target/release/NerveDeck GPUI trial.app/Contents/MacOS/gpui-trial" --measure 3 || true; cat ~/Library/Logs/gpui-trial.log ;;
+            *) target/release/gpui-trial --measure 3 || true; cat target/release/gpui-trial.log ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gpui-trial-${{ runner.os }}
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            target/release/gpui-trial
+            target/release/gpui-trial.exe
+            target/release/gpui-trial-mac.zip
