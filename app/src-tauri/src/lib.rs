@@ -6,7 +6,7 @@
 //!      handles both native (built-in fast path) and external (WebSocket) dispatch.
 //!   2. File writer        — `save_settings` / `save_profiles` write raw text.
 //!   3. File reader        — `get_settings` / `get_profiles` return raw text.
-//!   4. Overlay launcher   — the engine thread shows the overlay on the trigger.
+//!   4. Menus              — a shortcut opens a menu that a plugin draws (`menu.rs`).
 //!   5. Plugin host         — spawns/persists plugins, forwards invokes over the
 //!      websocket, and holds an in-memory (never on disk) runtime-state cache
 //!      that plugins own and report into.
@@ -25,14 +25,14 @@ mod deck_views;
 mod device_backgrounds;
 mod file_cache;
 mod plugin_devices;
-#[allow(dead_code)] // the switch from the engine to this is a commit of its own
 mod on_demand;
+mod menu;
 mod terms;
 mod volume_watch;
-mod engine;
 mod icon_assets;
 mod cmd_icon_packs;
 mod phone_push;
+mod phone_theme;
 mod icon_extract;
 #[cfg(target_os = "linux")]
 mod overlay_socket;
@@ -66,7 +66,6 @@ mod web_clients;
 mod plugin_host;
 mod cmd_actions;
 mod cmd_config;
-mod cmd_overlay;
 mod cmd_icons;
 mod cmd_plugins;
 mod cmd_profiles;
@@ -77,7 +76,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nervedeck_core::{config, execute, get_system_volume};
-use nervedeck_input::InputBackend;
 use tauri::{
     http::{header::CONTENT_TYPE, Request, Response, StatusCode},
     menu::{Menu, MenuItem},
@@ -90,8 +88,6 @@ use crate::web_clients::{ApprovalOutcome, WebClients};
 use crate::plugin_host::{ControlBus, Context, PluginHost, StateCache};
 pub(crate) use crate::cmd_actions::*;
 pub(crate) use crate::cmd_system::*;
-
-use nervedeck_input::PlatformInputBackend;
 
 /// Monotonic counter for websocket invoke `request_id`s (correlates an invoke
 /// with its `ack`). No `uuid` dependency needed — a per-process counter is
@@ -245,14 +241,6 @@ impl ProfileDoc {
     }
 }
 
-/// In-memory overlay state, separate from the deck's `ProfileStore`: the index
-/// (loaded at startup) plus every profile tree loaded since (on open or edit).
-#[derive(Default)]
-pub struct OverlayStore {
-    pub index: Mutex<serde_json::Value>,
-    pub profiles: Mutex<HashMap<String, Arc<serde_json::Value>>>,
-}
-
 fn percent_decode(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -356,24 +344,6 @@ fn file_response(path: &std::path::Path) -> Response<Vec<u8>> {
     }
 }
 
-/// A user overlay theme's files: `/<theme id>/<path>` under `overlay/themes`.
-fn handle_overlay_theme_request(request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    let decoded = request.uri().path().strip_prefix('/').and_then(percent_decode);
-    let Some((id, relative)) = decoded.as_deref().and_then(|p| p.split_once('/')) else {
-        return text_response(StatusCode::BAD_REQUEST, "expected /<theme>/<path>");
-    };
-    if !nervedeck_core::overlay::is_valid_profile_id(id) {
-        return text_response(StatusCode::BAD_REQUEST, "invalid theme id");
-    }
-    let Ok(dir) = nervedeck_core::overlay_themes::themes_dir() else {
-        return text_response(StatusCode::INTERNAL_SERVER_ERROR, "no themes folder");
-    };
-    match safe_join_plugin_path(&dir.join(id).to_string_lossy(), relative) {
-        Some(path) => file_response(&path),
-        None => text_response(StatusCode::BAD_REQUEST, "invalid theme asset path"),
-    }
-}
-
 // ── Config window ───────────────────────────────────────────────────────────
 
 /// The config window's design size, which is also its minimum: sidebar, canvas, item settings and
@@ -400,7 +370,7 @@ fn scale_to_window(win: &tauri::WebviewWindow) {
 }
 
 /// The config window, created on first open. Closing it destroys the webview
-/// (freeing its memory); only the backend, tray and overlay stay resident.
+/// (freeing its memory); only the backend and tray stay resident.
 pub(crate) fn ensure_main_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     if let Some(win) = app.get_webview_window("main") {
         return Some(win);
@@ -490,8 +460,24 @@ pub(crate) fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// Until 0.6 the radial overlay had profiles of its own: they become rings next to the other profiles,
+/// once. What can't be moved never stops the app; it is tried again on the next start.
+fn move_old_overlay() {
+    let moved = config::config_dir().and_then(|dir| nervedeck_core::overlay_move::run(&dir, plugin_devices::keep_moved));
+    match moved {
+        Ok(Some(moved)) => {
+            log::info!("Moved {} overlay profiles to the Radial Menu", moved.profiles.len());
+            for line in &moved.left_out {
+                log::warn!("Not moved: {line}");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => log::error!("The overlay's profiles were not moved: {e:#}"),
+    }
+}
+
 /// Everything that acts on the user's behalf: plugin processes, the LAN
-/// gateway, global input and the engine. Started once, and only after the
+/// gateway, global input and the menus. Started once, and only after the
 /// terms are accepted (see `terms.rs`).
 static SERVICES_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -522,36 +508,7 @@ pub(crate) fn start_services(app: &AppHandle) {
         // ── Control gateway (LAN, for the phone app; off when Settings turns it off) ──
         control_gateway::set_running(app, control_gateway::enabled_in(&config::settings_json()));
 
-        // Boot the native input backend + launcher engine.
-        // Read the trigger from settings.json now so the backend is armed
-        // correctly before any webview loads — this eliminates the "press
-        // twice" race where TriggerUp closes the overlay immediately because
-        // the mode was still Hold (the default) while JS hadn't yet called
-        // arm_trigger.
-        {
-            // Unbounded so a release (TriggerUp/MouseButtonUp/…) is never dropped;
-            // mouse moves are coalesced in the backend, so it can't grow.
-            let (tx, rx) = crossbeam_channel::unbounded::<nervedeck_input::InputEvent>();
-            let b = PlatformInputBackend::new(tx);
-            // Non-fatal: the deck, actions and config window still work
-            // without global input (e.g. a missing macOS permission).
-            if let Err(e) = b.start() {
-                log::error!("Input backend failed to start, overlay keybinds disabled: {e:#}");
-            }
-            app.manage(Arc::new(b));
-
-            engine::run(rx, app.clone());
-            #[cfg(target_os = "linux")]
-            overlay_socket::start(app.clone());
-
-            // Arm with real values from the saved profiles now that the backend
-            // is registered in app state. This runs before any webview loads.
-            cmd_overlay::arm_overlay_triggers(app);
-            engine::ensure_overlay_window(app, true);
-            engine::spawn_overlay_recycler(app);
-        }
-
-
+        menu::start(app);
     });
 }
 
@@ -623,16 +580,7 @@ pub fn run() {
                     .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "response")),
                 Err(code) => text_response(StatusCode::from_u16(code).unwrap_or(StatusCode::NOT_FOUND), "icon not found"),
             };
-            // The overlay reads an icon's border pixels (iconBackdrop.js), so it must be CORS-readable.
-            response
-                .headers_mut()
-                .insert(tauri::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, tauri::http::HeaderValue::from_static("*"));
-            response
-        })
-        .register_uri_scheme_protocol("nervedeck-overlay-theme", |_ctx, request| {
-            // The page (tauri.localhost, or localhost:3000 in dev) fetches theme.json from this
-            // origin, so the read-only theme files must be CORS-readable.
-            let mut response = handle_overlay_theme_request(&request);
+            // The page reads an icon's border pixels (iconBackdrop.js), so it must be CORS-readable.
             response
                 .headers_mut()
                 .insert(tauri::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, tauri::http::HeaderValue::from_static("*"));
@@ -648,7 +596,6 @@ pub fn run() {
             }
             show_main_window(app);
         }))
-        .manage(engine::OverlayControl::default())
         .manage(initial_states)
         .manage(Arc::clone(&ws_state))
         .manage(Arc::clone(&plugin_mgr))
@@ -658,7 +605,6 @@ pub fn run() {
         .manage(Arc::clone(&web_clients))
         .manage(Arc::new(deck_views::DeckViews::default()))
         .manage(Arc::new(plugin_devices::PluginDevices::default()))
-        .manage(OverlayStore::default())
         .manage(GatewayState::default())
         .setup(move |app| {
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -674,10 +620,8 @@ pub fn run() {
             plugin_mgr.init(app.handle().clone());
             signals::init(app.handle());
 
-            match nervedeck_core::overlay::read_overlay_index() {
-                Ok(index) => *app.state::<OverlayStore>().index.lock().unwrap() = index,
-                Err(e) => log::warn!("Failed to read overlay index: {e:#}"),
-            }
+            // Before anything reads the profiles or the devices.
+            move_old_overlay();
 
             // Load profiles into the in-memory store immediately (before any
             // webview loads) so execute_slice has data from the very first open.
@@ -771,30 +715,12 @@ pub fn run() {
             cmd_config::save_deck_index,
             cmd_config::delete_deck_profile,
             cmd_config::load_notifications,
-            cmd_overlay::get_overlay_index,
-            cmd_overlay::get_overlay_profile,
-            cmd_overlay::save_overlay_profile,
-            cmd_overlay::save_overlay_index,
-            cmd_overlay::delete_overlay_profile,
-            cmd_overlay::execute_overlay_item,
-            cmd_overlay::list_overlay_themes,
-            cmd_overlay::import_overlay_theme,
             cmd_profiles::export_profiles,
             cmd_profiles::import_profiles,
-            cmd_overlay::delete_overlay_theme,
-            cmd_overlay::fetch_overlay_theme_registry,
-            cmd_overlay::install_overlay_theme,
-            cmd_overlay::overlay_ready,
-            cmd_overlay::overlay_close,
-            cmd_overlay::overlay_warp_pointer,
-            cmd_overlay::reload_overlay_window,
-            cmd_overlay::open_overlay_devtools,
             cmd_config::save_notifications,
             cmd_actions::report_instance_error,
             cmd_actions::clear_error,
             cmd_actions::get_states,
-            deck_views::overlay_view_open,
-            deck_views::overlay_view_close,
             deck_views::deck_preview_open,
             deck_views::deck_preview_close,
             deck_views::deck_preview_art,
@@ -876,8 +802,7 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
-            // Closing the last window (the config window before the overlay exists)
-            // must not quit: NerveDeck lives in the tray. Tray "Quit" passes a code.
+            // Closing the last window must not quit: NerveDeck lives in the tray. Tray "Quit" passes a code.
             if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &_event {
                 api.prevent_exit();
             }

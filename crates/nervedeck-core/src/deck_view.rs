@@ -792,12 +792,12 @@ impl<'a> Deck<'a> {
         &self.list
     }
 
-    fn by_id(&self, id: &str) -> Option<&'a Value> {
+    pub fn by_id(&self, id: &str) -> Option<&'a Value> {
         self.profiles().find(|p| p["id"].as_str() == Some(id))
     }
 
     /// The device's default, else its first profile.
-    fn default_id(&self) -> Option<&'a str> {
+    pub fn default_id(&self) -> Option<&'a str> {
         self.default.filter(|id| self.by_id(id).is_some()).or_else(|| self.list.first().and_then(|p| p["id"].as_str()))
     }
 }

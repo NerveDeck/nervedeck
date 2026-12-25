@@ -7,17 +7,15 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { groupBoxClass } from "@/components/app-ui";
 import { Markdown } from "@/components/Markdown";
-import { api, listen } from "@/lib/tauri";
+import { api } from "@/lib/tauri";
 import { strings } from "@/lib/i18n";
 import { IS_LINUX, IS_MAC } from "@/lib/platform";
 import { LEGAL } from "@/legal";
-import { overlayApi } from "@/overlay/config/store";
-import { KeybindField } from "@/overlay/config/ProfileProperties";
 import { PermissionsGroup } from "./SettingsView";
 import { PhonePairing } from "./DevicesView";
 import { userError } from "@/lib/userError";
 
-const FULL_FLOW = ["welcome", "terms", "permissions", "trigger", "startup", "phone"];
+const FULL_FLOW = ["welcome", "terms", "permissions", "startup", "phone"];
 /// Which steps to show. A returning user (tour already done) only sees what is
 /// missing: new terms.
 function plan(status, returning) {
@@ -84,38 +82,6 @@ function TermsStep({ status, onAccept, returning }) {
         <Button type="button" size="lg" disabled={!agree || busy} onClick={async () => { setBusy(true); await onAccept(status.terms_version); setBusy(false); }}>
           {busy && <KnobLoader size={16} />} {t.continue}
         </Button>
-      </div>
-    </>
-  );
-}
-
-function TriggerStep() {
-  const t = strings.firstRun;
-  const [index, setIndex] = useState(null);
-  const [worked, setWorked] = useState(false);
-  useEffect(() => { overlayApi.getIndex().then(setIndex).catch(() => {}); }, []);
-  useEffect(() => {
-    let un = null;
-    listen("overlay-opened", () => setWorked(true)).then((f) => { un = f; });
-    return () => { if (un) un(); };
-  }, []);
-  const change = (keybind) => {
-    const next = { ...index, global_keybind: keybind };
-    setIndex(next);
-    overlayApi.saveIndex(next).catch(() => {});
-  };
-  return (
-    <>
-      <StepTitle title={t.trigger_title}>{t.trigger_body}</StepTitle>
-      <div className={`${groupBoxClass} flex flex-wrap items-center gap-6 p-6`}>
-        {/* The knob waits for the press, and lights up when it comes. */}
-        <KnobLoader size={88} state={worked ? "success" : "idle"} />
-        <div className="flex min-w-64 flex-1 flex-col gap-3">
-          {index && <KeybindField keybind={index.global_keybind} onChange={change} />}
-          <p role="status" className={"flex items-center gap-2 text-sm font-semibold " + (worked ? "text-success" : "text-muted-foreground")}>
-            {worked ? <><Check className="size-4" /> {t.trigger_ok}</> : index?.global_keybind ? t.trigger_try : t.trigger_none}
-          </p>
-        </div>
       </div>
     </>
   );
@@ -191,7 +157,6 @@ export function FirstRun({ initialStatus, returning, savedStep, persist, onFinis
         {id === "welcome" && <><HelloRing /><StepTitle title={t.welcome_title}>{t.welcome_body}</StepTitle></>}
         {id === "terms" && <TermsStep status={initialStatus} onAccept={acceptTerms} returning={returning} />}
         {id === "permissions" && <><StepTitle title={t.permissions_title}>{t.permissions_body}</StepTitle><PermissionsGroup /></>}
-        {id === "trigger" && <TriggerStep />}
         {id === "startup" && <StartupStep />}
         {id === "phone" && <><StepTitle title={t.phone_title}>{t.phone_body}</StepTitle><PhonePairing /></>}
         {/* terms has its own button; the rest share Continue */}

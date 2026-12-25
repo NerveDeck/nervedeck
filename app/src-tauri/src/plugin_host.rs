@@ -157,13 +157,18 @@ pub struct PluginHost {
 }
 
 impl PluginHost {
+    /// The process of plugin `plugin`, while it runs.
+    pub fn pid(&self, plugin: &str) -> Option<u32> {
+        self.pids.lock().unwrap().get(plugin).copied()
+    }
+
     /// Windows: let plugin `plugin`'s process bring a window to the front during the press that
     /// follows (Focus App, Switch to Window). Windows refuses `SetForegroundWindow` to a process
     /// that isn't in the foreground; NerveDeck just handled the user's press, so it may pass the
     /// right on. Elsewhere a no-op.
     pub fn allow_foreground(&self, plugin: &str) {
         #[cfg(target_os = "windows")]
-        if let Some(pid) = self.pids.lock().unwrap().get(plugin).copied() {
+        if let Some(pid) = self.pid(plugin) {
             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
         }
         #[cfg(not(target_os = "windows"))]

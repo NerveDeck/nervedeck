@@ -779,13 +779,9 @@ pub fn empty_trash() -> Result<()> {
     Ok(())
 }
 
-// ── Compositor: Hyprland IPC, KWin (the pointer) ────────────────────────────
+// ── Compositor: Hyprland IPC ────────────────────────────────────────────────
 //
 // The focused window, focusing and window state come from `nervedeck-os`.
-
-fn is_wayland() -> bool {
-    nervedeck_os::linux::is_wayland()
-}
 
 fn hyprland_socket() -> Option<PathBuf> {
     let sig = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
@@ -806,153 +802,9 @@ pub fn hyprctl(request: &str) -> Option<String> {
     Some(out)
 }
 
-fn hyprctl_json(request: &str) -> Option<serde_json::Value> {
-    serde_json::from_str(&hyprctl(&format!("j/{request}"))?).ok()
-}
-
-/// Cursor position in global logical px, where the compositor reports it
-/// (Hyprland, KWin). `None` elsewhere; the caller falls back to the windowing
-/// toolkit. Under Wayland that fallback is XWayland's pointer, which only moves
-/// while the pointer is over an X window, so it's stale over native apps.
-pub fn cursor_position() -> Option<(f64, f64)> {
-    if let Some(v) = hyprctl_json("cursorpos") {
-        return Some((v["x"].as_f64()?, v["y"].as_f64()?));
-    }
-    if is_wayland() && is_kde() {
-        match kwin::cursor_position() {
-            Ok(p) => return Some(p),
-            Err(e) => warn!("KWin cursor query failed: {e:#}"),
-        }
-    }
-    None
-}
-
-fn is_kde() -> bool {
-    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d.eq_ignore_ascii_case("KDE")))
-}
-
-/// KDE Plasma (Wayland): KWin's scripting API is the only interface that knows
-/// the global pointer. A one-shot script reads `workspace.cursorPos` and hands
-/// it back by calling `Cursor` on an object served on our session-bus
-/// connection (KWin scripts can call D-Bus but can't return values to the
-/// loader); then it's unloaded.
-mod kwin {
-    use super::session_bus;
-    use anyhow::{bail, Context, Result};
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::sync::{Condvar, Mutex, OnceLock};
-    use std::time::{Duration, Instant};
-
-    const PATH: &str = "/dev/nervedeck/KWinCursor";
-    const IFACE: &str = "dev.nervedeck.KWinCursor";
-    /// The overlay waits on this, so give up quickly and fall back.
-    const TIMEOUT: Duration = Duration::from_millis(400);
-
-    static REPLIES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
-    static ARRIVED: Condvar = Condvar::new();
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-
-    struct Receiver;
-
-    #[zbus::interface(name = "dev.nervedeck.KWinCursor")]
-    impl Receiver {
-        fn cursor(&self, token: String, pos: String) {
-            REPLIES.lock().unwrap().get_or_insert_with(HashMap::new).insert(token, pos);
-            ARRIVED.notify_all();
-        }
-    }
-
-    fn call<R: serde::de::DeserializeOwned + zbus::zvariant::Type>(
-        conn: &zbus::blocking::Connection,
-        path: &str,
-        iface: &str,
-        method: &str,
-        body: &(impl serde::Serialize + zbus::zvariant::DynamicType),
-    ) -> Result<R> {
-        let msg = conn.call_method(Some("org.kde.KWin"), path, Some(iface), method, body)?;
-        Ok(msg.body().deserialize::<R>()?)
-    }
-
-    pub fn cursor_position() -> Result<(f64, f64)> {
-        let pos = query("workspace.cursorPos.x + \",\" + workspace.cursorPos.y")?;
-        parse(&pos).with_context(|| format!("bad reply {pos:?}"))
-    }
-
-    /// Evaluate a JavaScript expression (a string) in a one-shot KWin script.
-    fn query(expr: &str) -> Result<String> {
-        let conn = session_bus()?;
-        static SERVED: OnceLock<std::result::Result<(), String>> = OnceLock::new();
-        SERVED
-            .get_or_init(|| conn.object_server().at(PATH, Receiver).map(|_| ()).map_err(|e| e.to_string()))
-            .clone()
-            .map_err(anyhow::Error::msg)
-            .context("couldn't serve the reply object")?;
-        let service = conn.unique_name().context("no unique bus name")?.to_string();
-        let token = format!("{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed));
-        let plugin = format!("nervedeck-cursor-{token}");
-        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
-        let file = dir.join(format!("{plugin}.js"));
-        let js = format!("callDBus({service:?}, {PATH:?}, {IFACE:?}, \"Cursor\", {token:?}, {expr});\n");
-        std::fs::write(&file, js).context("couldn't write the KWin script")?;
-        let result = run(conn, &file, &plugin, &token);
-        let _ = call::<bool>(conn, "/Scripting", "org.kde.kwin.Scripting", "unloadScript", &(plugin.as_str(),));
-        let _ = std::fs::remove_file(&file);
-        result
-    }
-
-    fn run(conn: &zbus::blocking::Connection, file: &std::path::Path, plugin: &str, token: &str) -> Result<String> {
-        let path = file.to_string_lossy();
-        let id: i32 = call(conn, "/Scripting", "org.kde.kwin.Scripting", "loadScript", &(path.as_ref(), plugin))
-            .context("KWin scripting isn't available")?;
-        if id < 0 {
-            bail!("KWin refused the script");
-        }
-        // Plasma 6 puts scripts at /Scripting/Script<id>; Plasma 5 used /<id>.
-        if call::<()>(conn, &format!("/Scripting/Script{id}"), "org.kde.kwin.Script", "run", &()).is_err() {
-            call::<()>(conn, &format!("/{id}"), "org.kde.kwin.Script", "run", &())?;
-        }
-        let deadline = Instant::now() + TIMEOUT;
-        let mut replies = REPLIES.lock().unwrap();
-        loop {
-            if let Some(reply) = replies.get_or_insert_with(HashMap::new).remove(token) {
-                return Ok(reply);
-            }
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                bail!("KWin didn't answer");
-            }
-            replies = ARRIVED.wait_timeout(replies, left).unwrap().0;
-        }
-    }
-
-    pub(super) fn parse(pos: &str) -> Option<(f64, f64)> {
-        let (x, y) = pos.split_once(',')?;
-        Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn kwin_cursor_reply_parses() {
-        assert_eq!(kwin::parse("484,1332"), Some((484.0, 1332.0)));
-        assert_eq!(kwin::parse("2560.5, 10"), Some((2560.5, 10.0)));
-        assert_eq!(kwin::parse("nope"), None);
-    }
-
-    /// Needs a Plasma Wayland session: `cargo test -p nervedeck-core kwin_cursor_live -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn kwin_cursor_live() {
-        for _ in 0..3 {
-            let t = std::time::Instant::now();
-            let p = kwin::cursor_position().unwrap();
-            eprintln!("cursor {p:?} in {:?}", t.elapsed());
-        }
-    }
 
     #[test]
     fn every_token_maps() {

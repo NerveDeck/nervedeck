@@ -1,11 +1,11 @@
-//! Export and import of overlay and deck profiles, as one JSON file:
+//! Export and import of profiles, as one JSON file:
 //!
 //! ```json
-//! { "format": "nervedeck-profiles", "version": 1, "kind": "overlay", "profiles": [ <profile>, … ],
+//! { "format": "nervedeck-profiles", "version": 1, "kind": "deck", "profiles": [ <profile>, … ],
 //!   "plugins": [ { "id": "spotify", "name": "Spotify" }, … ] }
 //! ```
 //!
-//! The same file is a shared profile (one) or a backup (every profile of a kind). `plugins`
+//! The same file is a shared profile (one) or a backup (every profile). `plugins`
 //! names the plugins the profiles use, so the importing app can install those it lacks;
 //! files from before it have none and still import.
 //!
@@ -16,7 +16,7 @@
 //!     neither imported nor here is cleared.
 //!   - a keybind already used here (or twice in the file) is dropped, and a name already
 //!     used gets " (imported)" (" (imported 2)", … when that is taken too).
-//!   - a deck profile must keep folders one level deep.
+//!   - a profile must keep folders one level deep.
 
 use anyhow::{bail, ensure, Result};
 use serde_json::{json, Value};
@@ -24,46 +24,13 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub const FORMAT: &str = "nervedeck-profiles";
 pub const VERSION: u64 = 1;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Overlay,
-    Deck,
-}
-
-impl Kind {
-    pub fn parse(s: &str) -> Result<Self> {
-        match s {
-            "overlay" => Ok(Kind::Overlay),
-            "deck" => Ok(Kind::Deck),
-            other => bail!("unknown profile kind {other:?}"),
-        }
-    }
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Kind::Overlay => "overlay",
-            Kind::Deck => "deck",
-        }
-    }
-    /// The key that holds a profile's (and a folder's) items.
-    pub fn items_key(self) -> &'static str {
-        match self {
-            Kind::Overlay => "items",
-            Kind::Deck => "slices",
-        }
-    }
-    fn id_prefix(self) -> (&'static str, &'static str) {
-        match self {
-            Kind::Overlay => ("p", "item"),
-            Kind::Deck => ("deck", "slice"),
-        }
-    }
-}
+/// The only kind left. Files of the old radial overlay (`overlay`) are not read any more.
+const KIND: &str = "deck";
 
 /// Where an exported tile carries its OpenAction plugin's settings (`kind.inputs.<this>`).
 pub const OA_SETTINGS: &str = "sd_settings";
 
-/// Call `f` on every tile (overlay item or deck slice) of a profile, folders at any depth included.
+/// Call `f` on every tile of a profile, those in folders and dial slots included.
 pub fn for_each_tile(profile: &mut Value, f: &mut dyn FnMut(&mut Value)) {
     fn walk(list: &mut Value, f: &mut dyn FnMut(&mut Value)) {
         for tile in list.as_array_mut().into_iter().flatten() {
@@ -71,17 +38,13 @@ pub fn for_each_tile(profile: &mut Value, f: &mut dyn FnMut(&mut Value)) {
                 continue;
             }
             f(tile);
-            for key in ["items", "slices"] {
-                if tile["kind"][key].is_array() {
-                    walk(&mut tile["kind"][key], f);
-                }
+            if tile["kind"]["slices"].is_array() {
+                walk(&mut tile["kind"]["slices"], f);
             }
         }
     }
-    for key in ["items", "slices"] {
-        if profile[key].is_array() {
-            walk(&mut profile[key], f);
-        }
+    if profile["slices"].is_array() {
+        walk(&mut profile["slices"], f);
     }
 }
 
@@ -94,8 +57,8 @@ pub struct PluginRef {
 }
 
 /// The export file for `profiles` (full trees, in list order) and the plugins they use.
-pub fn bundle(kind: Kind, profiles: Vec<Value>, plugins: Vec<PluginRef>) -> Value {
-    json!({ "format": FORMAT, "version": VERSION, "kind": kind.as_str(), "profiles": profiles, "plugins": plugins })
+pub fn bundle(profiles: Vec<Value>, plugins: Vec<PluginRef>) -> Value {
+    json!({ "format": FORMAT, "version": VERSION, "kind": KIND, "profiles": profiles, "plugins": plugins })
 }
 
 /// Every `plugin` and `action_type` named anywhere in `profiles` (items, folders,
@@ -125,14 +88,6 @@ pub fn referenced_actions(profiles: &[Value]) -> (BTreeSet<String>, BTreeSet<Str
     (plugins, actions)
 }
 
-/// The kind of profiles an export file holds, so an import lands on the right page
-/// whichever one it was started from.
-pub fn file_kind(text: &str) -> Result<Kind> {
-    let file: Value = serde_json::from_str(text).map_err(|e| anyhow::anyhow!("this isn't a NerveDeck profiles file ({e})"))?;
-    ensure!(file["format"] == FORMAT, "this isn't a NerveDeck profiles file");
-    Kind::parse(file["kind"].as_str().unwrap_or_default())
-}
-
 /// What an import did, for the message the app shows.
 #[derive(Debug, Default, Clone, serde::Serialize, PartialEq)]
 pub struct ImportReport {
@@ -144,8 +99,6 @@ pub struct ImportReport {
     pub keybinds_dropped: Vec<String>,
     /// Links to a profile that wasn't in the file or here, now cleared.
     pub links_cleared: usize,
-    /// The kind the profiles were added to.
-    pub kind: String,
     /// The plugins the file says its profiles use.
     pub plugins: Vec<PluginRef>,
     /// Registry profiles: labels of the items left out (not for this OS, or not runnable here).
@@ -164,12 +117,9 @@ pub struct Existing {
 }
 
 impl Existing {
-    /// From an index (`{ global_keybind?, profiles: [{ id, name, keybind? }] }`).
-    pub fn from_index(index: &Value) -> Self {
-        let mut e = Existing::default();
-        if let Some(k) = keybind_inputs(&index["global_keybind"]) {
-            e.keybinds.push(k);
-        }
+    /// From an index (`{ profiles: [{ id, name, keybind? }] }`) and the devices' own shortcuts.
+    pub fn from_index<'a>(index: &Value, devices: impl IntoIterator<Item = &'a Value>) -> Self {
+        let mut e = Existing { keybinds: devices.into_iter().filter_map(keybind_inputs).collect(), ..Default::default() };
         for p in index["profiles"].as_array().into_iter().flatten() {
             if let Some(id) = p["id"].as_str() {
                 e.ids.insert(id.to_owned());
@@ -194,22 +144,22 @@ fn keybind_inputs(keybind: &Value) -> Option<Vec<String>> {
     Some(inputs)
 }
 
-/// Parse an export file of `kind` and make its profiles ready to save next to `existing`.
+/// Parse an export file and make its profiles ready to save next to `existing`.
 /// `stamp` makes the new ids unique (the caller passes the time).
-pub fn prepare_import(kind: Kind, text: &str, existing: &Existing, stamp: u128) -> Result<(Vec<Value>, ImportReport)> {
+pub fn prepare_import(text: &str, existing: &Existing, stamp: u128) -> Result<(Vec<Value>, ImportReport)> {
     let file: Value = serde_json::from_str(text).map_err(|e| anyhow::anyhow!("this isn't a NerveDeck profiles file ({e})"))?;
     ensure!(file["format"] == FORMAT, "this isn't a NerveDeck profiles file");
     let version = file["version"].as_u64().unwrap_or(0);
     ensure!(version >= 1 && version <= VERSION, "this file is from a newer NerveDeck (format {version}); update the app first");
-    let file_kind = file["kind"].as_str().unwrap_or_default();
-    if file_kind != kind.as_str() {
-        bail!("this file has {file_kind} profiles; import it on the {} page", if file_kind == "deck" { "Deck" } else { "Overlay" });
+    match file["kind"].as_str().unwrap_or_default() {
+        KIND => {}
+        "overlay" => bail!("this file has profiles of the radial overlay from before NerveDeck 0.7, which can't be imported any more"),
+        other => bail!("unknown profile kind {other:?}"),
     }
     let mut profiles: Vec<Value> = file["profiles"].as_array().cloned().unwrap_or_default();
     profiles.retain(Value::is_object);
     ensure!(!profiles.is_empty(), "the file has no profiles");
 
-    let (profile_prefix, item_prefix) = kind.id_prefix();
     let mut counter = 0u64;
     let mut fresh = |prefix: &str| {
         counter += 1;
@@ -220,10 +170,10 @@ pub fn prepare_import(kind: Kind, text: &str, existing: &Existing, stamp: u128) 
     let id_map: HashMap<String, String> = profiles
         .iter()
         .filter_map(|p| p["id"].as_str().map(str::to_owned))
-        .map(|old| (old, fresh(profile_prefix)))
+        .map(|old| (old, fresh("deck")))
         .collect();
 
-    let mut report = ImportReport { kind: kind.as_str().into(), ..Default::default() };
+    let mut report = ImportReport::default();
     report.plugins = serde_json::from_value::<Vec<PluginRef>>(file["plugins"].clone())
         .unwrap_or_default()
         .into_iter()
@@ -231,10 +181,9 @@ pub fn prepare_import(kind: Kind, text: &str, existing: &Existing, stamp: u128) 
         .collect();
     let mut keybinds = existing.keybinds.clone();
     let mut names = existing.names.clone();
-    let key = kind.items_key();
 
     for p in profiles.iter_mut() {
-        let new_id = p["id"].as_str().and_then(|old| id_map.get(old).cloned()).unwrap_or_else(|| fresh(profile_prefix));
+        let new_id = p["id"].as_str().and_then(|old| id_map.get(old).cloned()).unwrap_or_else(|| fresh("deck"));
         p["id"] = json!(new_id);
         report.ids.push(new_id.clone());
 
@@ -265,20 +214,16 @@ pub fn prepare_import(kind: Kind, text: &str, existing: &Existing, stamp: u128) 
             }
         }
 
-        renew_tree(&mut p[key], key, item_prefix, &mut fresh, &id_map, &existing.ids, &mut report.links_cleared);
-        if kind == Kind::Deck {
-            crate::deck::check_folder_depth(p).map_err(|e| anyhow::anyhow!("deck profile '{name}': {e}"))?;
-        }
+        renew_tree(&mut p["slices"], &mut fresh, &id_map, &existing.ids, &mut report.links_cleared);
+        crate::deck::check_folder_depth(p).map_err(|e| anyhow::anyhow!("profile '{name}': {e}"))?;
         report.imported.push(name);
     }
     Ok((profiles, report))
 }
 
-/// Fresh ids for every item (and step) of a ring at any folder depth; links remapped.
+/// Fresh ids for every item (and step) at any depth; links remapped.
 fn renew_tree(
     items: &mut Value,
-    key: &str,
-    prefix: &str,
     fresh: &mut dyn FnMut(&str) -> String,
     id_map: &HashMap<String, String>,
     existing: &HashSet<String>,
@@ -288,7 +233,7 @@ fn renew_tree(
         if !item.is_object() {
             continue;
         }
-        item["id"] = json!(fresh(prefix));
+        item["id"] = json!(fresh("slice"));
         let kind = &mut item["kind"];
         for steps in ["actions", "toggles"] {
             for step in kind[steps].as_array_mut().into_iter().flatten() {
@@ -305,8 +250,8 @@ fn renew_tree(
                 *links_cleared += 1;
             }
         }
-        if kind[key].is_array() {
-            renew_tree(&mut kind[key], key, prefix, fresh, id_map, existing, links_cleared);
+        if kind["slices"].is_array() {
+            renew_tree(&mut kind["slices"], fresh, id_map, existing, links_cleared);
         }
     }
 }
@@ -315,29 +260,28 @@ fn renew_tree(
 mod tests {
     use super::*;
 
-    fn ids(items: &Value, key: &str, out: &mut Vec<String>) {
+    fn ids(items: &Value, out: &mut Vec<String>) {
         for i in items.as_array().into_iter().flatten() {
             out.push(i["id"].as_str().unwrap().to_owned());
             for s in i["kind"]["actions"].as_array().into_iter().flatten() {
                 out.push(s["cid"].as_str().unwrap().to_owned());
             }
-            ids(&i["kind"][key], key, out);
+            ids(&i["kind"]["slices"], out);
         }
     }
 
-    fn overlay_file() -> String {
+    fn shared_file() -> String {
         bundle(
-            Kind::Overlay,
             vec![
-                json!({"id": "p-a", "name": "Main", "keybind": {"inputs": ["k:32", "k:17"], "mode": "hold"}, "items": [
+                json!({"id": "p-a", "name": "Main", "keybind": {"inputs": ["k:32", "k:17"], "mode": "hold"}, "slices": [
                     {"id": "i1", "label": "Go", "key": "k:49", "kind": {"type": "link", "profile_id": "p-b"}},
-                    {"id": "f", "kind": {"type": "folder", "items": [
-                        {"id": "g", "kind": {"type": "folder", "items": [{"id": "deep", "kind": {"type": "multi", "actions": [{"cid": "s1"}]}}]}},
+                    {"id": "f", "kind": {"type": "folder", "slices": [
+                        {"id": "g", "kind": {"type": "dial_slot", "slices": [{"id": "deep", "kind": {"type": "multi", "actions": [{"cid": "s1"}]}}]}},
                     ]}},
                     {"id": "gone", "kind": {"type": "link", "profile_id": "p-missing"}},
                     {"id": "kept", "kind": {"type": "link", "profile_id": "p-here"}},
                 ]}),
-                json!({"id": "p-b", "name": "Code", "keybind": {"inputs": ["k:113"]}, "items": []}),
+                json!({"id": "p-b", "name": "Code", "keybind": {"inputs": ["k:113"]}, "slices": []}),
             ],
             vec![PluginRef { id: "spotify".into(), name: "Spotify".into() }],
         )
@@ -345,34 +289,30 @@ mod tests {
     }
 
     #[test]
-    fn walks_tiles_at_every_depth_of_both_kinds() {
-        let mut overlay = json!({"items": [{"id": "a", "kind": {"type": "folder", "items": [{"id": "b", "kind": {}}]}}]});
-        let mut deck = json!({"slices": [{"id": "c", "kind": {"type": "folder", "slices": [{"id": "d", "kind": {}}]}}]});
+    fn walks_tiles_at_every_depth() {
+        let mut p = json!({"slices": [{"id": "a", "kind": {"type": "folder", "slices": [{"id": "b", "kind": {}}]}}, {"id": "c", "kind": {}}]});
         let mut seen = Vec::new();
-        for p in [&mut overlay, &mut deck] {
-            for_each_tile(p, &mut |t| seen.push(t["id"].as_str().unwrap().to_owned()));
-        }
-        assert_eq!(seen, ["a", "b", "c", "d"]);
+        for_each_tile(&mut p, &mut |t| seen.push(t["id"].as_str().unwrap().to_owned()));
+        assert_eq!(seen, ["a", "b", "c"]);
     }
 
     #[test]
     fn import_renews_every_id_and_follows_links() {
         let existing = Existing { ids: ["p-a".into(), "p-here".into(), "i1".into()].into(), ..Default::default() };
-        let (profiles, report) = prepare_import(Kind::Overlay, &overlay_file(), &existing, 0xabc).unwrap();
+        let (profiles, report) = prepare_import(&shared_file(), &existing, 0xabc).unwrap();
         assert_eq!(report.imported, vec!["Main", "Code"]);
-        assert_eq!(report.kind, "overlay");
         assert_eq!(report.plugins, vec![PluginRef { id: "spotify".into(), name: "Spotify".into() }]);
         let (a, b) = (&profiles[0], &profiles[1]);
-        assert!(a["id"].as_str().unwrap().starts_with("p-iabc-"));
+        assert!(a["id"].as_str().unwrap().starts_with("deck-iabc-"));
         assert_ne!(a["id"], "p-a", "importing your own export must not overwrite the original");
-        assert_eq!(a["items"][0]["kind"]["profile_id"], b["id"], "a link to an imported profile follows its new id");
-        assert_eq!(a["items"][3]["kind"]["profile_id"], "p-here", "a link to a profile that's here stays");
-        assert!(a["items"][2]["kind"]["profile_id"].is_null());
+        assert_eq!(a["slices"][0]["kind"]["profile_id"], b["id"], "a link to an imported profile follows its new id");
+        assert_eq!(a["slices"][3]["kind"]["profile_id"], "p-here", "a link to a profile that's here stays");
+        assert!(a["slices"][2]["kind"]["profile_id"].is_null());
         assert_eq!(report.links_cleared, 1);
-        assert_eq!(a["items"][0]["key"], "k:49", "everything else is kept");
+        assert_eq!(a["slices"][0]["key"], "k:49", "everything else is kept");
 
         let mut all = vec![];
-        ids(&a["items"], "items", &mut all);
+        ids(&a["slices"], &mut all);
         assert_eq!(all.len(), 7, "items at every depth and their steps");
         assert!(all.iter().all(|id| id.contains("-iabc-")), "{all:?}");
         assert_eq!(all.iter().collect::<HashSet<_>>().len(), all.len(), "no id twice");
@@ -380,12 +320,12 @@ mod tests {
 
     #[test]
     fn import_drops_clashing_keybinds_and_renames_clashing_names() {
-        let index = json!({"global_keybind": {"inputs": ["k:113"]}, "profiles": [
+        let index = json!({"profiles": [
             {"id": "x", "name": "Main", "keybind": {"inputs": ["k:17", "k:32"]}},
         ]});
-        let (profiles, report) = prepare_import(Kind::Overlay, &overlay_file(), &Existing::from_index(&index), 1).unwrap();
+        let (profiles, report) = prepare_import(&shared_file(), &Existing::from_index(&index, [&json!({"inputs": ["k:113"]})]), 1).unwrap();
         assert!(profiles[0]["keybind"].is_null(), "Ctrl+Space is taken (in any order)");
-        assert!(profiles[1]["keybind"].is_null(), "F2 is the global keybind");
+        assert!(profiles[1]["keybind"].is_null(), "F2 opens a device's menu");
         assert_eq!(report.keybinds_dropped, vec!["Main (imported)", "Code"]);
         assert_eq!(profiles[0]["name"], "Main (imported)");
     }
@@ -393,34 +333,35 @@ mod tests {
     #[test]
     fn import_refuses_other_files() {
         let e = Existing::default();
-        assert!(prepare_import(Kind::Deck, &overlay_file(), &e, 1).unwrap_err().to_string().contains("Overlay page"));
-        assert!(prepare_import(Kind::Overlay, "{}", &e, 1).is_err());
-        assert!(prepare_import(Kind::Overlay, "not json", &e, 1).is_err());
-        let newer = json!({"format": FORMAT, "version": 99, "kind": "overlay", "profiles": [{}]}).to_string();
-        assert!(prepare_import(Kind::Overlay, &newer, &e, 1).unwrap_err().to_string().contains("newer"));
-        let empty = bundle(Kind::Overlay, vec![], vec![]).to_string();
-        assert!(prepare_import(Kind::Overlay, &empty, &e, 1).is_err());
+        let old = shared_file().replace("\"kind\":\"deck\"", "\"kind\":\"overlay\"");
+        assert!(prepare_import(&old, &e, 1).unwrap_err().to_string().contains("before NerveDeck 0.7"));
+        assert!(prepare_import("{}", &e, 1).is_err());
+        assert!(prepare_import("not json", &e, 1).is_err());
+        let newer = json!({"format": FORMAT, "version": 99, "kind": "deck", "profiles": [{}]}).to_string();
+        assert!(prepare_import(&newer, &e, 1).unwrap_err().to_string().contains("newer"));
+        let empty = bundle(vec![], vec![]).to_string();
+        assert!(prepare_import(&empty, &e, 1).is_err());
     }
 
     #[test]
     fn deck_import_keeps_folders_one_level_deep() {
-        let ok = bundle(Kind::Deck, vec![json!({"id": "deck-1", "name": "Stream", "slices": [
+        let ok = bundle(vec![json!({"id": "deck-1", "name": "Stream", "slices": [
             {"id": "s1", "kind": {"type": "folder", "slices": [{"id": "s2", "kind": {"type": "key"}}]}},
         ]})], vec![]);
-        let (p, _) = prepare_import(Kind::Deck, &ok.to_string(), &Existing::default(), 2).unwrap();
+        let (p, _) = prepare_import(&ok.to_string(), &Existing::default(), 2).unwrap();
         assert!(p[0]["id"].as_str().unwrap().starts_with("deck-i2-"));
         assert!(p[0]["slices"][0]["kind"]["slices"][0]["id"].as_str().unwrap().starts_with("slice-i2-"));
-        let deep = bundle(Kind::Deck, vec![json!({"id": "d", "name": "X", "slices": [
+        let deep = bundle(vec![json!({"id": "d", "name": "X", "slices": [
             {"id": "s1", "kind": {"type": "folder", "slices": [{"id": "s2", "kind": {"type": "folder", "slices": []}}]}},
         ]})], vec![]);
-        assert!(prepare_import(Kind::Deck, &deep.to_string(), &Existing::default(), 2).is_err());
+        assert!(prepare_import(&deep.to_string(), &Existing::default(), 2).is_err());
     }
 
     #[test]
     fn referenced_actions_walks_folders_and_steps() {
-        let p = json!({"items": [
+        let p = json!({"slices": [
             {"kind": {"type": "key", "plugin": "obs", "action_type": "obs-scene-1"}},
-            {"kind": {"type": "folder", "items": [
+            {"kind": {"type": "folder", "slices": [
                 {"kind": {"type": "multi", "actions": [{"action_type": "launch"}, {"action_type": "spotify-play-2"}]}},
             ]}},
             {"kind": {"type": "link", "plugin": null}},
@@ -428,12 +369,6 @@ mod tests {
         let (plugins, actions) = referenced_actions(&[p]);
         assert_eq!(plugins.into_iter().collect::<Vec<_>>(), ["obs"]);
         assert_eq!(actions.into_iter().collect::<Vec<_>>(), ["launch", "obs-scene-1", "spotify-play-2"]);
-    }
-
-    #[test]
-    fn file_kind_reads_the_files_kind() {
-        assert_eq!(file_kind(&overlay_file()).unwrap(), Kind::Overlay);
-        assert!(file_kind("{}").is_err());
     }
 
     /// What the app's index holds after saving `profiles` (as the commands do), for the next import.
@@ -446,16 +381,15 @@ mod tests {
     #[test]
     fn single_share_round_trips_into_a_new_app() {
         // Share one profile: the file holds just it; a fresh app takes it as it was, with new ids.
-        let file = bundle(Kind::Overlay, vec![json!({"id": "p-a", "name": "Main", "keybind": {"inputs": ["k:32", "k:17"]},
-            "items": [{"id": "i1", "label": "Play", "icon": "play", "kind": {"type": "key", "plugin": "spotify", "action_type": "spotify-play",
+        let file = bundle(vec![json!({"id": "p-a", "name": "Main", "keybind": {"inputs": ["k:32", "k:17"]},
+            "slices": [{"id": "i1", "label": "Play", "icon": "play", "kind": {"type": "key", "plugin": "spotify", "action_type": "spotify-play",
                 "inputs": {"sd_settings": {"volume": 3}}}}]})], vec![PluginRef { id: "spotify".into(), name: "Spotify".into() }]);
         let text = serde_json::to_string_pretty(&file).unwrap();
-        assert_eq!(file_kind(&text).unwrap(), Kind::Overlay);
-        let (p, report) = prepare_import(Kind::Overlay, &text, &Existing::default(), 7).unwrap();
+        let (p, report) = prepare_import(&text, &Existing::default(), 7).unwrap();
         assert_eq!(report.imported, ["Main"]);
         assert!(report.keybinds_dropped.is_empty());
         assert_eq!(p[0]["keybind"]["inputs"], json!(["k:32", "k:17"]), "a free keybind is kept");
-        let item = &p[0]["items"][0];
+        let item = &p[0]["slices"][0];
         assert_eq!((item["label"].as_str(), item["icon"].as_str()), (Some("Play"), Some("play")));
         assert_eq!(item["kind"]["inputs"]["sd_settings"]["volume"], 3, "tile settings travel in the item");
     }
@@ -468,10 +402,10 @@ mod tests {
             {"id": "p-a", "name": "Main", "keybind": {"inputs": ["k:17", "k:32"]}},
             {"id": "p-b", "name": "Code", "keybind": {"inputs": ["k:113"]}},
         ]});
-        let text = overlay_file();
-        let (first, r1) = prepare_import(Kind::Overlay, &text, &Existing::from_index(&app), 1).unwrap();
+        let text = shared_file();
+        let (first, r1) = prepare_import(&text, &Existing::from_index(&app, []), 1).unwrap();
         let app = index_of(&app, &first);
-        let (second, r2) = prepare_import(Kind::Overlay, &text, &Existing::from_index(&app), 2).unwrap();
+        let (second, r2) = prepare_import(&text, &Existing::from_index(&app, []), 2).unwrap();
         let app = index_of(&app, &second);
 
         assert_eq!(r1.imported, ["Main (imported)", "Code (imported)"]);
@@ -482,16 +416,16 @@ mod tests {
         let mut all = vec![];
         for p in first.iter().chain(&second) {
             all.push(p["id"].as_str().unwrap().to_owned());
-            ids(&p["items"], "items", &mut all);
+            ids(&p["slices"], &mut all);
         }
         assert_eq!(all.iter().collect::<HashSet<_>>().len(), all.len(), "no id twice across both imports");
-        assert_eq!(first[0]["items"][0]["kind"]["profile_id"], first[1]["id"]);
-        assert_eq!(second[0]["items"][0]["kind"]["profile_id"], second[1]["id"]);
+        assert_eq!(first[0]["slices"][0]["kind"]["profile_id"], first[1]["id"]);
+        assert_eq!(second[0]["slices"][0]["kind"]["profile_id"], second[1]["id"]);
     }
 
     #[test]
     fn deck_backup_round_trips_folders_and_dial_slots() {
-        let file = bundle(Kind::Deck, vec![
+        let file = bundle(vec![
             json!({"id": "deck-1", "name": "Stream", "slices": [
                 {"id": "s1", "kind": {"type": "folder", "slices": [{"id": "s2", "kind": {"type": "key", "action_type": "launch"}}]}},
                 {"id": "s3", "kind": {"type": "dial_slot", "layout": "stack", "slices": [
@@ -502,7 +436,7 @@ mod tests {
             ]}),
             json!({"id": "deck-2", "name": "Edit", "slices": []}),
         ], vec![]);
-        let (p, report) = prepare_import(Kind::Deck, &file.to_string(), &Existing::default(), 3).unwrap();
+        let (p, report) = prepare_import(&file.to_string(), &Existing::default(), 3).unwrap();
         assert_eq!(report.imported, ["Stream", "Edit"]);
         let slot = &p[0]["slices"][1]["kind"];
         assert_eq!(slot["layout"], "stack");
@@ -510,6 +444,5 @@ mod tests {
         assert!(cells.iter().all(|id| id.starts_with("slice-i3-")), "a dial slot's actions get new ids: {cells:?}");
         assert_eq!(slot["slices"][1]["kind"]["action_type"], "brightness");
         assert_eq!(p[0]["slices"][2]["kind"]["profile_id"], p[1]["id"]);
-        assert!(prepare_import(Kind::Overlay, &file.to_string(), &Existing::default(), 3).unwrap_err().to_string().contains("Deck page"));
     }
 }

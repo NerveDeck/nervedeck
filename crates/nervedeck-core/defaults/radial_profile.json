@@ -1,17 +1,15 @@
 {
-  "id": "quick-actions",
+  "id": "radial-quick-actions",
   "name": "Quick Actions",
   "icon": "sparkles",
+  "type": "radial",
+  "tags": [],
+  "show_labels": true,
   "keybind": null,
   "auto_open": null,
-  "placement": {
-    "mode": "cursor"
-  },
-  "anchored": false,
-  "hover_mode": false,
-  "items": [
+  "slices": [
     {
-      "id": "item-play",
+      "id": "radial-item-play",
       "label": "Play / Pause",
       "icon": "play",
       "kind": {
@@ -22,7 +20,7 @@
       }
     },
     {
-      "id": "item-copy",
+      "id": "radial-item-copy",
       "label": "Copy",
       "icon": "copy",
       "kind": {
@@ -35,7 +33,7 @@
       }
     },
     {
-      "id": "item-paste",
+      "id": "radial-item-paste",
       "label": "Paste",
       "icon": "clipboard-paste",
       "kind": {
@@ -48,7 +46,7 @@
       }
     },
     {
-      "id": "item-save",
+      "id": "radial-item-save",
       "label": "Save",
       "icon": "save",
       "kind": {
@@ -61,14 +59,23 @@
       }
     },
     {
-      "id": "item-files",
+      "id": "radial-item-files",
       "label": "Files",
       "icon": "folder-open",
       "kind": {
         "type": "folder",
-        "items": [
+        "slices": [
           {
-            "id": "item-files-downloads",
+            "id": "radial-item-files-back",
+            "label": "Back",
+            "icon": "arrow-left",
+            "show_title": true,
+            "kind": {
+              "type": "back"
+            }
+          },
+          {
+            "id": "radial-item-files-downloads",
             "label": "Downloads",
             "icon": "download",
             "kind": {
@@ -82,7 +89,7 @@
             }
           },
           {
-            "id": "item-files-documents",
+            "id": "radial-item-files-documents",
             "label": "Documents",
             "icon": "file-text",
             "kind": {
@@ -96,7 +103,7 @@
             }
           },
           {
-            "id": "item-files-desktop",
+            "id": "radial-item-files-desktop",
             "label": "Desktop",
             "icon": "monitor",
             "kind": {
@@ -110,7 +117,7 @@
             }
           },
           {
-            "id": "item-files-home",
+            "id": "radial-item-files-home",
             "label": "Home",
             "icon": "house",
             "kind": {
@@ -124,7 +131,7 @@
             }
           },
           {
-            "id": "item-files-pictures",
+            "id": "radial-item-files-pictures",
             "label": "Pictures",
             "icon": "image",
             "kind": {
@@ -138,7 +145,7 @@
             }
           },
           {
-            "id": "item-files-this-pc",
+            "id": "radial-item-files-this-pc",
             "label": "This PC",
             "icon": "hard-drive",
             "kind": {
@@ -152,7 +159,7 @@
       }
     },
     {
-      "id": "item-lock",
+      "id": "radial-item-lock",
       "label": "Lock",
       "icon": "lock",
       "kind": {
@@ -163,7 +170,7 @@
       }
     },
     {
-      "id": "item-snip",
+      "id": "radial-item-snip",
       "label": "Snip",
       "icon": "scissors",
       "kind": {

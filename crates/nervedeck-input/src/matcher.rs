@@ -123,7 +123,7 @@ impl Matcher {
 
     /// Trigger `tid` fired outside the hooks (Windows `RegisterHotKey`, when an
     /// elevated window had focus and the hooks saw nothing). Its inputs count as
-    /// held, so a release the hooks do see (the overlay took focus) ends it, and
+    /// held, so a release the hooks do see (a menu took the focus) ends it, and
     /// stale-key pruning ends it otherwise.
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub fn fire_external(&mut self, tid: u16, out: &Sender<InputEvent>) {

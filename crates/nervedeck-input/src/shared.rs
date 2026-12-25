@@ -8,25 +8,25 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// Keys the open overlay always consumes: Esc, Enter, arrows. The open profile's item keys
-/// (digits, letters…) are added per open with `set_overlay_keys`.
-const OVERLAY_KEYS: [u32; 6] = [27, 13, 37, 38, 39, 40];
+/// The keys of an open menu: 1 to 8 on the row and the number pad, the arrows, Enter, Backspace, Esc.
+fn is_menu_key(vk: u32) -> bool {
+    matches!(vk, 0x31..=0x38 | 0x61..=0x68 | 0x25..=0x28 | 0x0D | 0x08 | VK_ESCAPE)
+}
+const VK_ESCAPE: u32 = 0x1B;
 /// Side-agnostic modifier ids, as the matcher holds them.
 const MODIFIERS: [&str; 4] = ["k:16", "k:17", "k:18", "k:91"];
 
 pub(crate) struct Shared {
     pub sender: Sender<InputEvent>,
     pub matcher: Mutex<Matcher>,
-    /// The overlay is open: keys are forwarded as `InputEvent::Key` (see `forward_key`).
+    /// A menu is open: its keys are forwarded as `InputEvent::Key` (see `forward_key`).
     pub forward_keys: AtomicBool,
     /// Keys whose press was forwarded, so their release is hidden too (even
-    /// after forwarding stops). Releases of keys pressed before the overlay
+    /// after forwarding stops). Releases of keys pressed before the menu
     /// opened always reach the OS, so modifiers can't get stuck.
     pub forwarded_down: Mutex<Vec<u32>>,
-    /// The open overlay's own keys (its items' keys), hidden like `OVERLAY_KEYS`.
-    pub overlay_keys: Mutex<Vec<u32>>,
-    /// Modifiers already held when the overlay opened (a hold-mode trigger's). They don't
-    /// stop the overlay's keys from being hidden; only modifiers pressed while it is open do.
+    /// Modifiers already held when the menu opened (a hold-mode trigger's). They don't
+    /// stop the menu's keys from being hidden; only modifiers pressed while it is open do.
     pub open_modifiers: Mutex<Vec<&'static str>>,
 }
 
@@ -37,20 +37,16 @@ impl Shared {
             matcher: Mutex::new(Matcher::default()),
             forward_keys: AtomicBool::new(false),
             forwarded_down: Mutex::new(Vec::new()),
-            overlay_keys: Mutex::new(Vec::new()),
             open_modifiers: Mutex::new(Vec::new()),
         }
     }
 
-    /// The overlay opened (forward keys to it) or closed. Opening remembers which modifiers are
-    /// already down; closing forgets the overlay's keys.
+    /// A menu opened (forward its keys) or closed. Opening remembers which modifiers are already down.
     pub fn set_forwarding(&self, on: bool) {
         if on {
             let m = self.matcher.lock().unwrap();
             *self.open_modifiers.lock().unwrap() =
                 MODIFIERS.iter().copied().filter(|k| m.held.iter().any(|h| h == k)).collect();
-        } else {
-            self.overlay_keys.lock().unwrap().clear();
         }
         self.forward_keys.store(on, Ordering::SeqCst);
     }
@@ -74,11 +70,6 @@ impl Shared {
             .filter(|k| m.held.iter().any(|h| h == *k))
             .filter_map(|k| k.strip_prefix("k:")?.parse().ok())
             .collect()
-    }
-
-    /// Keys the next (or open) overlay uses besides Esc, Enter and the arrows.
-    pub fn set_overlay_keys(&self, keys: Vec<u32>) {
-        *self.overlay_keys.lock().unwrap() = keys;
     }
 
     pub fn set_triggers(&self, triggers: Vec<(u16, Vec<String>)>) {
@@ -105,10 +96,9 @@ impl Shared {
         }
     }
 
-    /// Forward a key to the open overlay; true hides it from other apps. Only the
-    /// keys the overlay acts on (Esc, Enter, arrows, its item keys) are hidden, and only
-    /// with no modifier pressed since it opened; everything else, e.g. Win+Shift+S,
-    /// still reaches the OS.
+    /// Forward a key to the open menu; true hides it from other apps. Only the menu's own keys
+    /// are, and only with no modifier pressed since it opened; everything else, e.g. Win+Shift+S,
+    /// reaches the OS and is reported to no one. Esc is always reported: it closes a menu that hangs.
     pub fn forward_key(&self, vk: u32, down: bool) -> bool {
         let forwarding = self.forward_keys.load(Ordering::Relaxed);
         let mut pressed = self.forwarded_down.lock().unwrap();
@@ -121,8 +111,7 @@ impl Shared {
                 let at_open = self.open_modifiers.lock().unwrap();
                 held.iter().any(|k| !at_open.contains(k))
             };
-            let overlay_key = OVERLAY_KEYS.contains(&vk) || self.overlay_keys.lock().unwrap().contains(&vk);
-            let hide = forwarding && overlay_key && !new_modifier;
+            let hide = forwarding && is_menu_key(vk) && !new_modifier;
             if hide && !pressed.contains(&vk) {
                 pressed.push(vk);
             }
@@ -131,7 +120,7 @@ impl Shared {
             let was = pressed.iter().position(|k| *k == vk).map(|i| pressed.swap_remove(i));
             was.is_some()
         };
-        if forwarding {
+        if forwarding && (hide || vk == VK_ESCAPE || matches!(vk, 0x10..=0x12 | 0x5B)) {
             let _ = self.sender.try_send(InputEvent::Key { vk, down });
         }
         hide
@@ -203,7 +192,7 @@ mod tests {
     fn forwarded_keys_hide_their_release_but_earlier_presses_reach_the_os() {
         let (tx, rx) = crossbeam_channel::unbounded();
         let s = Shared::new(tx);
-        assert!(!s.forward_key(17, true), "Ctrl pressed before the overlay opens passes");
+        assert!(!s.forward_key(17, true), "Ctrl pressed before the menu opens passes");
         s.forward_keys.store(true, Ordering::SeqCst);
         assert!(s.forward_key(27, true));
         assert_eq!(rx.try_recv(), Ok(InputEvent::Key { vk: 27, down: true }));
@@ -216,35 +205,41 @@ mod tests {
     }
 
     #[test]
-    fn os_chords_pass_through_the_open_overlay() {
+    fn only_the_menus_keys_are_reported_and_hidden() {
         let (tx, rx) = crossbeam_channel::unbounded();
         let s = Shared::new(tx);
-        s.forward_keys.store(true, Ordering::SeqCst);
-        assert!(!s.forward_key(65, true), "plain letters reach the OS");
-        assert_eq!(rx.try_recv(), Ok(InputEvent::Key { vk: 65, down: true }), "but the overlay still sees them");
-        assert!(!s.forward_key(65, false));
-        s.matcher.lock().unwrap().held.push("k:91".into()); // Win held
-        assert!(!s.forward_key(91, true), "Win reaches the OS");
-        assert!(!s.forward_key(39, true), "Win+Right reaches the OS");
-        assert!(!s.forward_key(39, false));
-        s.matcher.lock().unwrap().held.clear();
-        assert!(s.forward_key(39, true), "a bare arrow drives the overlay");
-        assert!(s.forward_key(39, false));
+        s.set_forwarding(true);
+        for vk in [0x31, 0x38, 0x61, 0x68, 0x25, 0x28, 0x0D, 0x08, 0x1B] {
+            for down in [true, false] {
+                assert!(s.forward_key(vk, down), "{vk:#x}");
+                assert_eq!(rx.try_recv(), Ok(InputEvent::Key { vk, down }));
+            }
+        }
+        // Letters, 9, 0, space, Tab, F1: typed in the app in front as ever, and nobody is told.
+        for vk in [0x41, 0x39, 0x30, 0x69, 0x60, 0x20, 0x09, 0x70] {
+            for down in [true, false] {
+                assert!(!s.forward_key(vk, down), "{vk:#x}");
+            }
+        }
+        assert!(rx.try_recv().is_err());
+        assert!(!s.forward_key(0x10, true), "a modifier reaches the OS");
+        assert_eq!(rx.try_recv(), Ok(InputEvent::Key { vk: 0x10, down: true }), "and the menu");
     }
 
     #[test]
-    fn item_keys_are_hidden_only_while_their_overlay_is_open() {
-        let (tx, _rx) = crossbeam_channel::unbounded();
+    fn os_chords_pass_through_the_open_menu() {
+        let (tx, rx) = crossbeam_channel::unbounded();
         let s = Shared::new(tx);
-        s.set_overlay_keys(vec![0x31, 0x41]);
         s.set_forwarding(true);
-        assert!(s.forward_key(0x31, true), "an item key runs the item, not typed into the app");
-        assert!(s.forward_key(0x31, false));
-        assert!(!s.forward_key(0x42, true), "a key no item uses still reaches the app");
-        assert!(!s.forward_key(0x42, false));
-        s.set_forwarding(false);
-        s.set_forwarding(true);
-        assert!(!s.forward_key(0x31, true), "closing forgets the last overlay's keys");
+        s.matcher.lock().unwrap().held.push("k:91".into()); // Win held
+        assert!(!s.forward_key(39, true), "Win+Right reaches the OS");
+        assert!(!s.forward_key(39, false));
+        assert!(rx.try_recv().is_err(), "and is no key of the menu");
+        assert!(!s.forward_key(27, true));
+        assert_eq!(rx.try_recv(), Ok(InputEvent::Key { vk: 27, down: true }), "Esc closes whatever is held");
+        s.matcher.lock().unwrap().held.clear();
+        assert!(s.forward_key(39, true), "a bare arrow drives the menu");
+        assert!(s.forward_key(39, false));
     }
 
     #[test]
@@ -268,11 +263,10 @@ mod tests {
     }
 
     #[test]
-    fn a_hold_trigger_modifier_does_not_leak_the_overlay_keys() {
+    fn a_hold_trigger_modifier_does_not_leak_the_menus_keys() {
         let (tx, _rx) = crossbeam_channel::unbounded();
         let s = Shared::new(tx);
         s.matcher.lock().unwrap().held.push("k:17".into()); // Ctrl of a held Ctrl+Space trigger
-        s.set_overlay_keys(vec![0x31]);
         s.set_forwarding(true);
         assert!(s.forward_key(0x31, true), "Ctrl held from before: 1 still picks, Ctrl+1 never reaches the app");
         assert!(s.forward_key(0x31, false));

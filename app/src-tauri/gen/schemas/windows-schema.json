@@ -267,18 +267,6 @@
           "markdownDescription": "Enables the delete_deck_profile command without any pre-configured scope."
         },
         {
-          "description": "Enables the delete_overlay_profile command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-delete-overlay-profile",
-          "markdownDescription": "Enables the delete_overlay_profile command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the delete_overlay_theme command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-delete-overlay-theme",
-          "markdownDescription": "Enables the delete_overlay_theme command without any pre-configured scope."
-        },
-        {
           "description": "Enables the deny_web_client command without any pre-configured scope.",
           "type": "string",
           "const": "allow-deny-web-client",
@@ -289,12 +277,6 @@
           "type": "string",
           "const": "allow-execute-dynamic-slice",
           "markdownDescription": "Enables the execute_dynamic_slice command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the execute_overlay_item command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-execute-overlay-item",
-          "markdownDescription": "Enables the execute_overlay_item command without any pre-configured scope."
         },
         {
           "description": "Enables the execute_slice command without any pre-configured scope.",
@@ -325,12 +307,6 @@
           "type": "string",
           "const": "allow-fetch-openaction-catalogue",
           "markdownDescription": "Enables the fetch_openaction_catalogue command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the fetch_overlay_theme_registry command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-fetch-overlay-theme-registry",
-          "markdownDescription": "Enables the fetch_overlay_theme_registry command without any pre-configured scope."
         },
         {
           "description": "Enables the fetch_plugin_registry command without any pre-configured scope.",
@@ -429,24 +405,6 @@
           "markdownDescription": "Enables the get_mcp_setup command without any pre-configured scope."
         },
         {
-          "description": "Enables the get_overlay_bootstrap command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-get-overlay-bootstrap",
-          "markdownDescription": "Enables the get_overlay_bootstrap command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the get_overlay_index command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-get-overlay-index",
-          "markdownDescription": "Enables the get_overlay_index command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the get_overlay_profile command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-get-overlay-profile",
-          "markdownDescription": "Enables the get_overlay_profile command without any pre-configured scope."
-        },
-        {
           "description": "Enables the get_platform command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-platform",
@@ -543,12 +501,6 @@
           "markdownDescription": "Enables the import_config_bundle command without any pre-configured scope."
         },
         {
-          "description": "Enables the import_overlay_theme command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-import-overlay-theme",
-          "markdownDescription": "Enables the import_overlay_theme command without any pre-configured scope."
-        },
-        {
           "description": "Enables the import_profiles command without any pre-configured scope.",
           "type": "string",
           "const": "allow-import-profiles",
@@ -571,12 +523,6 @@
           "type": "string",
           "const": "allow-install-openaction-plugin",
           "markdownDescription": "Enables the install_openaction_plugin command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the install_overlay_theme command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-install-overlay-theme",
-          "markdownDescription": "Enables the install_overlay_theme command without any pre-configured scope."
         },
         {
           "description": "Enables the install_plugin command without any pre-configured scope.",
@@ -607,12 +553,6 @@
           "type": "string",
           "const": "allow-list-installed-apps",
           "markdownDescription": "Enables the list_installed_apps command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the list_overlay_themes command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-list-overlay-themes",
-          "markdownDescription": "Enables the list_overlay_themes command without any pre-configured scope."
         },
         {
           "description": "Enables the list_plugin_devices command without any pre-configured scope.",
@@ -669,46 +609,10 @@
           "markdownDescription": "Enables the open_logs_folder command without any pre-configured scope."
         },
         {
-          "description": "Enables the open_overlay_devtools command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-open-overlay-devtools",
-          "markdownDescription": "Enables the open_overlay_devtools command without any pre-configured scope."
-        },
-        {
           "description": "Enables the open_permission_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-permission-settings",
           "markdownDescription": "Enables the open_permission_settings command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the overlay_close command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-overlay-close",
-          "markdownDescription": "Enables the overlay_close command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the overlay_ready command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-overlay-ready",
-          "markdownDescription": "Enables the overlay_ready command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the overlay_view_close command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-overlay-view-close",
-          "markdownDescription": "Enables the overlay_view_close command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the overlay_view_open command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-overlay-view-open",
-          "markdownDescription": "Enables the overlay_view_open command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the overlay_warp_pointer command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-overlay-warp-pointer",
-          "markdownDescription": "Enables the overlay_warp_pointer command without any pre-configured scope."
         },
         {
           "description": "Enables the pick_and_import_icon command without any pre-configured scope.",
@@ -775,12 +679,6 @@
           "type": "string",
           "const": "allow-read-signal",
           "markdownDescription": "Enables the read_signal command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the reload_overlay_window command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-reload-overlay-window",
-          "markdownDescription": "Enables the reload_overlay_window command without any pre-configured scope."
         },
         {
           "description": "Enables the remove_icon_pack command without any pre-configured scope.",
@@ -873,18 +771,6 @@
           "markdownDescription": "Enables the save_notifications command without any pre-configured scope."
         },
         {
-          "description": "Enables the save_overlay_index command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-save-overlay-index",
-          "markdownDescription": "Enables the save_overlay_index command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the save_overlay_profile command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-save-overlay-profile",
-          "markdownDescription": "Enables the save_overlay_profile command without any pre-configured scope."
-        },
-        {
           "description": "Enables the save_profiles command without any pre-configured scope.",
           "type": "string",
           "const": "allow-save-profiles",
@@ -907,12 +793,6 @@
           "type": "string",
           "const": "allow-set-device-background",
           "markdownDescription": "Enables the set_device_background command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the set_overlay_ink command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-set-overlay-ink",
-          "markdownDescription": "Enables the set_overlay_ink command without any pre-configured scope."
         },
         {
           "description": "Enables the set_plugin_device_background command without any pre-configured scope.",
@@ -1065,18 +945,6 @@
           "markdownDescription": "Denies the delete_deck_profile command without any pre-configured scope."
         },
         {
-          "description": "Denies the delete_overlay_profile command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-delete-overlay-profile",
-          "markdownDescription": "Denies the delete_overlay_profile command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the delete_overlay_theme command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-delete-overlay-theme",
-          "markdownDescription": "Denies the delete_overlay_theme command without any pre-configured scope."
-        },
-        {
           "description": "Denies the deny_web_client command without any pre-configured scope.",
           "type": "string",
           "const": "deny-deny-web-client",
@@ -1087,12 +955,6 @@
           "type": "string",
           "const": "deny-execute-dynamic-slice",
           "markdownDescription": "Denies the execute_dynamic_slice command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the execute_overlay_item command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-execute-overlay-item",
-          "markdownDescription": "Denies the execute_overlay_item command without any pre-configured scope."
         },
         {
           "description": "Denies the execute_slice command without any pre-configured scope.",
@@ -1123,12 +985,6 @@
           "type": "string",
           "const": "deny-fetch-openaction-catalogue",
           "markdownDescription": "Denies the fetch_openaction_catalogue command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the fetch_overlay_theme_registry command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-fetch-overlay-theme-registry",
-          "markdownDescription": "Denies the fetch_overlay_theme_registry command without any pre-configured scope."
         },
         {
           "description": "Denies the fetch_plugin_registry command without any pre-configured scope.",
@@ -1227,24 +1083,6 @@
           "markdownDescription": "Denies the get_mcp_setup command without any pre-configured scope."
         },
         {
-          "description": "Denies the get_overlay_bootstrap command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-get-overlay-bootstrap",
-          "markdownDescription": "Denies the get_overlay_bootstrap command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the get_overlay_index command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-get-overlay-index",
-          "markdownDescription": "Denies the get_overlay_index command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the get_overlay_profile command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-get-overlay-profile",
-          "markdownDescription": "Denies the get_overlay_profile command without any pre-configured scope."
-        },
-        {
           "description": "Denies the get_platform command without any pre-configured scope.",
           "type": "string",
           "const": "deny-get-platform",
@@ -1341,12 +1179,6 @@
           "markdownDescription": "Denies the import_config_bundle command without any pre-configured scope."
         },
         {
-          "description": "Denies the import_overlay_theme command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-import-overlay-theme",
-          "markdownDescription": "Denies the import_overlay_theme command without any pre-configured scope."
-        },
-        {
           "description": "Denies the import_profiles command without any pre-configured scope.",
           "type": "string",
           "const": "deny-import-profiles",
@@ -1369,12 +1201,6 @@
           "type": "string",
           "const": "deny-install-openaction-plugin",
           "markdownDescription": "Denies the install_openaction_plugin command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the install_overlay_theme command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-install-overlay-theme",
-          "markdownDescription": "Denies the install_overlay_theme command without any pre-configured scope."
         },
         {
           "description": "Denies the install_plugin command without any pre-configured scope.",
@@ -1405,12 +1231,6 @@
           "type": "string",
           "const": "deny-list-installed-apps",
           "markdownDescription": "Denies the list_installed_apps command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the list_overlay_themes command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-list-overlay-themes",
-          "markdownDescription": "Denies the list_overlay_themes command without any pre-configured scope."
         },
         {
           "description": "Denies the list_plugin_devices command without any pre-configured scope.",
@@ -1467,46 +1287,10 @@
           "markdownDescription": "Denies the open_logs_folder command without any pre-configured scope."
         },
         {
-          "description": "Denies the open_overlay_devtools command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-open-overlay-devtools",
-          "markdownDescription": "Denies the open_overlay_devtools command without any pre-configured scope."
-        },
-        {
           "description": "Denies the open_permission_settings command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-permission-settings",
           "markdownDescription": "Denies the open_permission_settings command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the overlay_close command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-overlay-close",
-          "markdownDescription": "Denies the overlay_close command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the overlay_ready command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-overlay-ready",
-          "markdownDescription": "Denies the overlay_ready command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the overlay_view_close command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-overlay-view-close",
-          "markdownDescription": "Denies the overlay_view_close command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the overlay_view_open command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-overlay-view-open",
-          "markdownDescription": "Denies the overlay_view_open command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the overlay_warp_pointer command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-overlay-warp-pointer",
-          "markdownDescription": "Denies the overlay_warp_pointer command without any pre-configured scope."
         },
         {
           "description": "Denies the pick_and_import_icon command without any pre-configured scope.",
@@ -1573,12 +1357,6 @@
           "type": "string",
           "const": "deny-read-signal",
           "markdownDescription": "Denies the read_signal command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the reload_overlay_window command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-reload-overlay-window",
-          "markdownDescription": "Denies the reload_overlay_window command without any pre-configured scope."
         },
         {
           "description": "Denies the remove_icon_pack command without any pre-configured scope.",
@@ -1671,18 +1449,6 @@
           "markdownDescription": "Denies the save_notifications command without any pre-configured scope."
         },
         {
-          "description": "Denies the save_overlay_index command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-save-overlay-index",
-          "markdownDescription": "Denies the save_overlay_index command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the save_overlay_profile command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-save-overlay-profile",
-          "markdownDescription": "Denies the save_overlay_profile command without any pre-configured scope."
-        },
-        {
           "description": "Denies the save_profiles command without any pre-configured scope.",
           "type": "string",
           "const": "deny-save-profiles",
@@ -1705,12 +1471,6 @@
           "type": "string",
           "const": "deny-set-device-background",
           "markdownDescription": "Denies the set_device_background command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the set_overlay_ink command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-set-overlay-ink",
-          "markdownDescription": "Denies the set_overlay_ink command without any pre-configured scope."
         },
         {
           "description": "Denies the set_plugin_device_background command without any pre-configured scope.",

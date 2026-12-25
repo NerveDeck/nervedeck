@@ -112,7 +112,7 @@ impl PluginManager {
         if self.app.get().is_some() {
             crate::signals::sync_declarations(self.app());
             let devices: Vec<String> =
-                self.catalog.lock().unwrap().iter().filter(|c| !c.manifest.layouts().is_empty()).map(|c| c.manifest.id.clone()).collect();
+                self.catalog.lock().unwrap().iter().filter(|c| c.manifest.brings_devices()).map(|c| c.manifest.id.clone()).collect();
             for id in devices {
                 if let Err(e) = self.ensure_running(&id) {
                     warn!("device plugin '{id}' not started: {e}");
@@ -155,10 +155,10 @@ impl PluginManager {
             .min()
     }
 
-    /// A plugin that brings hardware (declares device layouts here): it must be running to see the
-    /// device plug in, so it starts with NerveDeck and never idles out.
+    /// A plugin that brings devices here: it must be running to see one plug in, or to open its menu at
+    /// once, so it starts with NerveDeck and never idles out.
     fn is_device_plugin(&self, id: &str) -> bool {
-        self.catalog.lock().unwrap().iter().any(|c| c.manifest.id == id && !c.manifest.layouts().is_empty())
+        self.catalog.lock().unwrap().iter().any(|c| c.manifest.id == id && c.manifest.brings_devices())
     }
 
     /// The catalog for the UI (`{ plugins: [...] }`).

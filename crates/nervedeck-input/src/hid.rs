@@ -1,5 +1,5 @@
 //! HID triggers via hidapi (cross-platform): every vendor HID collection
-//! (macro keys, overlays, G-keys) is read and report bits are diffed into
+//! (macro keys, G-keys) is read and report bits are diffed into
 //! press/release events for the matcher. Keyboards and mice belong to the OS
 //! input path.
 

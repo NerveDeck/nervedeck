@@ -1,4 +1,4 @@
-//! Config files: settings/profiles/notifications I/O, overlay bootstrap and overlay window commands.
+//! Config files: settings/profiles/notifications I/O.
 
 use super::*;
 use nervedeck_core::deck;
@@ -19,7 +19,7 @@ pub fn get_profiles() -> Result<String, String> {
 
 /// Write settings (editor UI prefs) to disk. Triggers no longer live here, so
 /// this does not re-arm anything. Broadcasts "settings-changed" so every open
-/// window (config / overlay / web) can live-apply changes like the UI theme.
+/// window can live-apply changes like the UI theme.
 #[tauri::command]
 pub fn save_settings(text: String, app: AppHandle) -> Result<(), String> {
     config::write_settings(&text).map_err(|e| e.to_string())?;
@@ -29,7 +29,7 @@ pub fn save_settings(text: String, app: AppHandle) -> Result<(), String> {
         crate::app_log::apply_settings(&v);
         crate::control_api::apply_settings(&app, &v);
         crate::control_gateway::apply_settings(&app, &v);
-        crate::cmd_overlay::broadcast_phone_theme(&app, &v);
+        crate::phone_theme::broadcast_phone_theme(&app, &v);
         let _ = plugin_host::bus_emit(&app, "settings-changed", v);
     }
     Ok(())
@@ -52,6 +52,7 @@ fn store_deck_doc(doc: serde_json::Value, app: &AppHandle) -> Result<(), String>
     crate::deck_views::on_profiles(app, crate::deck_views::DeckChange::Doc(old));
     plugin_host::emit_plugin_event(app, nervedeck_protocol::events::PROFILES_CHANGED, serde_json::json!({}));
     crate::signals::update(app);
+    crate::menu::update(app);
     crate::volume_watch::update(app);
     Ok(())
 }
@@ -66,8 +67,6 @@ pub(crate) fn edit_deck_doc(
     edit(&mut doc)?;
     store_deck_doc(doc, app)
 }
-
-// Deck storage behind the same five calls the overlay editor uses.
 
 /// The profile types the host provides and the item kinds each supports (`nervedeck_core::profile_types`):
 /// the editors offer only these kinds in a profile of that type.

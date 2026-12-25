@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { containsId, itemFromPayload, pathFolders, ringItems, setLockedAngle, withFreshIds } from "./items";
+import { containsId, itemFromPayload, pathFolders, ringItems, withFreshIds } from "./items";
 
 const tree = () => ({
   items: [
@@ -10,25 +10,13 @@ const tree = () => ({
   ],
 });
 
-describe("overlay editor tree", () => {
+describe("editor tree", () => {
   it("walks ring paths and breadcrumbs", () => {
     const p = tree();
     expect(ringItems(p, []).map((i) => i.id)).toEqual(["a", "f"]);
     expect(ringItems(p, ["f", "g"]).map((i) => i.id)).toEqual(["deep"]);
     expect(ringItems(p, ["a"])).toBeNull();
     expect(pathFolders(p, ["f", "g"]).map((i) => i.id)).toEqual(["f", "g"]);
-  });
-
-  it("moves a lock without reordering or crossing its neighbours", () => {
-    const items = [{ id: "x", angle: 90 }, { id: "y", angle: 180 }, { id: "u" }, { id: "z", angle: 270 }];
-    setLockedAngle(items, items[1], 200);
-    expect(items[1].angle).toBe(200);
-    setLockedAngle(items, items[1], 280); // would cross z
-    expect(items[1].angle).toBe(269);
-    expect(items.map((i) => i.id)).toEqual(["x", "y", "u", "z"]);
-    const solo = [{ id: "a" }, { id: "b", angle: 10 }];
-    setLockedAngle(solo, solo[1], 500);
-    expect(solo[1].angle).toBe(140);
   });
 
   it("copies with fresh item ids and step cids", () => {

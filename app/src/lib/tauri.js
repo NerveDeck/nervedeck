@@ -17,12 +17,12 @@ export const api = {
   /// Read one signal now (null when it has no value).
   readSignal: (id) => invoke("read_signal", { id }),
   captureBinding: () => invoke("capture_binding"),
-  /// Save the "overlay" or "deck" profile `profileId` (Share), or all of them when null
+  /// Save the profile `profileId` (Share), or all of them when null
   /// (Backup), to a file the user picks. The path, or null if cancelled.
-  exportProfiles: (kind, profileId = null) => invoke("export_profiles", { kind, profileId }),
-  /// Add the profiles of a file the user picks, on the file's own page. `{ imported, kind,
+  exportProfiles: (profileId = null) => invoke("export_profiles", { profileId }),
+  /// Add the profiles of a file the user picks. `{ imported,
   /// keybinds_dropped, links_cleared, plugins }` (`plugins`: ones to install), or null if cancelled.
-  importProfiles: (kind) => invoke("import_profiles", { kind }),
+  importProfiles: () => invoke("import_profiles"),
   cancelCaptureBinding: () => invoke("cancel_capture_binding"),
   /// Returns a JSON string of { instanceId: { state, error }, ... } — the
   /// in-memory, plugin-owned runtime cache (nothing is persisted to disk).
@@ -33,10 +33,6 @@ export const api = {
   /// the profile or the state of anything in it changes. Tiles are final: nothing is resolved here.
   deckPreviewOpen: (client, profile, container, ink) => invoke("deck_preview_open", { client, profile, container: container ?? null, ink: ink ?? appearanceInk() }),
   deckPreviewClose: (client) => invoke("deck_preview_close", { client }),
-  /// The overlay editor's canvas points at overlay profile `profile`: what each of its items shows
-  /// (id → { icon, label, error, value? }, icons in `ink`), again as `overlay-views` events.
-  overlayViewOpen: (client, profile, ink) => invoke("overlay_view_open", { client, profile, ink: ink ?? appearanceInk() }),
-  overlayViewClose: (client) => invoke("overlay_view_close", { client }),
   deckPreviewArt: (profile, container) => invoke("deck_preview_art", { profile, container: container ?? null }),
   /// The processed image for each icon ref: { ref: icon }.
   resolveIcons: (refs, ink) => invoke("resolve_icons", { refs, tint: ink ?? appearanceInk(), px: ICON_PX }),

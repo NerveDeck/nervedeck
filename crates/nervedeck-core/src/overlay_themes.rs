@@ -10,7 +10,6 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-use crate::overlay::{overlay_dir, is_valid_profile_id};
 
 const THEMES_DIR: &str = "themes";
 /// The animated card picture inside a theme folder.
@@ -18,9 +17,14 @@ pub const PREVIEW_FILE: &str = "preview.gif";
 /// Ids of the themes bundled with the app; an import may not shadow them.
 pub const BUILTIN_THEMES: [&str; 3] = ["nervedeck-auto", "nervedeck-dark", "nervedeck-light"];
 
+/// Theme ids become folder names: ASCII letters, digits, `-`, `_`.
+pub fn is_valid_theme_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
 /// `%APPDATA%\NerveDeck\overlay\themes`, created if missing.
 pub fn themes_dir() -> Result<PathBuf> {
-    let dir = overlay_dir()?.join(THEMES_DIR);
+    let dir = crate::config::config_dir()?.join("overlay").join(THEMES_DIR);
     std::fs::create_dir_all(&dir).with_context(|| format!("failed to create {dir:?}"))?;
     Ok(dir)
 }
@@ -34,7 +38,7 @@ fn list_in(dir: &Path) -> Result<Vec<Value>> {
     let mut themes = Vec::new();
     for entry in std::fs::read_dir(dir)?.flatten() {
         let id = entry.file_name().to_string_lossy().into_owned();
-        if !is_valid_profile_id(&id) || !entry.path().join("theme.css").is_file() {
+        if !is_valid_theme_id(&id) || !entry.path().join("theme.css").is_file() {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(entry.path().join("theme.json")) else { continue };
@@ -63,7 +67,7 @@ fn import_in(dir: &Path, src: &Path) -> Result<String> {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c.to_ascii_lowercase() } else { '-' })
         .collect();
-    anyhow::ensure!(is_valid_profile_id(&id), "unusable theme folder name {raw:?}");
+    anyhow::ensure!(is_valid_theme_id(&id), "unusable theme folder name {raw:?}");
     anyhow::ensure!(!BUILTIN_THEMES.contains(&id.as_str()), "{id:?} is a built-in theme name");
 
     let mut desc: Value = match std::fs::read_to_string(src.join("theme.json")) {
@@ -124,7 +128,7 @@ pub fn install_overlay_theme_zip(id: &str, zip_bytes: &[u8]) -> Result<String> {
 
 /// Save a downloaded theme's preview GIF in its folder (the registry's GIF isn't in the zip).
 pub fn save_overlay_theme_preview(id: &str, gif: &[u8]) -> Result<()> {
-    anyhow::ensure!(is_valid_profile_id(id) && !BUILTIN_THEMES.contains(&id), "invalid theme id {id:?}");
+    anyhow::ensure!(is_valid_theme_id(id) && !BUILTIN_THEMES.contains(&id), "invalid theme id {id:?}");
     anyhow::ensure!(gif.starts_with(b"GIF8"), "the preview is not a GIF");
     let dir = themes_dir()?.join(id);
     anyhow::ensure!(dir.is_dir(), "theme {id:?} is not installed");
@@ -147,7 +151,7 @@ fn copy_dir(src: &Path, dest: &Path) -> Result<()> {
 }
 
 pub fn delete_overlay_theme(id: &str) -> Result<()> {
-    if !is_valid_profile_id(id) || BUILTIN_THEMES.contains(&id) {
+    if !is_valid_theme_id(id) || BUILTIN_THEMES.contains(&id) {
         bail!("invalid theme id {id:?}");
     }
     let dir = themes_dir()?.join(id);

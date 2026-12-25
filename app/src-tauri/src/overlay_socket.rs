@@ -1,4 +1,4 @@
-//! Linux: open the overlay from a compositor/desktop keybinding.
+//! Linux: open the menu from a compositor/desktop keybinding.
 //!
 //! `nervedeck-app --overlay` (toggle), `--overlay-down` / `--overlay-up` (hold: press
 //! and release) and `--overlay-close`, optionally with `--profile=<id>`, send a
@@ -74,9 +74,8 @@ pub fn start(app: tauri::AppHandle) {
             let mut parts = line.split_whitespace();
             let Some(verb) = parts.next() else { continue };
             let profile = parts.next().map(str::to_owned);
-            let (app, verb) = (app.clone(), verb.to_owned());
-            // open_overlay waits for the page; keep the socket free for the release.
-            std::thread::spawn(move || crate::engine::external_trigger(&app, &verb, profile));
+            // One after the other: a release must not overtake its press.
+            crate::menu::external(&app, verb, profile);
         }
     });
 }

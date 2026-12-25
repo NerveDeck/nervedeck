@@ -1,28 +1,19 @@
 // The open profile's settings behind the profile bar's settings button: name, icon,
 // auto-open rule and delete, plus what the `fields` the editor asks for don't already
 // show in the bar itself (ProfileBar).
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Slider } from "@/components/ui/slider";
-import { SettingsRow } from "@/components/app-ui";
 import { useConfirm } from "@/components/confirm";
-import { api } from "@/lib/tauri";
 import { strings } from "@/lib/i18n";
 import { modifierName } from "@/lib/platform";
-import { cn } from "@/lib/utils";
 import { AutoOpenRules } from "./AutoOpenRules";
 import { BigIconTile } from "./ItemConfig";
-import { ButtonGroup, Chip, FIELD, FormSection, Hero, Row, SwitchRow } from "./form";
-import { Star, X } from "lucide-react";
+import { ButtonGroup, FIELD, FormSection, Hero, SwitchRow } from "./form";
 import { profileColor } from "@/lib/kinds";
 import { Keycaps } from "@/components/Keycaps";
-import { useSwallowKeys } from "@/lib/swallowKeys";
-import { RecordButton } from "./RecordButton";
 import { useOverlayEditor } from "./store";
 import { useOptionalConfigStore } from "@/config/store";
 import { TagsField } from "@/deck/config/TagsField";
-import { userError, isCancelled } from "@/lib/userError";
 
 /// A choice over `[value, label]` options: two options are a button group,
 /// more are a pop-up.
@@ -46,47 +37,6 @@ export const TRIGGER_KEYS = [
   ...Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, 0x70 + i]),
 ];
 
-/// Trigger recorder: a button that
-/// records the next combo — keys, mouse buttons, macro keys, knobs, vendor HID
-/// buttons — through the backend's low-level watcher. While recording, Clear
-/// stops listening and removes the keybind.
-function useBindingRecorder({ onChange, onClear }) {
-  const [recording, setRecording] = useState(false);
-  const [error, setError] = useState("");
-  useSwallowKeys(recording);
-  const record = async () => {
-    if (recording) return;
-    setRecording(true);
-    setError("");
-    try {
-      onChange?.(JSON.parse(await api.captureBinding()));
-    } catch (e) {
-      if (!isCancelled(e)) setError(userError(e));
-    } finally {
-      setRecording(false);
-    }
-  };
-  const clear = () => {
-    onClear?.();
-    api.cancelCaptureBinding?.().catch(() => {});
-  };
-  return { recording, error, record, clear };
-}
-
-/// Clear is there whenever there is something to clear, so a trigger can be removed without
-/// recording first (the keyboard is the recording's while one runs).
-function RecorderButtons({ label, name, recording, record, clear, onClear, className }) {
-  return (
-    <div className={cn("flex min-w-0 items-center gap-1.5", className)}>
-      <RecordButton recording={recording} label={label} name={name} placeholder={strings.topBar.keybind_placeholder} onClick={record} />
-      {(recording || label) && onClear && (
-        <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={strings.overlay.clear_keybind} title={strings.overlay.clear_keybind}
-          onClick={(e) => { e.currentTarget.previousElementSibling?.focus(); clear(); /* this button goes with the keybind */ }}><X /></Button>
-      )}
-    </div>
-  );
-}
-
 /// Display text of a keybind: its recorded label, else one built from the input ids.
 export function keybindLabel(keybind) {
   if (keybind?.label) return keybind.label;
@@ -98,83 +48,13 @@ export function keybindLabel(keybind) {
   }).join(" + ");
 }
 
-/// Keybind recorder plus the Press to open / Hold button group. `keybind` is
-/// `{ inputs, mode, label }` or null. With a `label` it renders as form rows
-/// (inside a FormSection); without, as a stacked block for settings pages.
-/// `settings`: as two rows of a Settings group (the binding, then Toggle/Hold, greyed out
-/// until a binding is set). Else `label` gives two inspector rows, and
-/// without one the controls stack. `compact`: the recorder alone, for a one-line bar.
-export function KeybindField({ keybind, onChange, label, hint, settings = false, compact = false }) {
-  const t = strings.overlay;
-  const rec = useBindingRecorder({
-    onChange: (b) => onChange({ ...b, mode: keybind?.mode ?? "toggle" }),
-    onClear: () => onChange(null),
-  });
-  const shown = keybind ? keybindLabel(keybind) : "";
-  const buttons = <RecorderButtons label={shown} name={label || strings.topBar.keybind_label} {...rec} onClear={() => onChange(null)} className={label ? "w-full max-w-56" : undefined} />;
-  if (compact) {
-    return (
-      <>
-        <RecorderButtons label={shown} name={strings.topBar.keybind_label} {...rec} onClear={() => onChange(null)} className="w-36" />
-        {rec.error && <span role="alert" className="max-w-40 truncate text-xs text-destructive" title={rec.error}>{rec.error}</span>}
-      </>
-    );
-  }
-  if (settings) {
-    return (
-      <>
-        <SettingsRow label={label} hint={rec.error ? <span role="alert" className="text-destructive">{rec.error}</span> : hint} controlClassName="w-56 shrink-0 justify-end">
-          {buttons}
-        </SettingsRow>
-        <SettingsRow label={t.trigger_mode}>
-          <ButtonGroup label={t.trigger_mode} value={keybind?.mode === "hold" ? "hold" : "toggle"} disabled={!keybind}
-            onChange={(m) => keybind && onChange({ ...keybind, mode: m })}
-            options={[["toggle", t.trigger_toggle], ["hold", t.trigger_hold]]} />
-        </SettingsRow>
-      </>
-    );
-  }
-  const mode = keybind && (
-    <ButtonGroup label={t.trigger_mode} value={keybind.mode === "hold" ? "hold" : "toggle"} onChange={(m) => onChange({ ...keybind, mode: m })}
-      options={[["toggle", t.trigger_toggle], ["hold", t.trigger_hold]]} className={label ? undefined : "w-full"} />
-  );
-  const error = rec.error ? <p role="alert" className="text-xs text-destructive">{rec.error}</p> : null;
-
-  if (label) {
-    return (
-      <>
-        <Row label={label} hint={hint}>{buttons}</Row>
-        {mode && <Row label={t.trigger_mode}>{mode}</Row>}
-        {error}
-      </>
-    );
-  }
-  return (
-    <div className="flex flex-col gap-2">
-      {buttons}
-      {mode}
-      {error}
-    </div>
-  );
-}
-
-export const OVERLAY_FIELDS = { makeDefault: true, keybind: true, placement: true, anchored: true, hoverMode: true, openAction: true, assistant: true };
-
-export function ProfileProperties({ fields = OVERLAY_FIELDS }) {
-  const { model, profile, commit, index, saveIndex, deleteProfile } = useOverlayEditor();
+export function ProfileProperties({ fields }) {
+  const { profile, commit, index, deleteProfile } = useOverlayEditor();
   const confirm = useConfirm();
   // "AI assistants" belongs to Settings → Automation: shown when that is (or the profile is already on).
   const { developerMode, controlApi } = useOptionalConfigStore() ?? {};
   const t = strings.overlay;
-  const w = strings.wheelEditor;
-  const fixed = profile.placement?.mode === "fixed";
-  const isDefault = index?.default_profile === profile.id;
   const onlyProfile = (index?.profiles?.length ?? 0) <= 1;
-  // Open the action directly: only offered while the profile holds just that one action.
-  const canOpenAction = !!model.soleAction?.(profile);
-  const openActionHint = model.itemsKey === "items"
-    ? (canOpenAction ? t.open_action_hint : t.open_action_off)
-    : (canOpenAction ? t.open_action_deck_hint : t.open_action_deck_off);
 
   const askDelete = async () => {
     const s = strings.sidebar;
@@ -193,66 +73,11 @@ export function ProfileProperties({ fields = OVERLAY_FIELDS }) {
         icons={<BigIconTile value={profile.icon} onChange={(v) => commit((p) => { p.icon = v; })} contextKey={`overlay-profile:${profile.id}:icon`} color={profileColor(profile)} />}
         title={profile.name} onTitle={(v) => commit((p) => { p.name = v; })} titleLabel={strings.sliceConfig.title_label}
         placeholder={strings.common.unnamed}
-        chips={(
-          <>
-            {fields.makeDefault && isDefault && <Chip icon={Star} color="var(--kind-orange)">{strings.sidebar.default_tag}</Chip>}
-            {profile.keybind?.inputs?.length > 0 && <span className="inline-flex h-6 items-center rounded-full bg-card px-1.5 shadow-soft ring-1 ring-border"><Keycaps label={keybindLabel(profile.keybind)} capClassName="h-[18px] min-w-[18px] text-[10px]" /></span>}
-          </>
-        )} />
+        chips={profile.keybind?.inputs?.length > 0 && <span className="inline-flex h-6 items-center rounded-full bg-card px-1.5 shadow-soft ring-1 ring-border"><Keycaps label={keybindLabel(profile.keybind)} capClassName="h-[18px] min-w-[18px] text-[10px]" /></span>} />
       {fields.tags && <TagsField />}
 
-      {fields.keybind && profile.keybind && (
-        <FormSection>
-          <Row label={t.trigger_mode}>
-            <ButtonGroup label={t.trigger_mode} value={profile.keybind.mode === "hold" ? "hold" : "toggle"}
-              onChange={(m) => commit((p) => { p.keybind.mode = m; })}
-              options={[["toggle", t.trigger_toggle], ["hold", t.trigger_hold]]} />
-          </Row>
-        </FormSection>
-      )}
-
-      <AutoOpenRules title={fields.keybind ? t.auto_open : t.auto_open_deck} rule={profile.auto_open} screenArea={!!fields.placement}
+      <AutoOpenRules title={t.auto_open_deck} rule={profile.auto_open}
         onChange={(rule) => commit((p) => { p.auto_open = rule; })} />
-
-      {(fields.makeDefault || fields.placement) && (
-        <FormSection>
-          {fields.makeDefault && (
-            <SwitchRow label={t.set_default} checked={isDefault} disabled={isDefault}
-              onCheckedChange={(v) => { if (v) saveIndex((i) => { i.default_profile = profile.id; }); }} />
-          )}
-          {fields.placement && (
-            <Row label={t.placement}>
-              <ButtonGroup label={t.placement} value={fixed ? "fixed" : "cursor"}
-                onChange={(mode) => commit((p) => { p.placement = mode === "fixed" ? { mode, x: p.placement?.x ?? 0.5, y: p.placement?.y ?? 0.5 } : { mode }; })}
-                options={[["cursor", t.placement_cursor], ["fixed", t.placement_fixed]]} />
-            </Row>
-          )}
-        </FormSection>
-      )}
-
-      {fields.placement && fixed && (
-        <FormSection title={t.placement_position}>
-          {["x", "y"].map((axis) => {
-            const pct = Math.round((profile.placement[axis] ?? 0.5) * 100);
-            return (
-              <Row key={axis} label={axis.toUpperCase()}>
-                <Slider className="max-w-56" min={0} max={100} step={1} value={[pct]}
-                  onValueChange={([v]) => commit((p) => { p.placement[axis] = v / 100; })} aria-label={`${t.placement} ${axis}`} />
-                <span className="w-9 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{pct}%</span>
-              </Row>
-            );
-          })}
-        </FormSection>
-      )}
-
-      {(fields.anchored || fields.hoverMode || fields.openAction) && (
-        <FormSection title={w.behavior_label}>
-          {fields.anchored && <SwitchRow label={t.anchored} hint={t.anchored_hint} checked={!!profile.anchored} onCheckedChange={(v) => commit((p) => { p.anchored = v; })} />}
-          {fields.hoverMode && <SwitchRow label={t.hover_mode} hint={t.hover_mode_hint} checked={!!profile.hover_mode} onCheckedChange={(v) => commit((p) => { p.hover_mode = v; })} />}
-          {fields.openAction && <SwitchRow label={t.open_action} hint={openActionHint} disabled={!canOpenAction}
-            checked={canOpenAction && !!profile.open_action} onCheckedChange={(v) => commit((p) => { p.open_action = v; })} />}
-        </FormSection>
-      )}
 
       {fields.assistant && (developerMode || controlApi || profile.assistant) && (
         <FormSection>

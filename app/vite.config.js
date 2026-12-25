@@ -3,7 +3,6 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { resolve } from "path";
 
-// Two entry HTML pages: the config editor (index) and the transparent overlay.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
@@ -22,7 +21,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, "index.html"),
-        overlay: resolve(import.meta.dirname, "overlay.html"),
       },
       output: {
         // Keep third-party UI/runtime code in stable, cacheable chunks.

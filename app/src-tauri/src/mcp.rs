@@ -2,8 +2,8 @@
 //!
 //! The assistant's client starts this as a stdio MCP server (JSON-RPC 2.0, one message per line).
 //! It opens no window and holds no state: each tool call connects to the running NerveDeck's control
-//! API (`control_api.rs`) as an *assistant* client, so NerveDeck lists, opens and runs only the overlay
-//! profiles the user opened to assistants, and runs an item exactly as a press on the overlay would
+//! API (`control_api.rs`) as an *assistant* client, so NerveDeck lists, opens and runs only the
+//! profiles the user opened to assistants, and runs an item exactly as a press on it would
 //! (the owning plugin does the work). Nothing here types keys or runs commands.
 
 use std::io::{BufRead, BufReader, Write};
@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 /// MCP revisions this server speaks, newest first. Tools work the same in all of them.
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS: &str = "NerveDeck is the user's radial overlay and deck of shortcuts. Each item on an overlay \
+const INSTRUCTIONS: &str = "NerveDeck is the user's deck of shortcuts, on their devices and in menus on the screen. Each item on a \
 profile is something the user set up: mute a mic, switch an OBS scene, set a light, run a plugin action. \
 Call list_profiles, then list_items, then run_item with an item's id. Items act on the user's computer \
 and apps, so run only what the user asked for. Only profiles the user opened to AI assistants are listed.";
@@ -86,22 +86,22 @@ fn tools() -> Value {
     json!([
         {
             "name": "list_profiles",
-            "title": "List overlay profiles",
-            "description": "List the NerveDeck overlay profiles the user opened to AI assistants.",
+            "title": "List profiles",
+            "description": "List the NerveDeck profiles the user opened to AI assistants.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": read_only,
         },
         {
             "name": "list_items",
             "title": "List a profile's items",
-            "description": "List the items on an overlay profile: id, label, kind (key, dial, multi, folder), the plugin that runs it, the folder it sits in, and a dial's min/max/unit. Folders only group items; run the items inside them.",
+            "description": "List the items on a profile: id, label, kind (key, dial, multi, folder), the plugin that runs it, the folder it sits in, and a dial's min/max/unit. Folders only group items; run the items inside them.",
             "inputSchema": { "type": "object", "properties": { "profile_id": profile }, "required": ["profile_id"] },
             "annotations": read_only,
         },
         {
             "name": "run_item",
             "title": "Run an item",
-            "description": "Run an item on an overlay profile as if the user pressed it on the overlay, or turn a dial by `value` ticks (signed). It acts on the user's computer and apps: run only what the user asked for.",
+            "description": "Run an item on a profile as if the user pressed it, or turn a dial by `value` ticks (signed). It acts on the user's computer and apps: run only what the user asked for.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -115,15 +115,15 @@ fn tools() -> Value {
         },
         {
             "name": "open_overlay",
-            "title": "Open the overlay",
-            "description": "Show an overlay profile on screen for the user (at most once every 3 seconds).",
+            "title": "Open a menu",
+            "description": "Show a profile of the radial menu on screen for the user (at most once every 3 seconds). Profiles of other devices can't be shown.",
             "inputSchema": { "type": "object", "properties": { "profile_id": profile }, "required": ["profile_id"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
         },
         {
             "name": "close_overlay",
-            "title": "Close the overlay",
-            "description": "Close the overlay if it is open.",
+            "title": "Close the menu",
+            "description": "Close the menu if one is open.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
         },

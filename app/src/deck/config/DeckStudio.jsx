@@ -1,5 +1,4 @@
-// The deck editor, built from the overlay editor's
-// parts: profiles in the sidebar, the grid canvas over the selected item's settings,
+// The profile editor: profiles in the sidebar, the grid canvas over the selected item's settings,
 // the action list in the right panel. (Phones have their own top-level Devices page.)
 import { useEffect } from "react";
 import { Settings2 } from "lucide-react";
@@ -9,7 +8,7 @@ import { strings } from "@/lib/i18n";
 import { useEditorKeys, useUndoToast } from "@/components/editor";
 import { ProfileBar } from "@/overlay/config/ProfileBar";
 import { ringItems } from "@/overlay/config/items";
-import { AutoOpenMeta, ProfileList } from "@/overlay/config/ProfileList";
+import { ProfileList } from "@/overlay/config/ProfileList";
 import { useOverlayEditorState } from "@/overlay/config/store";
 import { clearCell } from "./cells";
 import { opensInside } from "./dialSlot";
@@ -20,11 +19,9 @@ import { deckApi, deckModel } from "./model";
 const FOOTER = [
   ["settings", Settings2, () => strings.sidebar.deck_settings],
 ];
-const PROFILE_FIELDS = { showLabels: true, tags: true };
-const rowMeta = (p) => <AutoOpenMeta profile={p} />;
+const PROFILE_FIELDS = { showLabels: true, tags: true, assistant: true };
 
-/// The deck editor's parts for the shared `Studio` layout (config/Studio.jsx); see
-/// `useOverlayStudio`. `active`: the deck is the editor on screen.
+/// The editor's parts for the `Studio` layout (config/Studio.jsx). `active`: it is on screen.
 export function useDeckStudio({ active, page, onPage, onHistory, onError }) {
   const store = useOverlayEditorState({ onError, api: deckApi, model: deckModel });
   const { stepHistory, canUndo, canRedo, saveStatus, saveError, selected, commit, path, setSelectedId, flush } = store;
@@ -33,7 +30,7 @@ export function useDeckStudio({ active, page, onPage, onHistory, onError }) {
 
   useEffect(() => {
     if (!active) return;
-    const share = profileId ? () => shareProfile("deck", profileId, flush) : null;
+    const share = profileId ? () => shareProfile(profileId, flush) : null;
     onHistory?.({ step: stepHistory, canUndo, canRedo, saveStatus, saveError, share });
   }, [active, onHistory, stepHistory, canUndo, canRedo, saveStatus, saveError, profileId, flush]);
 
@@ -65,7 +62,7 @@ export function useDeckStudio({ active, page, onPage, onHistory, onError }) {
 
   return {
     store,
-    sidebar: <ProfileList page={page} onPage={onPage} footer={FOOTER} rowMeta={rowMeta} sectionTitle={strings.sidebar.section_deck} deck />,
+    sidebar: <ProfileList page={page} onPage={onPage} footer={FOOTER} sectionTitle={strings.sidebar.section_deck} />,
     page: page === "settings" ? (
         <main className="min-w-0 flex-1 overflow-hidden">
           <Page>

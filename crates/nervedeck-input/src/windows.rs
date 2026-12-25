@@ -1,9 +1,9 @@
 //! Windows input backend. Two independent sources, never overlapping:
 //!
 //! - **OS input** — one pair of low-level keyboard/mouse hooks. Keys and mouse
-//!   buttons feed the spawn-trigger matcher; while the overlay is open the
+//!   buttons feed the spawn-trigger matcher; while a menu is open the
 //!   keyboard hook also forwards keys to it, swallowing only the ones it acts
-//!   on (Esc, Enter, arrows). The mouse is never captured.
+//!   on (`InputBackend::set_forward_keys`). The mouse is never captured.
 //! - **Hotkeys** — keyboard triggers that are a plain chord (modifiers + one
 //!   key) are also registered with `RegisterHotKey`. UIPI keeps the hooks blind
 //!   while an elevated window (Task Manager) has focus; system hotkeys still
@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use windows_sys::Win32::{
-    Foundation::{LPARAM, LRESULT, POINT, WPARAM},
+    Foundation::{LPARAM, LRESULT, WPARAM},
     System::Threading::GetCurrentThreadId,
     UI::{
         Input::KeyboardAndMouse::{
@@ -34,7 +34,7 @@ use windows_sys::Win32::{
             HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
         },
         WindowsAndMessaging::{
-            CallNextHookEx, GetCursorPos, GetMessageW, PeekMessageW, PostThreadMessageW, SetCursorPos, PM_NOREMOVE, WM_HOTKEY,
+            CallNextHookEx, GetMessageW, PeekMessageW, PostThreadMessageW, PM_NOREMOVE, WM_HOTKEY,
             SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_EXTENDED,
             MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
             WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN,
@@ -182,22 +182,8 @@ impl InputBackend for WindowsInputBackend {
         self.shared.set_forwarding(on);
     }
 
-    fn set_overlay_keys(&self, keys: Vec<u32>) {
-        self.shared.set_overlay_keys(keys);
-    }
-
     fn held_modifiers(&self) -> Vec<u32> {
         self.shared.held_modifiers()
-    }
-}
-
-/// Move the pointer by a logical offset (the overlay's edge-clamp warp). Windows
-/// works in physical pixels, so the offset is scaled by the window's DPI.
-pub fn warp_pointer(dx: f64, dy: f64, scale: f64) {
-    let mut pt = POINT { x: 0, y: 0 };
-    unsafe {
-        GetCursorPos(&mut pt);
-        SetCursorPos(pt.x + (dx * scale).round() as i32, pt.y + (dy * scale).round() as i32);
     }
 }
 

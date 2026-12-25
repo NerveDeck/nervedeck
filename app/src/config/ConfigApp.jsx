@@ -21,7 +21,7 @@ import { withError, userError } from "@/lib/userError";
 
 const PluginsView = lazy(() => import("./PluginsView").then((mod) => ({ default: mod.PluginsView })));
 const DevicesView = lazy(() => import("./DevicesView").then((mod) => ({ default: mod.DevicesView })));
-const ThemesView = lazy(() => import("./ThemesView").then((mod) => ({ default: mod.ThemesView })));
+const IconPacksPage = lazy(() => import("./IconPacksView").then((mod) => ({ default: mod.IconPacksPage })));
 const SettingsView = lazy(() => import("./SettingsView").then((mod) => ({ default: mod.SettingsView })));
 
 function SplashScreen() {
@@ -67,21 +67,21 @@ function StartupErrorScreen({ message }) {
 }
 
 /// The config window: top bar, view routing, app settings and notifications.
-/// The overlay and deck editors (studios) own their data, saves and history.
+/// The profile editor (studio) owns its data, saves and history.
 export function ConfigApp() {
   const [, bump] = useReducer(x => x + 1, 0);
   const [ready, setReady] = useState(false);
   const [startupError, setStartupError] = useState(null);
-  // Top-level destination: "overlays" | "decks" | "devices" | "plugins" | "themes" | "settings".
+  // Top-level destination: "decks" | "devices" | "plugins" | "icons" | "settings".
   const [configView, setConfigView] = useState(() => {
-    try { const v = localStorage.getItem("nervedeck.lastView"); return ["overlays", "decks", "devices", "plugins", "themes"].includes(v) ? v : "overlays"; } catch { return "overlays"; }
+    try { const v = localStorage.getItem("nervedeck.lastView"); return ["decks", "devices", "plugins", "icons"].includes(v) ? v : "decks"; } catch { return "decks"; }
   });
   useEffect(() => { try { if (configView !== "settings") localStorage.setItem("nervedeck.lastView", configView); } catch { /* not remembered */ } }, [configView]);
   // Closing Settings goes back to the page it was opened from.
   const lastPage = useRef(configView);
   if (configView !== "settings") lastPage.current = configView;
   // Which way the view slides in: from the side of the tab it comes from.
-  const VIEW_ORDER = ["overlays", "decks", "devices", "plugins", "themes", "settings"];
+  const VIEW_ORDER = ["decks", "devices", "plugins", "icons", "settings"];
   const prevView = useRef(configView);
   const slideFrom = VIEW_ORDER.indexOf(configView) >= VIEW_ORDER.indexOf(prevView.current) ? "18px" : "-18px";
   useEffect(() => { prevView.current = configView; }, [configView]);
@@ -92,15 +92,12 @@ export function ConfigApp() {
   const [, setLocale] = useState(DEFAULT_LOCALE);
   const [startMinimized, setStartMinimized] = useState(false);
   const [privateContext, setPrivateContext] = useState(false);
-  // Settings → General → Developer options: shows Import theme, Install .ndplugin and Load unpacked.
+  // Settings → General → Developer options: shows Install .ndplugin and Load unpacked.
   const [developerMode, setDeveloperMode] = useState(false);
   const [controlApi, setControlApi] = useState(false);
   const [lanGateway, setLanGateway] = useState(true);
   const [autoUpdates, setAutoUpdates] = useState(true);
   const [dynamicActionsPreviewSide, setDynamicActionsPreviewSide] = useState("left");
-  const [overlaySettings, setOverlaySettings] = useState({});
-  // The theme (overlay + connected phones): `settings.theme` = { id, presets }.
-  const [themeSettings, setThemeSettings] = useState({});
   const [showTour, setShowTour] = useState(false);
   const [quickSwitch, setQuickSwitch] = useState(false);
   // The sidebar's body and toolbar elements, which the open view fills (SidebarPortal, SidebarToolbarPortal).
@@ -108,8 +105,7 @@ export function ConfigApp() {
   const [sidebarToolbarEl, setSidebarToolbarEl] = useState(null);
   const [sidebarShown, setSidebarShown] = useState(true);
   const toggleSidebar = () => setSidebarShown((v) => !v);
-  // The editors' own pages.
-  const [overlayPage, setOverlayPage] = useState("editor"); // "editor" | "settings"
+  // The editor's own pages.
   const [deckPage, setDeckPage] = useState("editor"); // "editor" | "settings"
   // A plugin whose page the Plugins view should open.
   const [pendingOpen, setPendingOpen] = useState(null);
@@ -139,13 +135,6 @@ export function ConfigApp() {
         initPlugins(JSON.parse(await api.getPlugins()));
         try {
           const s = JSON.parse((await api.getSettings()) || "{}");
-          // The theme used to live in `overlay` (theme, themePresets); it is app-wide now.
-          const { theme: oldThemeId, themePresets: oldPresets, ...overlayRest } = s.overlay ?? {};
-          const migrateTheme = !s.theme && (oldThemeId !== undefined || oldPresets !== undefined);
-          if (migrateTheme) {
-            s.theme = { id: oldThemeId, presets: oldPresets ?? {} };
-            s.overlay = overlayRest;
-          }
           const loadedLocale = applyLocale(s.language ?? DEFAULT_LOCALE);
           const loadedStartMinimized = !!s.start_minimized;
           const loadedDynamicPreviewSide = s.dynamic_actions_preview_side === "right" ? "right" : "left";
@@ -156,8 +145,7 @@ export function ConfigApp() {
             developer_mode: s.developer_mode === true,
             dynamic_actions_preview_side: loadedDynamicPreviewSide,
             onboarding_done: !!s.onboarding_done,
-            overlay: s.overlay ?? {},
-            theme: s.theme ?? {},
+            overlay_moved: s.overlay_moved, // the host's mark that the old overlay's profiles were moved
             terms_accepted: s.terms_accepted,
             first_run_step: s.first_run_step,
             first_run_done: !!s.first_run_done,
@@ -166,9 +154,6 @@ export function ConfigApp() {
             lanGateway: s.lanGateway, // read by control_gateway.rs; kept so saves don't drop it
           };
           setFlow(flowFor(await api.getTermsStatus(), s));
-          setOverlaySettings(s.overlay ?? {});
-          setThemeSettings(s.theme ?? {});
-          if (migrateTheme) persistAppSettings({});
           setShowTour(!s.onboarding_done);
           setLocale(loadedLocale);
           setStartMinimized(loadedStartMinimized);
@@ -269,7 +254,7 @@ export function ConfigApp() {
   }, [notify]);
 
   // Live app-settings sync — picks up language/start-minimized changes made from
-  // another window (overlay/web) or another config-window instance.
+  // another config-window instance.
   useEffect(() => {
     let un = null;
     (async () => {
@@ -319,10 +304,8 @@ export function ConfigApp() {
   }, []);
 
   // ── Undo / redo: routed to the open studio ─────────────────────────────────
-  const inStudio = (configView === "overlays" && overlayPage === "editor") || (configView === "decks" && deckPage === "editor");
+  const inStudio = configView === "decks" && deckPage === "editor";
   const history = inStudio ? studioHistory : null;
-  // Overlay and Deck share one Studio (and its action palette), so switching between them doesn't remount it.
-  const studioView = configView === "overlays" || configView === "decks";
   const stepHistoryRef = useRef(null);
   stepHistoryRef.current = (dir) => history?.step(dir);
   useEffect(() => {
@@ -347,16 +330,6 @@ export function ConfigApp() {
     appSettingsRef.current = merged;
     return api.saveSettings(JSON.stringify(merged, null, 2))
       .catch(e => notify("error", withError(strings.configApp.notify_autosave_failed, e)));
-  };
-
-  const handleOverlaySettingsChange = (overlay) => {
-    setOverlaySettings(overlay);
-    persistAppSettings({ overlay });
-  };
-
-  const handleThemeSettingsChange = (theme) => {
-    setThemeSettings(theme);
-    persistAppSettings({ theme });
   };
 
   const handleStartMinimizedChange = (checked) => {
@@ -429,7 +402,6 @@ export function ConfigApp() {
   const onError = (msg) => notify("error", msg);
   /// A page, on the editor itself where it has one.
   const openPage = (view) => {
-    if (view === "overlays") setOverlayPage("editor");
     if (view === "decks") setDeckPage("editor");
     setConfigView(view);
   };
@@ -458,8 +430,8 @@ export function ConfigApp() {
       <ConfirmProvider>
       <div className="relative flex h-screen overflow-hidden bg-background text-foreground">
         {configView != null && <NavBar view={configView} onNavigate={setConfigView} />}
-        {/* Themes is one gallery: nothing to list beside it. */}
-        <Sidebar slotRef={setSidebarEl} toolbarRef={setSidebarToolbarEl} hidden={!sidebarShown || configView === "themes"} onToggle={toggleSidebar} />
+        {/* The icon packs are one list: nothing beside it. */}
+        <Sidebar slotRef={setSidebarEl} toolbarRef={setSidebarToolbarEl} hidden={!sidebarShown || configView === "icons"} onToggle={toggleSidebar} />
         <SidebarSlotProvider element={sidebarEl} toolbar={sidebarToolbarEl}>
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar
@@ -479,31 +451,18 @@ export function ConfigApp() {
           canRedo={!!history?.canRedo}
           sidebarHidden={!sidebarShown}
           onToggleSidebar={toggleSidebar}
-          noSidebar={configView === "themes"}
+          noSidebar={configView === "icons"}
           showInspectorButton={inStudio || (configView === "plugins" && !pluginPageOpen)}
           inspectorShown={showInspector}
           onToggleInspector={() => setShowInspector((v) => !v)}
         />
-        <div key={studioView ? "studio" : configView} className="flex min-h-0 min-w-0 flex-1 animate-slide-in overflow-hidden" style={{ "--slide-from": slideFrom }}>
-          {studioView && (
-            <Studio
-              kind={configView === "overlays" ? "overlay" : "deck"}
-              overlayPage={overlayPage}
-              onOverlayPage={setOverlayPage}
-              deckPage={deckPage}
-              onDeckPage={setDeckPage}
-              onHistory={setStudioHistory}
-              onError={onError}
-              overlaySettings={overlaySettings}
-              onOverlaySettingsChange={handleOverlaySettingsChange}
-            />
-          )}
+        <div key={configView} className="flex min-h-0 min-w-0 flex-1 animate-slide-in overflow-hidden" style={{ "--slide-from": slideFrom }}>
+          {configView === "decks" && <Studio page={deckPage} onPage={setDeckPage} onHistory={setStudioHistory} onError={onError} />}
           {configView === "devices" && (
             <Suspense fallback={<ViewFallback />}>
               <DevicesView
                 lanGateway={lanGateway}
                 onLanGatewayChange={handleLanGatewayChange}
-                themeSettings={themeSettings}
               />
             </Suspense>
           )}
@@ -512,9 +471,9 @@ export function ConfigApp() {
               <PluginsView />
             </Suspense>
           )}
-          {configView === "themes" && (
+          {configView === "icons" && (
             <Suspense fallback={<ViewFallback />}>
-              <ThemesView value={themeSettings} onChange={handleThemeSettingsChange} onError={onError} />
+              <IconPacksPage onError={onError} />
             </Suspense>
           )}
           {configView === "settings" && (

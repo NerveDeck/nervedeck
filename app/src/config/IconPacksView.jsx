@@ -1,4 +1,4 @@
-// The Icons tab of Themes: the installed icon packs (a card each: thumbnail, name, author, version,
+// The Icons page: the installed icon packs (a card each: thumbnail, name, author, version,
 // description, icon count, licence) and the Install button. An icon pack is a ZIP in the Stream Deck
 // icon pack layout; the host validates and unpacks it (`install_icon_pack`). Its icons are listed in
 // the icon picker, under the pack's name.
@@ -7,6 +7,7 @@ import { PackageOpen, Trash2 } from "lucide-react";
 import { KnobLoader } from "@/components/KnobLoader";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/confirm";
+import { StorePage } from "@/components/store";
 import { useIconUri } from "@/hooks/useIconUri";
 import { api } from "@/lib/tauri";
 import { listIcons } from "@/lib/icons";
@@ -42,7 +43,11 @@ function PackCard({ pack, removing, onRemove }) {
   );
 }
 
-export function IconPacksView({ onError }) {
+export function IconPacksPage(props) {
+  return <StorePage><IconPacksView {...props} /></StorePage>;
+}
+
+function IconPacksView({ onError }) {
   const confirm = useConfirm();
   const [packs, setPacks] = useState(null);
   const [installing, setInstalling] = useState(false);

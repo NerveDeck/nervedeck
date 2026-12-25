@@ -1,12 +1,11 @@
 // The editor's sidebar content: the profiles,
-// then the editor's own pages (Themes and Overlay Settings on the overlay, Devices on
-// the deck). `+` in the sidebar's toolbar row makes a profile and starts renaming it, so
+// then the editor's own pages. `+` in the sidebar's toolbar row makes a profile and starts renaming it, so
 // typing names it; the chevron beside it (or a right click on `+`) offers Import….
-// Row commands live in the right-click menu: Rename, Duplicate, Make Default, Move Up/Down
+// Row commands live in the right-click menu: Rename, Duplicate, Move Up/Down
 // (the order is the auto-open priority), Delete… with a confirmation. Double-click or F2
 // renames a row in place. Ctrl/⌘ N makes a profile from anywhere in the editor.
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, ChevronDown, Plus, Settings2, Star } from "lucide-react";
+import { AppWindow, ChevronDown, Plus } from "lucide-react";
 import { ProfileTile } from "@/components/Icon";
 import { Keycaps } from "@/components/Keycaps";
 import { Button } from "@/components/ui/button";
@@ -27,17 +26,15 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { allTags, hasTag, useTagFilter } from "@/deck/config/tags";
 
 /// The app a profile auto-opens for, as row detail.
-export function AutoOpenMeta({ profile: p }) {
+function AutoOpenMeta({ profile: p }) {
   const app = ruleSummary(p.auto_open, strings.overlay.rule_area_summary);
   return app ? <span className="flex min-w-0 items-center gap-1 truncate" title={strings.sidebar.opens_for.replace("{app}", app)}><AppWindow className="size-3 shrink-0" /><span className="truncate">{strings.sidebar.opens_for.replace("{app}", app)}</span></span> : null;
 }
 
-/// A overlay profile's second line: its keybind as keycaps, else the app it opens for.
-const overlayRowMeta = (p) => (p.keybind?.inputs?.length > 0
+/// A profile's second line: its shortcut as keycaps, else the app it opens for.
+const profileRowMeta = (p) => (p.keybind?.inputs?.length > 0
   ? <Keycaps label={keybindLabel(p.keybind)} className="overflow-hidden" capClassName="h-[18px] min-w-[18px] text-[10px]" />
   : p.auto_open ? <AutoOpenMeta profile={p} /> : null);
-
-const OVERLAY_FOOTER = [["settings", Settings2, () => strings.sidebar.overlay_settings]];
 
 /// The text field a row turns into while it's renamed. Enter or blur keeps the name,
 /// Esc puts the old one back; `onDone(committed)` either way.
@@ -66,9 +63,8 @@ function RenameField({ initial, onCommit, onDone }) {
 }
 
 /// `footer`: `[page id, icon, label()]` rows that swap the main area, in a
-/// section titled `sectionTitle`. `deck`: the deck's list: no default profile (each device has
-/// its own), and a tag filter on top.
-export function ProfileList({ page, onPage, footer = OVERLAY_FOOTER, rowMeta = overlayRowMeta, sectionTitle = strings.sidebar.section_overlay, deck = false }) {
+/// section titled `sectionTitle`.
+export function ProfileList({ page, onPage, footer, sectionTitle }) {
   const { index, profile, openProfile, saveIndex, addProfile, duplicateProfile, deleteProfile, commit } = useOverlayEditor();
   const confirm = useConfirm();
   const t = strings.overlay;
@@ -77,7 +73,7 @@ export function ProfileList({ page, onPage, footer = OVERLAY_FOOTER, rowMeta = o
   // The open profile as edited (the index follows once saved): its row, and the tags in use.
   const lives = (index?.profiles ?? []).map((p) => (p.id === profile?.id
     ? { ...p, name: profile.name, icon: profile.icon, keybind: profile.keybind, auto_open: profile.auto_open, tags: profile.tags ?? [] } : p));
-  const tags = deck ? allTags(lives) : [];
+  const tags = allTags(lives);
   // A tag nobody has any more filters nothing. The open profile stays listed while it is edited.
   const activeTag = tags.find((t) => t === tagChoice) ?? null;
   const profiles = lives.filter((p) => !activeTag || p.id === profile?.id || hasTag(p, activeTag));
@@ -150,7 +146,6 @@ export function ProfileList({ page, onPage, footer = OVERLAY_FOOTER, rowMeta = o
   const menuFor = (p, i) => [
     { text: s.rename, action: () => openAndRename(p) },
     { text: t.duplicate, action: () => duplicate(p) },
-    ...(deck ? [] : [{ text: s.make_default, enabled: p.id !== index?.default_profile, action: () => saveIndex((x) => { x.default_profile = p.id; }) }]),
     "-",
     { text: strings.common.move_up, enabled: i > 0, action: () => move(p.id, -1) },
     { text: strings.common.move_down, enabled: i < profiles.length - 1, action: () => move(p.id, 1) },
@@ -188,8 +183,7 @@ export function ProfileList({ page, onPage, footer = OVERLAY_FOOTER, rowMeta = o
           {profiles.map((p, i) => {
             const live = p;
             const active = p.id === profile?.id && page === "editor";
-            const isDefault = !deck && p.id === index?.default_profile;
-            const meta = rowMeta(live);
+            const meta = profileRowMeta(live);
             return (
               <div key={p.id} ref={flipRef(p.id)} className={cn("rounded-xl", p.id === fresh && "animate-flash")}>
                 <SidebarCard
@@ -205,7 +199,6 @@ export function ProfileList({ page, onPage, footer = OVERLAY_FOOTER, rowMeta = o
                     ? <RenameField initial={live.name || ""} onCommit={(v) => rename(p.id, v)} onDone={(c) => renamed(p.id, c)} />
                     : (live.name || strings.common.unnamed)}
                   subtitle={renaming === p.id ? null : (meta ?? <span className="text-muted-foreground">{s.no_shortcut}</span>)}
-                  trailing={isDefault ? <Star role="img" aria-label={s.default_tag} className="size-3.5 fill-[var(--kind-orange)] text-[var(--kind-orange)]" /> : null}
                 />
               </div>
             );

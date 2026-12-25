@@ -1,20 +1,10 @@
-// Overlay editor state: the index, the one profile being edited (mutated in place,
+// The profile editor's state: the index, the one profile being edited (mutated in place,
 // saved debounced), the ring path and selection, and a per-profile undo history.
-// The deck runs the same store over its own `api` and `model`.
 import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { createAutosave } from "@/lib/autosave";
 import { createHistory } from "@/lib/history";
-import { isItem, overlayModel, ringItems } from "./items";
+import { isItem, ringItems } from "./items";
 import { userError } from "@/lib/userError";
-
-export const overlayApi = {
-  getIndex: () => invoke("get_overlay_index"),
-  getProfile: (id) => invoke("get_overlay_profile", { id }),
-  saveProfile: (profile) => invoke("save_overlay_profile", { profile }),
-  saveIndex: (index) => invoke("save_overlay_index", { index }),
-  deleteProfile: (id) => invoke("delete_overlay_profile", { id }),
-};
 
 // Short: the canvases show the host's view of the saved profile, so an edit shows once it is saved.
 const SAVE_DELAY_MS = 120;
@@ -28,14 +18,14 @@ export const OverlayEditorProvider = ({ value, children }) => (
 const lastKeyOf = (itemsKey) => `nervedeck.lastProfile.${itemsKey}`;
 /// itemsKey → the mounted editor's `openProfile`.
 const editors = new Map();
-/// Show a profile in its editor ("items": overlay, "slices": deck). One that isn't up starts there.
+/// Show a profile in its editor (by its items key). One that isn't up starts there.
 export function openProfileIn(itemsKey, id) {
   const open = editors.get(itemsKey);
   if (open) { open(id); return; }
   try { localStorage.setItem(lastKeyOf(itemsKey), id); } catch { /* it opens where it was */ }
 }
 
-export function useOverlayEditorState({ onError, api = overlayApi, model = overlayModel }) {
+export function useOverlayEditorState({ onError, api, model }) {
   const key = model.itemsKey;
   const lastKey = lastKeyOf(key);
   const [index, setIndex] = useState(null);

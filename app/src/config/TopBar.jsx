@@ -1,4 +1,4 @@
-import { Check, Disc3, Grid2x2, Palette, PanelLeft, PanelRight, Puzzle, Redo2, Search, Settings, Share, Smartphone, Undo2 } from "lucide-react";
+import { Check, Grid2x2, Images, PanelLeft, PanelRight, Puzzle, Redo2, Search, Settings, Share, Smartphone, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { strings } from "@/lib/i18n";
@@ -41,10 +41,10 @@ function SaveState({ status, error }) {
   return <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><KnobLoader size={12} />{strings.titleBar.status_saving}</span>;
 }
 
-const NAV = [["overlays", Disc3], ["decks", Grid2x2], ["devices", Smartphone], ["plugins", Puzzle], ["themes", Palette]];
+const NAV = [["decks", Grid2x2], ["devices", Smartphone], ["plugins", Puzzle], ["icons", Images]];
 
-/// Overlay | Deck | Devices | Plugins | Themes: icon + label segments with an aqua key that slides to
-/// the open one (the overlay glyph turns like a knob). Ctrl/⌘ 1–5 switch too.
+/// Deck | Devices | Plugins | Icons: icon + label segments with an aqua key that slides to the open
+/// one. Ctrl/⌘ 1–4 switch too.
 export function NavSwitch({ value, onChange }) {
   const refs = useRef({});
   const [pill, setPill] = useState(null);
@@ -86,7 +86,7 @@ export function NavSwitch({ value, onChange }) {
             onClick={() => onChange(id)}
             className={cn("press relative z-10 flex h-full min-w-[92px] items-center justify-center gap-2 rounded-[10px] px-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring",
               on ? "text-[var(--on-fill)]" : "text-muted-foreground hover:text-foreground")}>
-            <Glyph className={cn("size-4 transition-transform duration-500 ease-[var(--ease-out)]", on && id === "overlays" && "rotate-[120deg]")} />
+            <Glyph className="size-4" />
             {strings.nav[id]}
           </button>
         );
@@ -118,8 +118,8 @@ function IconButton({ title, children, ...props }) {
 
 /// The content column's toolbar:
 /// - leading: the sidebar button while the sidebar is hidden, then undo/redo in an editor;
-/// - centre: Overlay | Deck | Devices | Plugins | Themes (none chosen in Settings);
-/// - trailing: save status, Go to (Ctrl/⌘ K), Share (the open overlay/deck profile; disabled on every other
+/// - centre: Deck | Devices | Plugins | Icons (none chosen in Settings);
+/// - trailing: save status, Go to (Ctrl/⌘ K), Share (the open profile; disabled on every other
 ///   page), notifications, Settings, and the inspector button in an editor or Plugins.
 /// `view` null: an empty, draggable bar (splash and first run).
 export function TopBar({

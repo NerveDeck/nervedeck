@@ -286,7 +286,7 @@ pub fn run_slice(slice: &serde_json::Value, trigger: &str, value: Option<f64>, a
     // nothing else would ever tell the frontend what the ACTUAL applied level
     // is. Read it back and push it as this instance's state, same as an
     // external plugin's onAdjust would, so the DOM slider's thumb reflects the
-    // real (OS-rounded) value — on every volume slider, the overlay's included.
+    // real (OS-rounded) value — on every volume slider.
     if is_native_volume {
         push_volume_state(&app);
     }
@@ -314,7 +314,7 @@ pub fn report_instance_error(
 // ── Runtime slice state (in-memory; owned by plugins) ───────────────────────
 
 /// Clear an instance's error state without executing anything. Called by the
-/// overlay when a normal click lands on an errored slice: the click clears the
+/// deck when a normal click lands on an errored slice: the click clears the
 /// error (so the next click executes) instead of running the action.
 #[tauri::command]
 pub fn clear_error(instance_id: String, app: AppHandle) -> Result<(), String> {
@@ -322,29 +322,8 @@ pub fn clear_error(instance_id: String, app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn walk_overlay_items<'a>(items: &'a serde_json::Value, out: &mut Vec<&'a serde_json::Value>) {
-    for item in items.as_array().into_iter().flatten() {
-        out.push(item);
-        walk_overlay_items(&item["kind"]["items"], out);
-    }
-}
-
-/// Every overlay profile, read in full (the overlay index holds summaries only).
-fn all_overlay_profiles(app: &AppHandle) -> Vec<Arc<serde_json::Value>> {
-    let overlay_ids: Vec<String> = app.state::<OverlayStore>().index.lock().unwrap()["profiles"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|p| p["id"].as_str().map(str::to_owned))
-        .collect();
-    overlay_ids
-        .into_iter()
-        .filter_map(|id| crate::cmd_overlay::get_overlay_profile(id, app.clone()).ok())
-        .collect()
-}
-
 /// The volume sliders found by the last [`push_plugin_instances_from_profiles`], which runs
-/// after every deck or overlay profile change. `None` until it first ran.
+/// after every profile change. `None` until it first ran.
 static VOLUME_IDS: Mutex<Option<Arc<Vec<String>>>> = Mutex::new(None);
 
 pub fn push_plugin_instances_from_profiles(app: &AppHandle) {
@@ -380,12 +359,6 @@ pub fn push_plugin_instances_from_profiles(app: &AppHandle) {
     let mut slices = Vec::new();
     for profile in profiles["deck_profiles"].as_array().into_iter().flatten() {
         nervedeck_core::deck::walk_slices(&profile["slices"], &mut slices);
-    }
-    // Overlay items are instances too (keyed by item id), so state a plugin pushes
-    // per action reaches them.
-    let overlay_profiles = all_overlay_profiles(app);
-    for profile in &overlay_profiles {
-        walk_overlay_items(&profile["items"], &mut slices);
     }
     let volume: Vec<String> = slices
         .iter()
@@ -455,25 +428,22 @@ pub fn push_plugin_instances_from_profiles(app: &AppHandle) {
     }
 }
 
-/// Is this deck slice / overlay item a slider bound to the built-in "volume" action, or the
+/// Is this slice a slider bound to the built-in "volume" action, or the
 /// built-in Volume dial (it reports the level as its state like the slider, so its title can show it)?
 pub fn is_native_volume_dial(slice: &serde_json::Value) -> bool {
     let kind = &slice["kind"];
     kind["type"] == "dial" && kind["action_type"] == "volume-dial"
 }
 
-/// Every deck slice id and overlay item id whose `kind` is a slider bound to the
+/// Every slice id whose `kind` is a slider bound to the
 /// built-in "volume" action. They all show the one system volume, so
 /// `get_states` seeds them with a live reading (native actions have no plugin
 /// `onOpen` of their own to report an initial value) and a change from any of
 /// them is pushed to all (`push_volume_state`).
-pub fn collect_volume_slice_ids(profiles: &serde_json::Value, overlay_profiles: &[Arc<serde_json::Value>]) -> Vec<String> {
+fn collect_volume_slice_ids(profiles: &serde_json::Value) -> Vec<String> {
     let mut slices = Vec::new();
     for profile in profiles["deck_profiles"].as_array().into_iter().flatten() {
         nervedeck_core::deck::walk_slices(&profile["slices"], &mut slices);
-    }
-    for profile in overlay_profiles {
-        walk_overlay_items(&profile["items"], &mut slices);
     }
     slices
         .into_iter()
@@ -482,22 +452,16 @@ pub fn collect_volume_slice_ids(profiles: &serde_json::Value, overlay_profiles: 
         .collect()
 }
 
-/// The volume sliders of every deck and overlay profile (cached between profile changes).
+/// The volume sliders of every profile (cached between profile changes).
 pub(crate) fn volume_dial_ids(app: &AppHandle) -> Arc<Vec<String>> {
     if let Some(ids) = VOLUME_IDS.lock().unwrap().as_ref() {
         return Arc::clone(ids);
     }
-    Arc::new(uncached_volume_dial_ids(app))
-}
-
-fn uncached_volume_dial_ids(app: &AppHandle) -> Vec<String> {
-    let overlay_profiles = all_overlay_profiles(app);
-    let profiles = app.state::<ProfileStore>().snapshot();
-    collect_volume_slice_ids(&profiles, &overlay_profiles)
+    Arc::new(collect_volume_slice_ids(&app.state::<ProfileStore>().snapshot()))
 }
 
 /// After a volume slider moved: read the level the OS actually applied and push
-/// it to every volume slider, so the deck (and the phone remote) and the overlay
+/// it to every volume slider, so every deck, menu and phone
 /// all follow, whichever of them was dragged.
 pub fn push_volume_state(app: &AppHandle) {
     match get_system_volume() {
@@ -573,22 +537,18 @@ mod routing_tests {
         assert!(!is_native_volume_dial(&json!({"kind": {"type": "dial", "action_type": "other"}})));
         let slot = json!({"deck_profiles": [{"slices": [{"id": "s", "kind": {"type": "dial_slot", "slices": [
             {"id": "v", "kind": {"type": "dial", "action_type": "volume-dial"}}]}}]}]});
-        assert_eq!(collect_volume_slice_ids(&slot, &[]), vec!["v".to_owned()]);
+        assert_eq!(collect_volume_slice_ids(&slot), vec!["v".to_owned()]);
     }
 
     #[test]
-    fn volume_dials_come_from_deck_and_overlay() {
+    fn volume_dials_are_found_in_folders_too() {
         let vol = json!({"type": "dial", "action_type": "volume-dial"});
         let profiles = json!({"deck_profiles": [{"slices": [
             {"id": "d1", "kind": vol},
             {"id": "f", "kind": {"type": "folder", "slices": [{"id": "d2", "kind": vol}]}},
             {"id": "x", "kind": {"type": "dial", "action_type": "other"}},
         ]}]});
-        let overlay = vec![Arc::new(json!({"items": [
-            {"id": "k1", "kind": vol},
-            {"id": "g", "kind": {"type": "folder", "items": [{"id": "k2", "kind": vol}]}},
-        ]}))];
-        assert_eq!(collect_volume_slice_ids(&profiles, &overlay), ["d1", "d2", "k1", "k2"]);
+        assert_eq!(collect_volume_slice_ids(&profiles), ["d1", "d2"]);
     }
 
     #[test]

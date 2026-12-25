@@ -21,11 +21,13 @@ use serde_json::{json, Value};
 /// How long the plugin has to open after a summon, and to close after a dismiss.
 pub const ANSWER: Duration = Duration::from_millis(1500);
 const VK_ESCAPE: u32 = 0x1B;
+/// What a plugin is told that is late.
+const OVER: &str = "this opening is over";
 
-/// What an opening needs of the app. `keys` and `send` are called while the state is locked, so that
-/// what a plugin is sent is in order: they must not wait for anything.
+/// What an opening needs of the app. All but `restart` are called while the state is locked, so that
+/// what is told is in order: they must not wait for anything, nor ask the [`Sessions`] back.
 pub trait Host {
-    /// A window, as the one an opening was made over.
+    /// What an opening was made over: the window its choice has to run in.
     type Window: Clone;
     /// Pass the menu's keys on and hide them from the app in front; false lets go of them.
     fn keys(&self, on: bool);
@@ -36,8 +38,8 @@ pub trait Host {
     fn later(&self, deadline: u64);
     /// The plugin of `device` hangs.
     fn restart(&self, device: &str);
-    /// The menu is on the screen, or it no longer is.
-    fn shown(&self, on: bool);
+    /// The menu of `device` is on the screen with `profile`, or (None) it no longer is.
+    fn shown(&self, device: &str, profile: Option<&str>);
 }
 
 /// What opens a menu: a shortcut, or something without a key to release.
@@ -55,10 +57,11 @@ struct Session<W> {
     trigger: Trigger,
     /// The profile the shortcut names; None picks one as it opens.
     profile: Option<String>,
-    /// The window in front as it was summoned.
-    over: Option<W>,
-    /// The plugin has opened its view.
+    over: W,
+    /// The plugin has asked for its view.
     open: bool,
+    /// It got the view, and [`Host::shown`] was told.
+    shown: bool,
     /// The keys are ours.
     keys: bool,
 }
@@ -84,7 +87,7 @@ pub struct Opening<W> {
     /// The first open of this session; a later one (the plugin lost a message) stays where it is.
     pub first: bool,
     pub profile: Option<String>,
-    pub over: Option<W>,
+    pub over: W,
 }
 
 pub struct Sessions<H: Host> {
@@ -97,13 +100,23 @@ impl<H: Host> Sessions<H> {
         Sessions { host, state: Mutex::new(State { last: 0, now: None, leaving: None }) }
     }
 
+    /// What the menu that is open, or about to be, was opened over. None: there is none.
+    pub fn over(&self) -> Option<H::Window> {
+        self.state.lock().unwrap().now.as_ref().map(|s| s.over.clone())
+    }
+
     /// Whether a menu is open or about to be.
     pub fn is_active(&self) -> bool {
         self.state.lock().unwrap().now.is_some()
     }
 
+    /// Whether the plugin has `device` open.
+    pub fn is_open(&self, device: &str) -> bool {
+        self.state.lock().unwrap().now.as_ref().is_some_and(|s| s.open && s.device == device)
+    }
+
     /// `trigger` was pressed: open `device` on `profile`, or close it when this is what opened it.
-    pub fn press(&self, trigger: Trigger, device: &str, profile: Option<String>, over: Option<H::Window>) {
+    pub fn press(&self, trigger: Trigger, device: &str, profile: Option<String>, over: H::Window) {
         let mut state = self.state.lock().unwrap();
         if state.now.as_ref().is_some_and(|s| s.trigger.id == trigger.id) {
             // A held one is pressed already.
@@ -118,7 +131,7 @@ impl<H: Host> Sessions<H> {
             state = self.state.lock().unwrap();
         }
         let id = state.next();
-        state.now = Some(Session { id, device: device.to_owned(), trigger, profile, over, open: false, keys: true });
+        state.now = Some(Session { id, device: device.to_owned(), trigger, profile, over, open: false, shown: false, keys: true });
         // The keys first: the release of every modifier the plugin is told about then reaches it.
         self.host.keys(true);
         let summon = wire::Summon { session: id, hold: trigger.hold, held_modifiers: self.host.held_modifiers() };
@@ -148,16 +161,22 @@ impl<H: Host> Sessions<H> {
     }
 
     /// The plugin opens the view of `session`. An error when that one is over: it must not show itself.
+    /// [`Sessions::opened`] follows once the view is made.
     pub fn open(&self, device: &str, session: u64) -> Result<Opening<H::Window>, String> {
-        let opening = {
-            let mut state = self.state.lock().unwrap();
-            let s = state.now.as_mut().filter(|s| s.id == session && s.device == device).ok_or("this opening is over")?;
-            Opening { first: !std::mem::replace(&mut s.open, true), profile: s.profile.clone(), over: s.over.clone() }
-        };
-        if opening.first {
-            self.host.shown(true);
+        let mut state = self.state.lock().unwrap();
+        let s = state.now.as_mut().filter(|s| s.id == session && s.device == device).ok_or(OVER)?;
+        Ok(Opening { first: !std::mem::replace(&mut s.open, true), profile: s.profile.clone(), over: s.over.clone() })
+    }
+
+    /// The view of `session` is made and shows `profile`. An error when the opening ended meanwhile: the
+    /// view goes again, and the plugin must not show itself.
+    pub fn opened(&self, device: &str, session: u64, profile: &str) -> Result<(), String> {
+        let mut state = self.state.lock().unwrap();
+        let s = state.now.as_mut().filter(|s| s.id == session && s.device == device).ok_or(OVER)?;
+        if !std::mem::replace(&mut s.shown, true) {
+            self.host.shown(device, Some(profile));
         }
-        Ok(opening)
+        Ok(())
     }
 
     /// The plugin has closed `session`.
@@ -176,7 +195,15 @@ impl<H: Host> Sessions<H> {
         self.end(self.state.lock().unwrap(), true);
     }
 
-    /// `device` is gone (switched off, detached, its plugin ended): nobody is there to close it.
+    /// Close what is open on `device`: it was switched off.
+    pub fn dismiss_device(&self, device: &str) {
+        let state = self.state.lock().unwrap();
+        if state.now.as_ref().is_some_and(|s| s.device == device) {
+            self.end(state, true);
+        }
+    }
+
+    /// `device` is gone (detached, its plugin ended): nobody is there to close it.
     pub fn gone(&self, device: &str) {
         let mut state = self.state.lock().unwrap();
         if state.leaving.as_ref().is_some_and(|(_, _, d)| d == device) {
@@ -187,15 +214,15 @@ impl<H: Host> Sessions<H> {
         }
     }
 
-    /// A choice on `device` is about to run: let go of the keys now, not when the plugin gets round to
-    /// closing, for the action may type. The window it has to run in.
-    pub fn choose(&self, device: &str) -> Option<H::Window> {
+    /// A choice on `device` is about to run: what it has to run in. `closes`: the menu closes with it, so
+    /// the keys are let go of now and not when the plugin gets round to closing, for the action may type.
+    pub fn choose(&self, device: &str, closes: bool) -> Result<H::Window, String> {
         let mut state = self.state.lock().unwrap();
-        let s = state.now.as_mut().filter(|s| s.device == device)?;
-        if std::mem::replace(&mut s.keys, false) {
+        let s = state.now.as_mut().filter(|s| s.device == device).ok_or(OVER)?;
+        if closes && std::mem::replace(&mut s.keys, false) {
             self.host.keys(false);
         }
-        s.over.clone()
+        Ok(s.over.clone())
     }
 
     /// The time for `deadline` is up.
@@ -221,15 +248,14 @@ impl<H: Host> Sessions<H> {
         if s.keys {
             self.host.keys(false);
         }
+        if s.shown {
+            self.host.shown(&s.device, None);
+        }
         if tell {
             let deadline = state.next();
             self.host.send(&s.device, wire::DISMISS, json!({ "session": s.id }));
             self.host.later(deadline);
             state.leaving = Some((s.id, deadline, s.device));
-        }
-        drop(state);
-        if s.open {
-            self.host.shown(false);
         }
     }
 }
@@ -243,7 +269,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         keys: Cell<bool>,
-        shown: Cell<bool>,
+        shown: RefCell<Option<String>>,
         sent: RefCell<Vec<(String, Value)>>,
         deadlines: RefCell<Vec<u64>>,
         restarted: RefCell<Vec<String>>,
@@ -272,8 +298,9 @@ mod tests {
             assert!(!self.keys.get(), "the keys are let go of before the plugin is stopped");
             self.restarted.borrow_mut().push(device.to_owned());
         }
-        fn shown(&self, on: bool) {
-            assert_ne!(self.shown.replace(on), on, "said twice");
+        fn shown(&self, device: &str, profile: Option<&str>) {
+            assert_eq!(device, "menu");
+            assert_ne!(self.shown.replace(profile.map(str::to_owned)).as_deref(), profile, "said twice");
         }
     }
 
@@ -286,15 +313,16 @@ mod tests {
 
     impl Sessions<Fake> {
         fn summon(&self, t: Trigger) -> u64 {
-            self.press(t, "menu", None, Some("editor"));
+            self.press(t, "menu", None, "editor");
             let (event, payload) = self.host.sent.borrow().last().cloned().unwrap();
             assert_eq!(event, "summon");
             payload["session"].as_u64().unwrap()
         }
         /// Summoned, and opened by the plugin.
-        fn opened(&self, t: Trigger) -> u64 {
+        fn summon_open(&self, t: Trigger) -> u64 {
             let id = self.summon(t);
             assert!(self.open("menu", id).unwrap().first);
+            self.opened("menu", id, "tools").unwrap();
             id
         }
         /// What was sent since the last call.
@@ -303,17 +331,19 @@ mod tests {
         }
         fn is_over(&self) {
             assert!(!self.host.keys.get(), "a key is still held back");
-            assert!(!self.host.shown.get() && !self.is_active());
+            assert!(self.host.shown.borrow().is_none() && !self.is_active());
         }
     }
 
     #[test]
     fn an_opening_gets_the_keys_and_lets_go_of_them_when_the_plugin_closes() {
         let s = sessions();
-        s.press(HOLD, "menu", Some("code".into()), Some("editor"));
+        s.press(HOLD, "menu", Some("code".into()), "editor");
         assert_eq!(s.host.sent.borrow()[0], ("summon".into(), json!({ "session": 1, "hold": true, "held_modifiers": [17] })));
-        assert_eq!(s.open("menu", 1), Ok(Opening { first: true, profile: Some("code".into()), over: Some("editor") }));
-        assert!(s.host.keys.get() && s.host.shown.get());
+        assert_eq!(s.open("menu", 1), Ok(Opening { first: true, profile: Some("code".into()), over: "editor" }));
+        assert!(s.is_open("menu") && s.host.shown.borrow().is_none(), "nothing to say until the view is made");
+        s.opened("menu", 1, "code").unwrap();
+        assert!(s.host.keys.get() && s.host.shown.borrow().as_deref() == Some("code"));
         s.events();
         s.key(0x31, true);
         s.key(0x31, false);
@@ -337,19 +367,20 @@ mod tests {
     #[test]
     fn the_shortcut_closes_what_it_opened_and_another_one_opens_its_own() {
         let s = sessions();
-        let first = s.opened(TOGGLE);
-        s.press(TOGGLE, "menu", None, None);
+        let first = s.summon_open(TOGGLE);
+        s.press(TOGGLE, "menu", None, "the menu");
         s.is_over();
         assert_eq!(s.events(), ["summon", "dismiss"]);
         s.closed("menu", first);
 
-        s.opened(TOGGLE);
-        s.press(HOLD, "menu", Some("other".into()), None);
+        s.summon_open(TOGGLE);
+        s.press(HOLD, "menu", Some("other".into()), s.over().unwrap());
         assert_eq!(s.events(), ["summon", "dismiss", "summon"]);
         assert!(s.host.keys.get());
         // Its key repeating, or pressed again before the release was seen.
-        s.press(HOLD, "menu", None, None);
+        s.press(HOLD, "menu", None, "the menu");
         assert_eq!(s.events(), [""; 0]);
+        assert_eq!(s.over(), Some("editor"), "still the window the first one was opened over");
         s.release(TOGGLE.id);
         assert_eq!(s.events(), [""; 0], "the release of a shortcut that didn't open it");
     }
@@ -365,7 +396,7 @@ mod tests {
     #[test]
     fn escape_closes_without_the_plugins_help_and_one_that_stays_open_is_restarted() {
         let s = sessions();
-        let id = s.opened(TOGGLE);
+        let id = s.summon_open(TOGGLE);
         s.key(27, true);
         s.is_over();
         assert_eq!(s.events(), ["summon", "dismiss"], "the plugin is not asked, it is told");
@@ -377,7 +408,7 @@ mod tests {
         assert!(s.host.restarted.borrow().is_empty());
 
         // It hangs.
-        s.opened(TOGGLE);
+        s.summon_open(TOGGLE);
         s.key(27, true);
         let deadline = *s.host.deadlines.borrow().last().unwrap();
         s.overdue(deadline);
@@ -396,7 +427,7 @@ mod tests {
         assert!(s.open("menu", id).is_err(), "too late: it must not show itself");
 
         // One that did answer may stay open for as long as it likes.
-        let id = s.opened(TOGGLE);
+        let id = s.summon_open(TOGGLE);
         s.overdue(id);
         assert!(s.is_active());
         assert_eq!(s.host.restarted.borrow().len(), 1);
@@ -415,11 +446,11 @@ mod tests {
     }
 
     #[test]
-    fn a_crash_or_a_device_switched_off_lets_go_of_the_keys() {
+    fn a_crash_lets_go_of_the_keys() {
         for open in [false, true] {
             let s = sessions();
             if open {
-                s.opened(HOLD);
+                s.summon_open(HOLD);
             } else {
                 s.summon(HOLD);
             }
@@ -452,17 +483,48 @@ mod tests {
     #[test]
     fn a_choice_lets_go_of_the_keys_before_its_action_runs() {
         let s = sessions();
-        let id = s.opened(TOGGLE);
-        assert_eq!(s.choose("another device"), None);
-        assert!(s.host.keys.get());
-        assert_eq!(s.choose("menu"), Some("editor"));
+        let id = s.summon_open(TOGGLE);
+        assert!(s.choose("another device", true).is_err());
+        assert_eq!(s.choose("menu", false), Ok("editor"));
+        assert!(s.host.keys.get(), "a dial is turned with the menu open");
+        assert_eq!(s.choose("menu", true), Ok("editor"));
         assert!(!s.host.keys.get() && s.is_active());
         s.events();
         s.key(0x31, true);
         assert_eq!(s.events(), [""; 0], "what the action types is not for the menu");
-        assert_eq!(s.choose("menu"), Some("editor"), "its key up, a moment later");
+        assert_eq!(s.choose("menu", true), Ok("editor"), "its key up, a moment later");
         s.closed("menu", id);
         s.is_over();
-        assert_eq!(s.choose("menu"), None);
+        assert!(s.choose("menu", true).is_err());
+    }
+
+    /// The view takes a moment to make: Esc, or another shortcut, can come first.
+    #[test]
+    fn an_opening_that_ends_while_its_view_is_made_is_never_shown() {
+        let s = sessions();
+        let id = s.summon(TOGGLE);
+        assert!(s.open("menu", id).is_ok());
+        s.key(27, true);
+        assert!(s.opened("menu", id, "tools").is_err());
+        s.is_over();
+        let next = s.summon(TOGGLE);
+        assert!(s.opened("menu", id, "tools").is_err() && !s.is_open("menu"), "nor does it count for the next one");
+        s.open("menu", next).unwrap();
+        s.opened("menu", next, "tools").unwrap();
+        s.opened("menu", next, "tools").unwrap();
+    }
+
+    #[test]
+    fn a_device_switched_off_is_told_to_close_and_others_stay() {
+        let s = sessions();
+        let id = s.summon_open(TOGGLE);
+        s.dismiss_device("another device");
+        assert!(s.is_active());
+        s.dismiss_device("menu");
+        s.is_over();
+        assert_eq!(s.events(), ["summon", "dismiss"]);
+        s.closed("menu", id);
+        s.overdue(*s.host.deadlines.borrow().last().unwrap());
+        assert!(s.host.restarted.borrow().is_empty());
     }
 }

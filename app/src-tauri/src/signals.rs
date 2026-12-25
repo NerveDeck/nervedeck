@@ -6,12 +6,12 @@
 //!   `signal_clear` frames. A plugin's values are dropped when its process goes away.
 //! - **Push only.** Nothing is read on demand: a source reports its value when it starts watching
 //!   and on every change, and the bus keeps the last one.
-//! - **Demand.** What some rule uses decides what runs: every signal an overlay or deck profile's
+//! - **Demand.** What some rule uses decides what runs: every signal a profile's
 //!   rule mentions is watched. Plugins that own a used signal are started and kept from idling
 //!   out; each gets a `signal_demand` frame with what to watch.
 //! - **Readers.** A change reaches the devices' decks (`deck_views::on_signals`, each device
-//!   re-picks within its own profiles and is told only when its pick moved). The overlay tests its
-//!   rules against the bus's values as it opens (`engine::open_overlay`): an in-memory match, no I/O.
+//!   re-picks within its own profiles and is told only when its pick moved). A menu tests its
+//!   rules against the bus's values as it opens ([`snapshot_over`]): an in-memory match, no I/O.
 
 use crate::plugins::PluginManager;
 use nervedeck_events::sources::{WINDOW_APP, WINDOW_TITLE};
@@ -72,15 +72,10 @@ pub fn sync_declarations(app: &AppHandle) {
     update(app);
 }
 
-/// The signals the overlay's and the decks' rules mention.
+/// The signals the profiles' rules mention.
 fn used(app: &AppHandle) -> HashSet<String> {
-    let mut ids = {
-        let index = app.state::<crate::OverlayStore>().index.lock().unwrap().clone();
-        nervedeck_core::auto_open::signals_used(index["profiles"].as_array().into_iter().flatten())
-    };
-    let index = nervedeck_core::deck::deck_index(&app.state::<crate::ProfileStore>().snapshot());
-    ids.extend(nervedeck_core::auto_open::signals_used(index["profiles"].as_array().into_iter().flatten()));
-    ids
+    let doc = app.state::<crate::ProfileStore>().snapshot();
+    nervedeck_core::auto_open::signals_used(doc["deck_profiles"].as_array().into_iter().flatten()).into_iter().collect()
 }
 
 /// Recompute what is wanted and tell the sources and plugins. Call when profiles change or the
@@ -109,9 +104,9 @@ pub fn on_plugin_gone(app: &AppHandle, plugin: &str) {
     }
 }
 
-/// The values the overlay tests its profiles against as it opens: what the bus holds, with the app
-/// in front (`over`, read before the overlay took focus) as the window values. In memory, no I/O.
-pub fn snapshot_for_overlay(app: &AppHandle, over: Option<&nervedeck_os::window::Window>) -> Snapshot {
+/// The values a menu tests its profiles against as it opens: what the bus holds, with the app it was
+/// opened over (`over`, read before its window took the focus) as the window values. In memory, no I/O.
+pub fn snapshot_over(app: &AppHandle, over: Option<&nervedeck_os::window::Window>) -> Snapshot {
     let mut snap = bus(app).snapshot();
     if let Some(w) = over {
         if !w.app_id.is_empty() {

@@ -5,7 +5,7 @@
 //! module supplies the OS hooks plus `key_is_down` / `after_fire`.
 //!
 //! Every platform reports keys as side-agnostic **Windows virtual-key codes**
-//! (`k:<vk>` ids), so saved bindings and the overlay's key handling are the
+//! (`k:<vk>` ids), so saved bindings and a menu's key handling are the
 //! same everywhere.
 
 pub mod types;
@@ -31,18 +31,17 @@ use linux as platform;
 pub use types::{CapturedBinding, InputEvent, MouseButton, TriggerState};
 
 #[cfg(target_os = "windows")]
-pub use windows::{warp_pointer, WindowsInputBackend as PlatformInputBackend};
+pub use windows::WindowsInputBackend as PlatformInputBackend;
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    input_permissions, open_permission_settings, request_input_permissions, warp_pointer,
-    cursor_location,
+    input_permissions, open_permission_settings, request_input_permissions,
     MacInputBackend as PlatformInputBackend,
 };
 
 #[cfg(target_os = "linux")]
 pub use linux::{
-    input_permissions, open_permission_settings, request_input_permissions, warp_pointer,
+    input_permissions, open_permission_settings, request_input_permissions,
     LinuxInputBackend as PlatformInputBackend,
 };
 
@@ -70,9 +69,9 @@ pub fn open_permission_settings(_kind: &str) {}
 /// Common interface for the platform input backend.
 ///
 /// The backend detects trigger combos from any key, mouse button or HID
-/// control (macro keys, overlays, vendor buttons). The pointer is never captured:
-/// the overlay window gets ordinary mouse input. Because that window never takes
-/// focus, keys pressed while it is open are forwarded instead.
+/// control (macro keys, vendor buttons). The pointer is never captured: a menu on the
+/// screen (`devicesOnDemand`) gets ordinary mouse input. Its window may not have the
+/// focus, so the few keys it knows are forwarded instead.
 pub trait InputBackend: Send + 'static {
     /// Watch the keyboard, mouse buttons and HID controls. Nothing is hooked or opened before this;
     /// a no-op while it runs. Can be started again after [`InputBackend::stop`].
@@ -88,22 +87,17 @@ pub trait InputBackend: Send + 'static {
     /// Set the full set of trigger combos to watch. Each entry is
     /// `(hotkey_id, input_ids)`; the combo fires when every id is held. The
     /// `hotkey_id` is echoed back on `InputEvent::TriggerDown(id)` so the
-    /// engine knows which overlay the combo belongs to. Replaces any
-    /// previously-set triggers.
+    /// receiver knows what the combo opens. Replaces any previously-set triggers.
     fn set_triggers(&self, triggers: Vec<(u16, Vec<String>)>);
 
-    /// While on (the overlay is open), every key press/release is reported as
-    /// `InputEvent::Key`. The overlay's keys (Esc, Enter, arrows and those from
-    /// `set_overlay_keys`) are also hidden from other apps, unless a modifier was
-    /// pressed after the overlay opened (releases only for presses that were hidden).
-    /// Turning it off forgets the overlay keys.
+    /// While on (a menu is open), the menu's keys are reported as `InputEvent::Key` and hidden from
+    /// other apps: 1 to 8 (row and number pad), the arrows, Enter, Backspace and Esc. Not when a
+    /// modifier was pressed after the menu opened: that is a shortcut of the app in front. The
+    /// modifiers themselves are reported and never hidden. No other key is reported.
+    /// Linux hides nothing (evdev is read passively).
     fn set_forward_keys(&self, on: bool);
 
-    /// The item keys of the overlay about to open (Windows VK codes); call before
-    /// `set_forward_keys(true)`. Linux hides nothing (evdev is read passively).
-    fn set_overlay_keys(&self, keys: Vec<u32>);
-
-    /// Modifiers held right now, as Windows VKs (16, 17, 18, 91). The overlay is told
+    /// Modifiers held right now, as Windows VKs (16, 17, 18, 91). A menu is told
     /// which ones were down when it opened; their releases arrive as forwarded keys.
     fn held_modifiers(&self) -> Vec<u32>;
 }

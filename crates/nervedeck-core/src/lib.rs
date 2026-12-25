@@ -12,7 +12,6 @@ pub mod auto_open;
 pub mod config;
 pub mod deck;
 pub mod deck_view;
-pub mod overlay;
 pub mod overlay_move;
 pub mod profile_types;
 pub mod overlay_themes;

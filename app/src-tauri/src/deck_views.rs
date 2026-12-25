@@ -135,27 +135,9 @@ impl Snap {
     }
 }
 
-/// What an overlay profile shows: every item's final view (the one resolver, `resolve_slice_view`).
-/// The overlay's counterpart of a processed deck profile; the host keeps one per profile in use.
-#[derive(Default, PartialEq)]
-struct OverlayProcessed {
-    views: HashMap<String, deck_view::SliceView>,
-    /// The ids plugins know its actions by.
-    actions: std::collections::HashSet<String>,
-}
-
-/// An overlay client: the overlay window, or the overlay editor's canvas. It points at one profile
-/// and the ink its icons are drawn in.
-struct OverlayClient {
-    profile: String,
-    ink: String,
-}
-
 #[derive(Default)]
 struct Inner {
     snap: Snap,
-    overlay: HashMap<String, Arc<OverlayProcessed>>,
-    overlay_clients: HashMap<String, OverlayClient>,
     devices: HashMap<String, Entry>,
     /// Devices whose link announced `icon_atlas` (this connection): their views carry icon
     /// descriptors, not refs.
@@ -172,11 +154,11 @@ struct Scope {
 
 /// The profile of `doc` (a device's scoped deck) whose auto-open rule matches `signals` best;
 /// None when no rule matches (the device then shows its own default). Rules are tested against the
-/// device's own profiles only, so each device resolves within what it may show. The deck has no
-/// pointer, so screen-area rules never match here.
-fn pick_for(doc: &impl AsDeck, signals: &nervedeck_events::Snapshot) -> Option<String> {
+/// device's own profiles only, so each device resolves within what it may show. `pointer`: a menu's
+/// ([`Start::Fresh`]); rules about where it is on the screen match nothing else.
+fn pick_for(doc: &impl AsDeck, signals: &nervedeck_events::Snapshot, pointer: Option<(f64, f64)>) -> Option<String> {
     let deck = doc.deck();
-    let ctx = nervedeck_core::auto_open::Context { signals: Some(signals), pointer: None };
+    let ctx = nervedeck_core::auto_open::Context { signals: Some(signals), pointer };
     nervedeck_core::auto_open::pick(deck.profiles(), &ctx).and_then(|p| p["id"].as_str()).map(str::to_owned)
 }
 
@@ -226,6 +208,19 @@ struct Entry {
     icons: HashMap<String, String>,
     /// An editor's canvas (`preview:<id>`): its ink. It gets the view as an event of the config window.
     preview: Option<String>,
+    /// A menu, which picks its profile as it opens: a rule that matches later doesn't move it.
+    menu: bool,
+}
+
+/// Where a device's view starts.
+pub enum Start {
+    /// Where it was left, unless the pick of its rules moved: hardware and phones.
+    Resume,
+    /// A menu that was just asked for: on `profile`, else on the one whose rule matches the window it
+    /// opens `over` and the `pointer` (fractions of its display's work area), else on its default.
+    Fresh { profile: Option<String>, over: Option<nervedeck_os::window::Window>, pointer: Option<(f64, f64)> },
+    /// The same opening of a menu asks again: where it is.
+    Stay,
 }
 
 /// The live state of instances, asked one at a time. A plugin's reader threads write the one state
@@ -422,15 +417,15 @@ pub fn open(
     rows: usize,
     _tint: (Option<&str>, Option<&str>),
 ) -> Result<(Value, Vec<Vec<u8>>), String> {
-    open_assets(app, device, cols, rows).map(|(v, assets)| (v, asset_frames(&assets)))
+    open_assets(app, device, cols, rows, Start::Resume).map(|(v, assets)| (v, asset_frames(&assets)))
 }
 
 /// [`open`] for a plugin device: the images as (name, bytes).
-pub fn open_raw(app: &AppHandle, device: &str, cols: usize, rows: usize) -> Result<(Value, Vec<(String, Vec<u8>)>), String> {
-    open_assets(app, device, cols, rows).map(|(v, a)| (v, a.into_iter().map(|a| (a.name, a.bytes)).collect()))
+pub fn open_raw(app: &AppHandle, device: &str, cols: usize, rows: usize, start: Start) -> Result<(Value, Vec<(String, Vec<u8>)>), String> {
+    open_assets(app, device, cols, rows, start).map(|(v, a)| (v, a.into_iter().map(|a| (a.name, a.bytes)).collect()))
 }
 
-fn open_assets(app: &AppHandle, device: &str, cols: usize, rows: usize) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
+fn open_assets(app: &AppHandle, device: &str, cols: usize, rows: usize, start: Start) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
     let whole = app.state::<ProfileStore>().snapshot();
     let doc = whole.clone();
     let rt = runtime(app);
@@ -438,18 +433,33 @@ fn open_assets(app: &AppHandle, device: &str, cols: usize, rows: usize) -> Resul
     let doc = scope.deck(&doc);
     let views = views(app);
     // This device's pick among its own profiles, from the signals' last values (in memory).
-    let auto = pick_for(&doc, &crate::signals::bus(app).snapshot());
+    let auto = match &start {
+        Start::Resume => pick_for(&doc, &crate::signals::bus(app).snapshot(), None),
+        Start::Fresh { profile, over, pointer } => profile
+            .clone()
+            .filter(|id| doc.by_id(id).is_some())
+            .or_else(|| pick_for(&doc, &crate::signals::snapshot_over(app, over.as_ref()), *pointer)),
+        Start::Stay => None,
+    };
     let mut inner = views.inner.lock().unwrap();
     let old = inner.devices.remove(device);
     let rev = old.as_ref().map_or(0, |e| e.rev);
     let remembered = old.map(|e| e.state);
-    let state = ViewState::open(&doc, remembered, lock.as_deref(), auto.as_deref(), cols, rows);
-    if lock.is_some() && !state.locked {
+    let menu = !matches!(start, Start::Resume);
+    let state = match start {
+        Start::Resume => ViewState::open(&doc, remembered, lock.as_deref(), auto.as_deref(), cols, rows),
+        Start::Fresh { .. } => ViewState::open(&doc, None, None, auto.as_deref(), cols, rows),
+        Start::Stay => {
+            let seen = remembered.as_ref().and_then(|s| s.auto_seen.clone());
+            ViewState::open(&doc, remembered, None, seen.as_deref(), cols, rows)
+        }
+    };
+    if !menu && lock.is_some() && !state.locked {
         // Locked to a profile that is gone.
         set_lock(device, None);
     }
     let wire_tint = inner.atlas.contains(device).then(|| wire_ink(device));
-    let mut entry = Entry { scope, state, rev, sent: None, open: true, wire_tint, icons: HashMap::new(), preview: None };
+    let mut entry = Entry { scope, state, rev, sent: None, open: true, wire_tint, icons: HashMap::new(), preview: None, menu };
     let view = entry.build(&whole, &mut inner.snap, &rt);
     let (out, assets) = wire(&mut entry, serde_json::to_value(&view).map_err(|e| e.to_string())?, true);
     entry.sent = Some(view);
@@ -500,22 +510,30 @@ async fn intent_assets(app: &AppHandle, device: &str, params: &Value) -> Result<
     }
     visibility_changed(app);
     let mut refused = Value::Null;
-    match effect {
-        Effect::None | Effect::Changed => {}
-        Effect::Refused { reason, tile } => refused = json!({ "reason": reason, "tile": tile }),
-        Effect::ClearError(id) => crate::plugin_host::clear_error(app, &id),
+    let chosen = match effect {
+        Effect::None | Effect::Changed => None,
+        Effect::Refused { reason, tile } => {
+            refused = json!({ "reason": reason, "tile": tile });
+            None
+        }
+        Effect::ClearError(id) => {
+            crate::plugin_host::clear_error(app, &id);
+            None
+        }
         Effect::Execute { profile, slice, trigger, value } => {
-            let app = app.clone();
-            tokio::task::spawn_blocking(move || crate::cmd_actions::execute_slice_impl(profile, slice, trigger.to_owned(), value, app))
-                .await
-                .map_err(|e| e.to_string())??;
+            let found = deck_view::profile_by_id(&doc, &profile).and_then(|p| nervedeck_core::deck::find_slice(&p["slices"], &slice)).cloned();
+            Some((found.ok_or_else(|| format!("slice '{slice}' not found in deck profile '{profile}'"))?, trigger, value))
         }
-        Effect::ExecuteItem { slice, trigger, value } => {
+        Effect::ExecuteItem { slice, trigger, value } => Some((slice, trigger, value)),
+    };
+    match chosen {
+        // A menu's choice runs once the app it was opened over has the focus back.
+        Some((slice, trigger, value)) if crate::plugin_devices::is_on_demand(app, device) => crate::menu::choose(app, device, slice, trigger, value)?,
+        Some((slice, trigger, value)) => {
             let app = app.clone();
-            tokio::task::spawn_blocking(move || crate::cmd_actions::run_slice(&slice, trigger, value, &app))
-                .await
-                .map_err(|e| e.to_string())??;
+            tokio::task::spawn_blocking(move || crate::cmd_actions::run_slice(&slice, trigger, value, &app)).await.map_err(|e| e.to_string())??;
         }
+        None => {}
     }
     let (wire_view, assets) = wired;
     let mut out = json!({ "view": wire_view });
@@ -620,9 +638,7 @@ fn push_states(app: &AppHandle, ids: &std::collections::HashSet<String>) {
     // Nothing to do (and no copy of the profiles to make) when no profile holds one of the ids.
     {
         let inner = views.inner.lock().unwrap();
-        let in_profiles = inner.snap.profiles.values().any(|p| p.instances.iter().any(|i| ids.contains(i)));
-        let in_overlay = inner.overlay.values().any(|p| p.views.keys().any(|i| ids.contains(i)));
-        if !in_profiles && !in_overlay {
+        if !inner.snap.profiles.values().any(|p| p.instances.iter().any(|i| ids.contains(i))) {
             return;
         }
     }
@@ -632,7 +648,6 @@ fn push_states(app: &AppHandle, ids: &std::collections::HashSet<String>) {
     let inner = &mut *guard;
     // The one processed copy of every profile follows first; clients then read their page of it.
     let changed = inner.snap.update(&doc, &rt, ids);
-    overlay_refresh(app, inner, &rt, None, Some(ids));
     for (device, entry) in inner.devices.iter_mut() {
         if entry.open && (entry.state.profile.as_ref().is_some_and(|p| changed.contains(p)) ) {
             push(app, device, entry, &mut inner.snap, &doc, &rt);
@@ -640,8 +655,8 @@ fn push_states(app: &AppHandle, ids: &std::collections::HashSet<String>) {
     }
 }
 
-/// The actions on screen now, on any client: every tile of every open view (devices, phones and
-/// the editors' canvases) and every item of each overlay profile in use.
+/// The actions on screen now, on any client: every tile of every open view (devices, menus, phones and
+/// the editors' canvases).
 fn on_screen(inner: &Inner, doc: &Value) -> std::collections::HashSet<String> {
     let mut out = std::collections::HashSet::new();
     for view in inner.devices.values().filter(|e| e.open).filter_map(|e| e.sent.as_ref()) {
@@ -651,11 +666,6 @@ fn on_screen(inner: &Inner, doc: &Value) -> std::collections::HashSet<String> {
         nervedeck_core::deck::walk_slices(&profile["slices"], &mut slices);
         for slice in slices.into_iter().filter(|s| s["id"].as_str().is_some_and(|id| tiles.contains(id))) {
             deck_view::action_ids(slice, &mut out);
-        }
-    }
-    for client in inner.overlay_clients.values() {
-        if let Some(p) = inner.overlay.get(&client.profile) {
-            out.extend(p.actions.iter().cloned());
         }
     }
     out
@@ -689,9 +699,7 @@ fn visibility_changed(app: &AppHandle) {
 /// The config window is gone, and with it its canvases.
 pub fn close_editors(app: &AppHandle) {
     if let Some(views) = app.try_state::<Arc<DeckViews>>() {
-        let mut inner = views.inner.lock().unwrap();
-        inner.devices.retain(|_, e| e.preview.is_none());
-        inner.overlay_clients.retain(|client, _| client == "overlay");
+        views.inner.lock().unwrap().devices.retain(|_, e| e.preview.is_none());
     }
     visibility_changed(app);
 }
@@ -745,7 +753,9 @@ pub fn on_profiles(app: &AppHandle, change: DeckChange) {
         let was_locked = entry.state.locked;
         // A rule may have been edited: the device re-picks among its profiles.
         let mine = entry.scope.deck(&doc);
-        entry.state.follow_auto(&mine, pick_for(&mine, &signals).as_deref());
+        if !entry.menu {
+            entry.state.follow_auto(&mine, pick_for(&mine, &signals, None).as_deref());
+        }
         entry.state.reconcile(&mine);
         if was_locked && !entry.state.locked {
             set_lock(device, None);
@@ -766,12 +776,13 @@ pub fn on_signals(app: &AppHandle) {
     let mut guard = views.inner.lock().unwrap();
     let inner = &mut *guard;
     for (device, entry) in inner.devices.iter_mut() {
-        // An editor's canvas does not follow the PC's pick: the editor decides what it shows.
-        if entry.preview.is_some() {
+        // An editor's canvas does not follow the PC's pick: the editor decides what it shows. A menu
+        // has picked.
+        if entry.preview.is_some() || entry.menu {
             continue;
         }
         let mine = entry.scope.deck(&doc);
-        if !entry.state.follow_auto(&mine, pick_for(&mine, &signals).as_deref()) || !entry.open {
+        if !entry.state.follow_auto(&mine, pick_for(&mine, &signals, None).as_deref()) || !entry.open {
             continue;
         }
         entry.state.reconcile(&mine);
@@ -821,7 +832,7 @@ pub fn deck_preview_open(client: String, profile: String, container: Option<Stri
     let mut guard = views.inner.lock().unwrap();
     let inner = &mut *guard;
     let rev = inner.devices.remove(&key).map_or(0, |e| e.rev);
-    let mut entry = Entry { scope, state, rev, sent: None, open: true, wire_tint: None, icons: HashMap::new(), preview: Some(ink.clone()) };
+    let mut entry = Entry { scope, state, rev, sent: None, open: true, wire_tint: None, icons: HashMap::new(), preview: Some(ink.clone()), menu: false };
     let view = entry.build(&doc, &mut inner.snap, &rt);
     let out = preview_json(&view, &ink);
     entry.sent = Some(view);
@@ -866,160 +877,12 @@ pub async fn deck_preview_art(profile: Value, container: Option<String>, app: Ap
             }
         }
         // The wire form a device gets, with every image it names, in the ink a device gets.
-        let mut entry = Entry { scope: Scope::grid(), state, rev: 1, sent: None, open: true, wire_tint: Some((KEY_INK.into(), KEY_INK.into())), icons: HashMap::new(), preview: None };
+        let mut entry = Entry { scope: Scope::grid(), state, rev: 1, sent: None, open: true, wire_tint: Some((KEY_INK.into(), KEY_INK.into())), icons: HashMap::new(), preview: None, menu: false };
         let (view, assets) = wire(&mut entry, serde_json::to_value(&view).map_err(|e| e.to_string())?, true);
         crate::plugin_devices::preview(&app, &plugin, &layout, view, assets.into_iter().map(|a| (a.name, a.bytes)).collect())
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-// ── The overlay ───────────────────────────────────────────────────────────────
-//
-// Overlay profiles are processed the same way: one processed copy per profile, kept current, and
-// each client (the overlay window, the overlay editor's canvas) points at one profile and is sent
-// its views again when they change.
-
-fn overlay_process(app: &AppHandle, id: &str, rt: &dyn Live) -> Option<OverlayProcessed> {
-    let profile = crate::cmd_overlay::get_overlay_profile(id.to_owned(), app.clone()).ok()?;
-    let items = profile["items"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-    let mut actions = std::collections::HashSet::new();
-    overlay_actions(items, &mut actions);
-    Some(OverlayProcessed { views: resolve_with(items, rt, None), actions })
-}
-
-/// `old` after the live state of `ids` changed: only those items are resolved again, the others
-/// keep the view they had (the profile itself did not change; a save goes through [`overlay_process`]).
-fn overlay_update(app: &AppHandle, id: &str, old: &OverlayProcessed, rt: &dyn Live, ids: &std::collections::HashSet<String>) -> Option<OverlayProcessed> {
-    let profile = crate::cmd_overlay::get_overlay_profile(id.to_owned(), app.clone()).ok()?;
-    let mut views = old.views.clone();
-    views.extend(resolve_with(profile["items"].as_array().map(Vec::as_slice).unwrap_or(&[]), rt, Some(ids)));
-    Some(OverlayProcessed { views, actions: old.actions.clone() })
-}
-
-fn overlay_actions(items: &[Value], out: &mut std::collections::HashSet<String>) {
-    for item in items {
-        deck_view::action_ids(item, out);
-        for nested in [&item["kind"]["slices"], &item["kind"]["items"]] {
-            if let Some(list) = nested.as_array() {
-                overlay_actions(list, out);
-            }
-        }
-    }
-}
-
-fn overlay_json(p: &OverlayProcessed, ink: &str) -> Value {
-    crate::icon_assets::resolve_views(p.views.clone(), ink, crate::icon_assets::ICON_PX)
-}
-
-/// The views client `client` shows now: it points at `profile` (None `ink`: the overlay theme's).
-/// The same views follow as `overlay-views` events while anything in the profile changes.
-pub fn overlay_open(app: &AppHandle, client: &str, profile: &str, ink: Option<&str>) -> Result<Value, String> {
-    let ink = ink.map_or_else(crate::icon_assets::theme_ink, crate::icon_assets::valid_ink);
-    let rt = runtime(app);
-    let views = views(app);
-    let mut guard = views.inner.lock().unwrap();
-    let inner = &mut *guard;
-    if !inner.overlay.contains_key(profile) {
-        let made = overlay_process(app, profile, &rt).ok_or("no such profile")?;
-        inner.overlay.insert(profile.to_owned(), Arc::new(made));
-    }
-    let out = overlay_json(&inner.overlay[profile], &ink);
-    inner.overlay_clients.insert(client.to_owned(), OverlayClient { profile: profile.to_owned(), ink });
-    visibility_changed(app);
-    Ok(out)
-}
-
-#[tauri::command]
-pub fn overlay_view_open(client: String, profile: String, ink: Option<String>, app: AppHandle) -> Result<Value, String> {
-    overlay_open(&app, &client, &profile, ink.as_deref())
-}
-
-pub fn overlay_close(app: &AppHandle, client: &str) {
-    if let Some(views) = app.try_state::<Arc<DeckViews>>() {
-        views.inner.lock().unwrap().overlay_clients.remove(client);
-    }
-    visibility_changed(app);
-}
-
-#[tauri::command]
-pub fn overlay_view_close(client: String, app: AppHandle) {
-    overlay_close(&app, &client);
-}
-
-/// Process the overlay profiles again (`only`: those that hold one of these instances; None: the
-/// profile `which`, it was saved or removed) and send the clients on the ones that came out different.
-fn overlay_refresh(app: &AppHandle, inner: &mut Inner, rt: &dyn Live, which: Option<&str>, ids: Option<&std::collections::HashSet<String>>) {
-    let touched: Vec<String> = match (which, ids) {
-        (Some(id), _) => vec![id.to_owned()],
-        (None, Some(ids)) => inner.overlay.iter().filter(|(_, p)| p.views.keys().any(|i| ids.contains(i))).map(|(id, _)| id.clone()).collect(),
-        _ => Vec::new(),
-    };
-    for id in touched {
-        // A state change makes again only the items it reached; a save, the whole profile.
-        let made = match (which, ids, inner.overlay.get(&id)) {
-            (None, Some(ids), Some(old)) => overlay_update(app, &id, old, rt, ids).or_else(|| overlay_process(app, &id, rt)),
-            _ => overlay_process(app, &id, rt),
-        };
-        let same = match (&made, inner.overlay.get(&id)) {
-            (Some(m), Some(old)) => **old == *m,
-            (None, None) => true,
-            _ => false,
-        };
-        if same {
-            continue;
-        }
-        match made {
-            Some(m) => {
-                inner.overlay.insert(id.clone(), Arc::new(m));
-            }
-            None => {
-                inner.overlay.remove(&id);
-            }
-        }
-        for (client, c) in inner.overlay_clients.iter().filter(|(_, c)| c.profile == id) {
-            let views = inner.overlay.get(&id).map_or_else(|| json!({}), |p| overlay_json(p, &c.ink));
-            let _ = app.emit("overlay-views", json!({ "client": client, "profile": id, "views": views }));
-        }
-    }
-}
-
-/// An overlay profile was saved or deleted: its processed copy and its clients follow.
-pub fn on_overlay_profile(app: &AppHandle, id: &str) {
-    let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
-    let rt = runtime(app);
-    let mut guard = views.inner.lock().unwrap();
-    overlay_refresh(app, &mut guard, &rt, Some(id), None);
-    drop(guard);
-    visibility_changed(app);
-}
-
-/// What each of `slices` shows against the live state (folders recursed): the one per-item resolver,
-/// for an overlay profile's items. `only`: just those items (a state change reached them); the rest
-/// of the tree is walked and not resolved.
-fn resolve_with(slices: &[Value], rt: &dyn Live, only: Option<&std::collections::HashSet<String>>) -> HashMap<String, deck_view::SliceView> {
-    let mut out = HashMap::new();
-    fn walk(slices: &[Value], rt: &dyn Live, only: Option<&std::collections::HashSet<String>>, out: &mut HashMap<String, deck_view::SliceView>) {
-        for s in slices {
-            let Some(id) = s["id"].as_str() else { continue };
-            if only.is_none_or(|only| only.contains(id)) {
-                let live = rt.get(id);
-                let mut view = deck_view::resolve_slice_view(s, live.as_ref());
-                // The overlay draws no badge: an alert shows as its error does.
-                if live.is_some_and(|r| r.flash == Some(deck_view::Flash::Alert)) {
-                    view.error.get_or_insert_with(|| deck_view::ALERT_MESSAGE.to_owned());
-                }
-                out.insert(id.to_owned(), view);
-            }
-            for nested in [&s["kind"]["slices"], &s["kind"]["items"]] {
-                if let Some(list) = nested.as_array() {
-                    walk(list, rt, only, out);
-                }
-            }
-        }
-    }
-    walk(slices, rt, only, &mut out);
-    out
 }
 
 #[cfg(test)]
@@ -1028,7 +891,7 @@ mod tests {
 
     fn entry() -> Entry {
         let state = ViewState::open(&json!({}), None, None, None, 4, 4);
-        Entry { scope: Scope::grid(), state, rev: 0, sent: None, open: true, wire_tint: Some(("#ffffff".into(), "#ffffff".into())), icons: HashMap::new(), preview: None }
+        Entry { scope: Scope::grid(), state, rev: 0, sent: None, open: true, wire_tint: Some(("#ffffff".into(), "#ffffff".into())), icons: HashMap::new(), preview: None, menu: false }
     }
 
     /// A device picks among its own profiles only, from the signals' last values.
@@ -1042,37 +905,15 @@ mod tests {
         let all = Scope { profile_type: nervedeck_core::deck::GRID_TYPE.to_owned(), profiles: None, default: None };
         let only_pdf = Scope { profile_type: nervedeck_core::deck::GRID_TYPE.to_owned(), profiles: Some(vec!["pdf".into()]), default: None };
         let on_code = snap(&[("core.window.app", json!("code"))]);
-        assert_eq!(pick_for(&all.deck(&doc), &on_code).as_deref(), Some("code"));
-        assert_eq!(pick_for(&only_pdf.deck(&doc), &on_code), None, "a device that can't open it has no pick: it shows its default");
-        assert_eq!(pick_for(&all.deck(&doc), &snap(&[])), None, "no value: no rule holds");
+        assert_eq!(pick_for(&all.deck(&doc), &on_code, None).as_deref(), Some("code"));
+        assert_eq!(pick_for(&only_pdf.deck(&doc), &on_code, None), None, "a device that can't open it has no pick: it shows its default");
+        assert_eq!(pick_for(&all.deck(&doc), &snap(&[]), None), None, "no value: no rule holds");
         let pdf = snap(&[("files.extension", json!(["pdf"]))]);
-        assert_eq!(pick_for(&only_pdf.deck(&doc), &pdf).as_deref(), Some("pdf"));
+        assert_eq!(pick_for(&only_pdf.deck(&doc), &pdf, None).as_deref(), Some("pdf"));
     }
 
     fn btn(id: &str, label: &str) -> Value {
         json!({ "id": id, "label": label, "show_title": true, "kind": { "type": "key", "plugin": "p", "action_type": id } })
-    }
-
-    /// An overlay profile's items are resolved one by one: resolving only the ones a state change
-    /// reached gives the same views as resolving them all.
-    #[test]
-    fn resolving_only_the_changed_overlay_items_matches_resolving_them_all() {
-        let items = vec![
-            btn("a", "A"),
-            json!({ "id": "dir", "label": "Dir", "kind": { "type": "folder", "items": [btn("b", "B"), btn("c", "C")] } }),
-            btn("d", "D"),
-        ];
-        let mut rt = Runtime::new();
-        rt.insert("b".into(), SliceRuntime { label: Some("Live B".into()), ..Default::default() });
-        rt.insert("d".into(), SliceRuntime { error: Some("e".into()), ..Default::default() });
-        let all = resolve_with(&items, &rt, None);
-        assert_eq!(all.len(), 5, "every item, folders recursed");
-        let only = resolve_with(&items, &rt, Some(&ids(&["b", "d", "nope"])));
-        assert_eq!(only.len(), 2);
-        for (id, view) in &only {
-            assert_eq!(view, &all[id], "{id}");
-        }
-        assert_eq!(only["b"].label, "Live B");
     }
 
     fn deck(v: Value) -> Arc<Value> {
@@ -1331,11 +1172,10 @@ mod tests {
             { "id": "a", "name": "A", "slices": [key("x"), folder, multi] },
             { "id": "b", "name": "B", "slices": [key("other")] },
         ] }));
-        let rt = Runtime::default();
         let state = ViewState::open(doc.as_ref(), None, None, Some("a"), 4, 4);
         let sent = Some(state.view(doc.as_ref(), 1, &|_: &str| None));
         let mut inner = Inner::default();
-        inner.devices.insert("phone".into(), Entry { scope: Scope::grid(), state, rev: 1, sent, open: true, wire_tint: None, icons: HashMap::new(), preview: None });
+        inner.devices.insert("phone".into(), Entry { scope: Scope::grid(), state, rev: 1, sent, open: true, wire_tint: None, icons: HashMap::new(), preview: None, menu: false });
         let seen = |inner: &Inner| {
             let mut ids: Vec<String> = on_screen(inner, &doc).into_iter().collect();
             ids.sort();
@@ -1345,11 +1185,5 @@ mod tests {
         assert_eq!(seen(&inner), ["step1", "step2", "x"]);
         inner.devices.get_mut("phone").unwrap().open = false;
         assert!(seen(&inner).is_empty());
-        // An overlay client shows its profile's actions, folders included.
-        let mut actions = std::collections::HashSet::new();
-        overlay_actions(&[key("o1"), json!({ "id": "of", "kind": { "type": "folder", "items": [key("o2")] } })], &mut actions);
-        inner.overlay.insert("ring".into(), Arc::new(OverlayProcessed { views: resolve_with(&[], &rt, None), actions }));
-        inner.overlay_clients.insert("overlay".into(), OverlayClient { profile: "ring".into(), ink: String::new() });
-        assert_eq!(seen(&inner), ["o1", "o2"]);
     }
 }

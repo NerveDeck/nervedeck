@@ -659,6 +659,26 @@ struct Session {
     global: Value,
     /// `setResources`: file paths by name, per context.
     resources: HashMap<String, Value>,
+    /// A menu's device calls, done one after the other ([`Session::device_call`]). None: hardware.
+    in_order: std::cell::OnceCell<Option<Sender<DeviceCall>>>,
+}
+
+/// A plugin's `deviceAttach`, `deviceDetach` or `deviceCommand`.
+struct DeviceCall {
+    event: String,
+    id: String,
+    params: Value,
+}
+
+impl DeviceCall {
+    fn run(self, app: &tauri::AppHandle, plugin: &str, answer: &Sender<Ctrl>) {
+        let result = match self.event.as_str() {
+            "deviceAttach" => crate::plugin_devices::attach(app, plugin, self.params),
+            "deviceDetach" => crate::plugin_devices::detach(app, plugin, self.params),
+            _ => crate::plugin_devices::command(app, plugin, self.params),
+        };
+        let _ = answer.send(Ctrl::DeviceResult { id: self.id, result });
+    }
 }
 
 enum Flow {
@@ -674,7 +694,7 @@ impl Session {
             .unwrap_or_default();
         let map = |key: &str| -> HashMap<String, Value> { saved[key].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default() };
         let (instance_settings, resources, global) = (map("instances"), map("resources"), saved["global"].clone());
-        Self { apps_up: None, ctrl_rx, ctrl_tx, pis: HashMap::new(), b, insts: HashMap::new(), visible: Default::default(), shown: HashSet::new(), held: HashSet::new(), instance_settings, global: if global.is_null() { json!({}) } else { global }, resources }
+        Self { apps_up: None, ctrl_rx, ctrl_tx, pis: HashMap::new(), b, insts: HashMap::new(), visible: Default::default(), shown: HashSet::new(), held: HashSet::new(), instance_settings, global: if global.is_null() { json!({}) } else { global }, resources, in_order: Default::default() }
     }
 
     fn save(&self) {
@@ -947,7 +967,7 @@ impl Session {
         if !self.insts.contains_key(iid) {
             return;
         }
-        // An action can be run from where it is not on screen (a closing overlay, the control API):
+        // An action can be run from where it is not on screen (a menu that closes, the control API):
         // it appears for the press.
         self.appear(ws, iid);
         // A strip tap is a dial's own event; to a key it is a press.
@@ -1078,22 +1098,34 @@ impl Session {
         }
     }
 
-    /// A headless plugin's device call: run on its own thread (a deck command can take a moment), the answer
-    /// comes back through `ctrl_tx`.
+    /// A plugin's device call, off this loop (a deck command can take a moment); the answer comes back
+    /// through `ctrl_tx`. Hardware's run side by side, so a slow action holds up no other key. A menu's run in
+    /// order: its choice must be handled before its close.
     fn device_call(&self, ev: &str, id: String, params: Value) {
-        let (plugin, tx, ev) = (self.b.plugin.clone(), self.ctrl_tx.clone(), ev.to_string());
+        let (plugin, tx) = (self.b.plugin.clone(), self.ctrl_tx.clone());
         let Some(app) = self.b.sink.app().cloned() else {
             let _ = tx.send(Ctrl::DeviceResult { id, result: Err("devices are not available".into()) });
             return;
         };
-        std::thread::spawn(move || {
-            let result = match ev.as_str() {
-                "deviceAttach" => crate::plugin_devices::attach(&app, &plugin, params),
-                "deviceDetach" => crate::plugin_devices::detach(&app, &plugin, params),
-                _ => crate::plugin_devices::command(&app, &plugin, params),
-            };
-            let _ = tx.send(Ctrl::DeviceResult { id, result });
+        let call = DeviceCall { event: ev.to_string(), id, params };
+        let in_order = self.in_order.get_or_init(|| {
+            use tauri::Manager;
+            let menu = app.state::<Arc<crate::plugins::PluginManager>>().lookup(&plugin).is_some_and(|(m, _)| m.is_on_demand());
+            menu.then(|| {
+                let (calls, waiting) = channel::<DeviceCall>();
+                let (app, plugin, tx) = (app.clone(), plugin.clone(), tx.clone());
+                std::thread::spawn(move || waiting.into_iter().for_each(|call| call.run(&app, &plugin, &tx)));
+                calls
+            })
         });
+        match in_order {
+            Some(calls) => {
+                let _ = calls.send(call);
+            }
+            None => {
+                std::thread::spawn(move || call.run(&app, &plugin, &tx));
+            }
+        }
     }
 }
 

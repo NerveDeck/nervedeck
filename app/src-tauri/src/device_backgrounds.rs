@@ -152,12 +152,12 @@ async fn theme_background(w: u32, h: u32) -> Option<Vec<u8>> {
         (settings["overlay"]["theme"].clone(), settings["overlay"]["themePresets"].clone())
     };
     let id = id.as_str().filter(|s| !s.is_empty())?.to_owned();
-    let answer = crate::cmd_overlay::phone_theme_spec(id.clone()).await.ok()?;
+    let answer = crate::phone_theme::phone_theme_spec(id.clone()).await.ok()?;
     let spec = &answer["spec"];
     let preset = presets[&id].as_str().unwrap_or_default();
     let bg = if spec["presets"][preset]["background"]["image"].is_string() { &spec["presets"][preset]["background"] } else { &spec["background"] };
     let url = bg["image"].as_str()?.to_owned();
-    let (_, bytes) = crate::cmd_overlay::phone_theme_image_bytes(id, url).await.ok()?;
+    let (_, bytes) = crate::phone_theme::phone_theme_image_bytes(id, url).await.ok()?;
     let img = image::load_from_memory(&bytes).ok()?;
     fit_down(img, w, h).ok()
 }

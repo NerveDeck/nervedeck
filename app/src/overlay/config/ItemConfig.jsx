@@ -18,21 +18,17 @@ import { InkIcon } from "@/components/Icon";
 import { IconPicker } from "@/components/IconPicker";
 import { getActionsByPlugin, inputVisible, withDefaults } from "@/lib/actions";
 import { strings } from "@/lib/i18n";
-import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 import { ActionInputs, adoptOnCommit } from "./actionInputs";
-import { FIELD, FormLayout, InfoLabel, NumberField, Row, SwitchRow } from "./form";
+import { FIELD, FormLayout, NumberField, Row, SwitchRow } from "./form";
 import { PluginSettingsFrame } from "./PluginSettingsFrame";
 import { actionColor, kindColor } from "@/lib/kinds";
-import { useSwallowKeys } from "@/lib/swallowKeys";
 import { DialLayoutSwitch } from "@/deck/config/DialSlotItems";
 import { singleAction, slotItems } from "@/deck/config/dialSlot";
-import { getAction, newStep, ringItems, setLockedAngle } from "./items";
+import { getAction, newStep } from "./items";
 import { useOverlayEditor } from "./store";
 import { ActionNeeds } from "@/components/PluginNeeds";
 import { useOptionalConfigStore } from "@/config/store";
-import { isItemKey, keyLabel, normalizeVk, ringKeys, vkOf } from "../runtime/quickkeys";
-import { userError, isCancelled } from "@/lib/userError";
 
 /// Cells that count as content (the deck's grid also holds empties and a back tile).
 export const contentCount = (items) => (items ?? []).filter((i) => !["empty", "back"].includes(i.kind?.type)).length;
@@ -62,59 +58,6 @@ export function BigIconTile({ value, onChange, contextKey, caption, active, onAc
       </div>
       {caption && <span className={cn("text-xs font-semibold", active ? "text-foreground" : "text-muted-foreground")}>{caption}</span>}
     </div>
-  );
-}
-
-/// The overlay item's key (quickkeys.js): recorded through the backend like a trigger, one key
-/// without modifiers, stored as "k:<vk>". Unset, it shows the number the ring gives it.
-function ItemKeyRow({ item, ring, numberKeys, commit, children }) {
-  const t = strings.overlay;
-  const [recording, setRecording] = useState(false);
-  const [error, setError] = useState("");
-  useSwallowKeys(recording);
-  const own = vkOf(item.key);
-  const auto = ringKeys(ring, numberKeys)[ring.findIndex((i) => i.id === item.id)];
-  const conflict = own != null && ring.some((i) => i.id !== item.id && vkOf(i.key) != null && normalizeVk(vkOf(i.key)) === normalizeVk(own));
-  const shown = own != null ? keyLabel(own) : auto != null ? t.item_key_auto.replace("{key}", keyLabel(auto)) : t.item_key_none;
-  const record = async () => {
-    if (recording) return;
-    setRecording(true);
-    setError("");
-    try {
-      const inputs = JSON.parse(await api.captureBinding()).inputs ?? [];
-      const vk = inputs.length === 1 ? vkOf(inputs[0]) : null;
-      if (!isItemKey(vk)) setError(t.item_key_invalid);
-      else commit(() => { item.key = `k:${vk}`; });
-    } catch (e) {
-      if (!isCancelled(e)) setError(userError(e));
-    } finally {
-      setRecording(false);
-    }
-  };
-  const clear = () => {
-    if (recording) api.cancelCaptureBinding?.().catch(() => {});
-    commit(() => { delete item.key; });
-  };
-  return (
-    <>
-      {/* One line, as tall as the deck's Show title switch, which has this place there. */}
-      <div className="flex min-h-9 min-w-0 items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground [&_span]:text-xs [&_span]:text-inherit">
-          <InfoLabel title={t.item_key} hint={t.item_key_hint} />
-          <Button variant={recording ? "secondary" : "outline"} size="sm" className="h-7 min-w-20 justify-center px-2" onClick={record}
-            aria-label={`${t.item_key}: ${recording ? strings.topBar.recording_short : shown}`}>
-            <span className={cn("truncate !text-xs", own == null && !recording && "text-muted-foreground")}>
-              {recording ? strings.topBar.recording_short : shown}
-            </span>
-          </Button>
-          {(own != null || recording) && (
-            <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label={strings.common.clear} title={strings.common.clear} onClick={clear}><X /></Button>
-          )}
-        </div>
-        {children}
-      </div>
-      {(error || conflict) && <p role="alert" className="text-xs text-destructive">{error || t.item_key_conflict}</p>}
-    </>
   );
 }
 
@@ -180,7 +123,7 @@ function Contents({ items, note, label, onOpen }) {
 
 /// `extra`: more rows for the item itself (a single dial slot's layout switch).
 export function ItemConfig({ item, extra = null }) {
-  const { model, profile, path, commit, index, setSelectedId, setPath, ring, overlaySettings } = useOverlayEditor();
+  const { model, profile, path, commit, index, setSelectedId, setPath } = useOverlayEditor();
   const configStore = useOptionalConfigStore();
   const [activeState, setActiveState] = useState(0);
   // A single dial is edited in place: its action's own form, with the layout switch in the item's rows.
@@ -193,8 +136,6 @@ export function ItemConfig({ item, extra = null }) {
   const s = strings.sliceConfig;
   const t = strings.overlay;
   const typeName = model.typeNames[type] ?? type;
-
-  const setAngle = (n) => commit((p) => { setLockedAngle(ringItems(p, path), item, Math.round(n)); });
 
   // A key with several states: one well per state. State 0 is what the canvas shows, so it
   // writes through to the item's own icon and label.
@@ -224,7 +165,7 @@ export function ItemConfig({ item, extra = null }) {
           <NativeSelect aria-label={t.link_target} wrapperClassName={FIELD} value={kind.profile_id ?? ""}
             onValueChange={(v) => commit(() => { kind.profile_id = v; })} placeholder={t.link_placeholder}>
             {/* A deck only sees profiles of its own type, so a link can only go to one of them. */}
-            {(index?.profiles ?? []).filter((p) => p.id !== profile.id && (model.itemsKey !== "slices" || (p.type ?? "grid") === (profile.type ?? "grid"))).map((p) => (
+            {(index?.profiles ?? []).filter((p) => p.id !== profile.id && (p.type ?? "grid") === (profile.type ?? "grid")).map((p) => (
               <option key={p.id} value={p.id}>{p.name || strings.common.unnamed}</option>
             ))}
           </NativeSelect>
@@ -282,17 +223,6 @@ export function ItemConfig({ item, extra = null }) {
               /* Matching the profile's Show labels clears the override so the tile follows it again. */
               <SwitchRow label={s.show_title} checked={showTitle}
                 onCheckedChange={(v) => commit(() => { item.show_title = v === !!profile.show_labels ? null : v; })} />
-            )}
-            {model.itemsKey === "items" && (
-              <ItemKeyRow item={item} ring={ring ?? []} numberKeys={overlaySettings?.numberKeys !== false} commit={commit}>
-                {/* Only while the item's angle is locked. */}
-                {item.angle != null && (
-                  <label title={t.angle} className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                    {t.angle_short}
-                    <NumberField className="h-7 w-16" min={0} max={359} label={t.angle} value={item.angle} onChange={setAngle} />
-                  </label>
-                )}
-              </ItemKeyRow>
             )}
           </section>
 

@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { LayoutSelect } from "@/deck/config/TagsField";
 import { strings } from "@/lib/i18n";
 import { InfoLabel } from "./form";
-import { KeybindField, OVERLAY_FIELDS, ProfileProperties } from "./ProfileProperties";
+import { ProfileProperties } from "./ProfileProperties";
 import { useOverlayEditor } from "./store";
 
 function BarItem({ label, hint, children }) {
@@ -21,7 +21,7 @@ function BarItem({ label, hint, children }) {
 }
 
 /// `fields`: as `ProfileProperties`.
-export function ProfileBar({ fields = OVERLAY_FIELDS }) {
+export function ProfileBar({ fields }) {
   const { profile, commit } = useOverlayEditor();
   if (!profile) return null;
   const t = strings.overlay;
@@ -32,12 +32,6 @@ export function ProfileBar({ fields = OVERLAY_FIELDS }) {
       {fields.showLabels && (
         <BarItem label={strings.settings.show_labels}>
           <Switch aria-label={strings.settings.show_labels} checked={!!profile.show_labels} onCheckedChange={(v) => commit((p) => { p.show_labels = !!v; })} />
-        </BarItem>
-      )}
-      {fields.keybind && (
-        <BarItem label={strings.topBar.keybind_label} hint={t.profile_keybind_hint}>
-          {/* Keyed: a recording's error belongs to the profile it was made on. */}
-          <KeybindField key={profile.id} compact keybind={profile.keybind} onChange={(kb) => commit((p) => { p.keybind = kb; })} />
         </BarItem>
       )}
       <Popover key={profile.id}>

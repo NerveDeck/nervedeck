@@ -1,4 +1,3 @@
-import { isDarkAppearance } from "@/lib/appearance";
 /**
  * Action façade — re-exports the plugin registry surface and adds the
  * overlay/editor helpers that operate on slice objects.
@@ -148,51 +147,6 @@ export function defaultWheelBackground() {
  * @property {string} [color]    solid fill (CSS string)
  * @property {number} [opacity]  0..1 (defaults to 1)
  */
-
-const LIGHT_OPACITY = 0.18;
-const DARK_OPACITY = 0.22;
-const WHEEL_DARK_OPACITY = 0.28;
-
-function overlayTheme() {
-  return isDarkAppearance() ? "dark" : "light";
-}
-
-/// The wheel/deck background follows the app theme: dark or light.
-export function resolveWheelBackground(menu, overlay) {
-  void menu;
-  if (overlayTheme() === "dark") {
-    return {
-      mode: "native",
-      variant: "dark",
-      color: null,
-      opacity: (overlay?.type ?? "wheel") === "wheel" ? WHEEL_DARK_OPACITY : DARK_OPACITY,
-    };
-  }
-  return { mode: "native", variant: "light", color: null, opacity: LIGHT_OPACITY };
-}
-
-export function resolveRingBackground(menu) {
-  void menu;
-  return null;
-}
-
-/// Resolve the full effective color palette for a profile or folder given its
-/// overlay defaults. Returns a colors object ready for the renderer.
-///
-/// Inheritance chain: overlay defaults → profile/folder color_overrides.
-export function resolveThemeColors(overlay, profileOrFolder) {
-  return {
-    border: null,
-    selection_border: null,
-    label: null,
-    tile_color: null,
-    error: null,
-    hub: null,
-    hub_stroke: null,
-    folder_edge: null,
-    grid_tile: null,
-  };
-}
 
 // ── Runtime view resolution ─────────────────────────────────────────────────
 //

@@ -88,7 +88,7 @@ pub fn icon_data_uri_for(value: &str, dark: bool) -> Option<String> {
 
 /// Resolve icon values to `data:` URIs for `theme` ("dark" | "light").
 /// With "inline", Lucide icons come back as raw SVG markup that keeps
-/// `currentColor` (the overlay inlines it so themes color it); everything else
+/// `currentColor` (it is drawn in the ink of the screen); everything else
 /// is a dark-surface `data:` URI. Unknown values are left out. Also served
 /// to phones over the gateway.
 ///

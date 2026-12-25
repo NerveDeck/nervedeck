@@ -61,6 +61,7 @@ pub fn set_plugin_device_deck(device: String, profiles: Option<Vec<String>>, def
         return Err(format!("no such device '{device}'"));
     }
     crate::deck_views::on_profiles(&app, crate::deck_views::DeckChange::Scope);
+    crate::menu::update(&app);
     Ok(())
 }
 
@@ -137,7 +138,7 @@ pub fn set_device_background(client_id: String, data: Option<String>, app: AppHa
             }
         }
     }
-    crate::cmd_overlay::push_phone_theme(&app, &nervedeck_core::config::settings_json());
+    crate::phone_theme::push_phone_theme(&app, &nervedeck_core::config::settings_json());
     Ok(())
 }
 
@@ -229,9 +230,10 @@ pub fn get_input_permissions() -> nervedeck_input::InputPermissions {
 /// polkit for the password and grants device access). Async: the Linux
 /// prompt blocks until the user answers.
 #[tauri::command(async)]
-pub fn request_input_permissions() -> Result<nervedeck_input::InputPermissions, String> {
+pub fn request_input_permissions(app: AppHandle) -> Result<nervedeck_input::InputPermissions, String> {
     crate::blocking(move || {
         nervedeck_input::request_input_permissions()?;
+        crate::menu::update(&app); // the shortcuts may work now
         Ok(nervedeck_input::input_permissions())
     })
 }
@@ -243,43 +245,34 @@ pub fn open_permission_settings(kind: String) {
     nervedeck_input::open_permission_settings(&kind);
 }
 
-/// Record the next key / button / HID combo for an overlay trigger. Returns
-/// the `spawn_binding` JSON; errors on timeout or a lone-Esc cancel.
+/// Record the next key / button / HID combo for a menu's shortcut. Returns
+/// the binding as JSON; errors on timeout or a lone-Esc cancel.
 #[tauri::command(async)]
 pub fn capture_binding(app: AppHandle) -> Result<String, String> {
     crate::blocking(move || {
-        {
-            let backend = app
-                .try_state::<Arc<PlatformInputBackend>>()
-                .ok_or_else(|| "input backend not available".to_string())?;
-            // evdev is read passively: without access to /dev/input the capture
-            // would just time out, so say why up front.
-            #[cfg(target_os = "linux")]
-            if !nervedeck_input::input_permissions().accessibility {
-                return Err("NerveDeck can't read input devices yet: allow it under Settings → Permissions".into());
-            }
-            let captured = backend
-                .capture_binding(std::time::Duration::from_secs(10))
-                .ok_or_else(|| "timed out waiting for input".to_string())?;
-            if captured.inputs.is_empty() {
-                return Err("cancelled".into());
-            }
-            serde_json::to_string(&serde_json::json!({
-                "device": "hid",
-                "inputs": captured.inputs,
-                "label": captured.labels.join(" + "),
-            }))
-            .map_err(|e| e.to_string())
+        // evdev is read passively: without access to /dev/input the capture
+        // would just time out, so say why up front.
+        #[cfg(target_os = "linux")]
+        if !nervedeck_input::input_permissions().accessibility {
+            return Err("NerveDeck can't read input devices yet: allow it under Settings → Permissions".into());
         }
+        let captured = crate::menu::record(&app, std::time::Duration::from_secs(10))?.ok_or("timed out waiting for input")?;
+        if captured.inputs.is_empty() {
+            return Err("cancelled".into());
+        }
+        serde_json::to_string(&serde_json::json!({
+            "device": "hid",
+            "inputs": captured.inputs,
+            "label": captured.labels.join(" + "),
+        }))
+        .map_err(|e| e.to_string())
     })
 }
 
 /// Stop a running `capture_binding` (the config window's Clear button); it then reports "cancelled".
 #[tauri::command]
 pub fn cancel_capture_binding(app: AppHandle) {
-    if let Some(backend) = app.try_state::<Arc<PlatformInputBackend>>() {
-        backend.cancel_capture();
-    }
+    crate::menu::cancel_recording(&app);
 }
 
 // ── Autostart ───────────────────────────────────────────────────────────────
@@ -557,8 +550,7 @@ pub fn hostname() -> String {
 }
 
 /// Find a slice anywhere in a deck profile's tree (folders included).
-/// `profile_id: None` searches every deck profile. LAN clients may only touch
-/// deck slices, never overlay ones.
+/// `profile_id: None` searches every deck profile.
 pub fn find_deck_slice(app: &AppHandle, profile_id: Option<&str>, slice_id: &str) -> Option<serde_json::Value> {
     let profiles = app.state::<ProfileStore>().snapshot();
     profiles["deck_profiles"]

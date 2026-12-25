@@ -60,18 +60,18 @@ pub fn theme(app: &AppHandle, device: &str) {
     spawn(async move {
         let settings = nervedeck_core::config::settings_json();
         let background = web_clients::load_approved().into_iter().find(|c| c.id == device).and_then(|c| c.background);
-        let mut payload = crate::cmd_overlay::phone_theme(&settings, background.as_deref());
+        let mut payload = crate::phone_theme::phone_theme(&settings, background.as_deref());
         let mut images: Vec<(String, Vec<u8>)> = Vec::new();
         if let Some(id) = payload["id"].as_str().map(str::to_owned) {
             // A built-in theme has no phone counterpart: the phone has it built in.
-            if let Ok(answer) = crate::cmd_overlay::phone_theme_spec(id.clone()).await {
+            if let Ok(answer) = crate::phone_theme::phone_theme_spec(id.clone()).await {
                 payload["spec"] = answer["spec"].clone();
                 let mut seen = HashSet::new();
-                for (url, sha) in crate::cmd_overlay::phone_spec_images(&answer["spec"]) {
+                for (url, sha) in crate::phone_theme::phone_spec_images(&answer["spec"]) {
                     if !seen.insert(sha.clone()) || have_of(&device).contains(&sha) {
                         continue;
                     }
-                    match crate::cmd_overlay::phone_theme_image_bytes(id.clone(), url).await {
+                    match crate::phone_theme::phone_theme_image_bytes(id.clone(), url).await {
                         Ok((sha, bytes)) => images.push((sha, bytes)),
                         Err(e) => log::warn!("phone theme {id}: image not sent: {e}"),
                     }

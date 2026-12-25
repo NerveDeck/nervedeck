@@ -3,14 +3,14 @@
 //! - **OS input** — one active Quartz event tap (CGEventTap) on its own
 //!   CFRunLoop thread sees key, modifier (FlagsChanged) and mouse-button
 //!   events. They feed the shared trigger matcher; returning NULL from the
-//!   callback swallows an event (fired trigger, forwarded keys while the overlay
+//!   callback swallows an event (fired trigger, forwarded keys while a menu
 //!   is open, keys typed while recording a binding). The pointer is never
 //!   captured.
 //! - **HID** — hidapi (IOKit, shared/non-exclusive open) reads vendor
 //!   collections (`hid.rs`).
 //!
 //! macOS keycodes are translated to Windows virtual-key codes so trigger ids
-//! (`k:<vk>`) and the overlay's key handling are identical on every OS.
+//! (`k:<vk>`) and a menu's key handling are identical on every OS.
 //!
 //! Needs **Accessibility** (active tap). Without it tap creation fails; the
 //! thread keeps retrying, so granting the permission while NerveDeck runs takes
@@ -38,13 +38,6 @@ type CFRunLoopRef = *mut c_void;
 type CGEventRef = *mut c_void;
 type CGEventTapCallBack = unsafe extern "C" fn(*mut c_void, u32, CGEventRef, *mut c_void) -> CGEventRef;
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct CGPoint {
-    x: f64,
-    y: f64,
-}
-
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
     fn CGEventTapCreate(
@@ -57,12 +50,7 @@ extern "C" {
     ) -> CFMachPortRef;
     fn CGEventTapEnable(tap: CFMachPortRef, enable: bool);
     fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
-    fn CGEventSetIntegerValueField(event: CGEventRef, field: u32, value: i64);
     fn CGEventGetFlags(event: CGEventRef) -> u64;
-    fn CGEventCreate(source: *const c_void) -> CGEventRef;
-    fn CGEventGetLocation(event: CGEventRef) -> CGPoint;
-    fn CGEventCreateMouseEvent(source: *const c_void, ty: u32, pos: CGPoint, button: u32) -> CGEventRef;
-    fn CGEventPost(tap: u32, event: CGEventRef);
     fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
     fn CGPreflightListenEventAccess() -> bool;
     fn CGRequestListenEventAccess() -> bool;
@@ -104,7 +92,6 @@ const EV_LEFT_DOWN: u32 = 1;
 const EV_LEFT_UP: u32 = 2;
 const EV_RIGHT_DOWN: u32 = 3;
 const EV_RIGHT_UP: u32 = 4;
-const EV_MOUSE_MOVED: u32 = 5;
 const EV_KEY_DOWN: u32 = 10;
 const EV_KEY_UP: u32 = 11;
 const EV_FLAGS_CHANGED: u32 = 12;
@@ -277,7 +264,7 @@ impl InputBackend for MacInputBackend {
         }
         if !unsafe { AXIsProcessTrusted() } {
             warn!(
-                "Accessibility permission not granted: overlay keybinds won't work until NerveDeck (or, \
+                "Accessibility permission not granted: shortcuts won't work until NerveDeck (or, \
                  in dev, the terminal running it) is enabled in System Settings → Privacy & \
                  Security → Accessibility"
             );
@@ -334,48 +321,8 @@ impl InputBackend for MacInputBackend {
         self.shared.set_forwarding(on);
     }
 
-    fn set_overlay_keys(&self, keys: Vec<u32>) {
-        self.shared.set_overlay_keys(keys);
-    }
-
     fn held_modifiers(&self) -> Vec<u32> {
         self.shared.held_modifiers()
-    }
-}
-
-/// Current cursor position in global points, top-left origin (Quartz space,
-/// same as Tauri's logical coordinates on macOS). Safe from any thread.
-pub fn cursor_location() -> Option<(f64, f64)> {
-    unsafe {
-        let probe = CGEventCreate(std::ptr::null());
-        if probe.is_null() {
-            return None;
-        }
-        let p = CGEventGetLocation(probe);
-        CFRelease(probe);
-        Some((p.x, p.y))
-    }
-}
-
-/// Move the pointer by a logical offset (the overlay's edge-clamp warp). Quartz
-/// works in points, so no scaling. Posted as a tagged mouse-moved event so
-/// the webview under the pointer sees the move.
-pub fn warp_pointer(dx: f64, dy: f64, _scale: f64) {
-    unsafe {
-        let probe = CGEventCreate(std::ptr::null());
-        if probe.is_null() {
-            return;
-        }
-        let p = CGEventGetLocation(probe);
-        CFRelease(probe);
-        let target = CGPoint { x: p.x + dx, y: p.y + dy };
-        let ev = CGEventCreateMouseEvent(std::ptr::null(), EV_MOUSE_MOVED, target, 0);
-        if ev.is_null() {
-            return;
-        }
-        CGEventSetIntegerValueField(ev, FIELD_SOURCE_USER_DATA, INJECTED_INPUT_TAG as i64);
-        CGEventPost(TAP_HID, ev);
-        CFRelease(ev);
     }
 }
 

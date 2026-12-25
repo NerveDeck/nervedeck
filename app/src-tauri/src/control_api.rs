@@ -1,5 +1,5 @@
-//! The external control API (layer 3, `nervedeck_protocol::control`): a local program opens the
-//! overlay, runs an item the user placed, lists profiles and plugins and follows events. Off by
+//! The external control API (layer 3, `nervedeck_protocol::control`): a local program opens a
+//! menu, runs an item the user placed, lists profiles and plugins and follows events. Off by
 //! default (`controlApi.enabled` in settings); see `docs/LOCAL_APIS_THREAT_MODEL.md`.
 //!
 //! Transport: newline-delimited JSON over a Unix socket (macOS, Linux; folder `0700`, socket
@@ -100,8 +100,8 @@ impl ControlApi {
         }
         match self.backend.profiles().into_iter().find(|p| p.id == profile_id) {
             Some(p) if p.assistant => Ok(()),
-            Some(p) => Err(format!("overlay profile \"{}\" is not open to AI assistants (turn on \"AI assistants\" in its properties)", p.name)),
-            None => Err(format!("no overlay profile \"{profile_id}\"")),
+            Some(p) => Err(format!("profile \"{}\" is not open to AI assistants (turn on \"AI assistants\" in its properties)", p.name)),
+            None => Err(format!("no profile \"{profile_id}\"")),
         }
     }
 
@@ -301,19 +301,23 @@ pub struct AppBackend(pub tauri::AppHandle);
 
 impl ControlBackend for AppBackend {
     fn open_overlay(&self, profile_id: Option<String>) -> Result<bool, String> {
-        crate::engine::plugin_open_overlay(&self.0, profile_id)
+        crate::menu::open(&self.0, profile_id)
     }
     fn close_overlay(&self) {
-        crate::engine::close_overlay(&self.0);
+        crate::menu::close(&self.0);
     }
     fn run_item(&self, item: RunItem) -> Result<(), String> {
-        crate::cmd_overlay::execute_overlay_item(item.profile_id, item.item_id, None, item.value.map(|v| v.round() as i64), None, self.0.clone())
+        // A value turns a dial that many ticks; without one the item is pressed.
+        let ticks = item.value.map(f64::round).filter(|t| *t != 0.0);
+        let trigger = ticks.map_or("press", |t| if t < 0.0 { "left" } else { "right" });
+        crate::cmd_actions::execute_slice_impl(item.profile_id, item.item_id, trigger.to_owned(), ticks.map(f64::abs), self.0.clone())
     }
     fn profiles(&self) -> Vec<ProfileSummary> {
         use tauri::Manager;
-        let index = self.0.state::<crate::OverlayStore>().index.lock().unwrap().clone();
-        let default = index["default_profile"].as_str().map(str::to_owned);
-        index["profiles"]
+        let doc = self.0.state::<crate::ProfileStore>().snapshot();
+        // What a menu opens when no rule matches.
+        let default = crate::menu::default_profile(&doc);
+        nervedeck_core::deck::deck_index(&doc)["profiles"]
             .as_array()
             .into_iter()
             .flatten()
@@ -333,19 +337,30 @@ impl ControlBackend for AppBackend {
         self.0.state::<Arc<crate::plugins::PluginManager>>().summaries()
     }
     fn items(&self, profile_id: &str) -> Result<Vec<ItemSummary>, String> {
-        let profile = crate::cmd_overlay::get_overlay_profile(profile_id.to_owned(), self.0.clone())?;
+        use tauri::Manager;
+        let doc = self.0.state::<crate::ProfileStore>().snapshot();
+        let profile = nervedeck_core::deck_view::profile_by_id(&doc, profile_id).ok_or_else(|| format!("no profile with id \"{profile_id}\""))?;
         let mut out = Vec::new();
-        item_summaries(&profile["items"], None, &mut out);
+        item_summaries(&profile["slices"], None, &mut out);
         Ok(out)
     }
 }
 
-/// Flatten a profile's item tree; a folder's items carry its label path.
-pub fn item_summaries(items: &Value, folder: Option<&str>, out: &mut Vec<ItemSummary>) {
+/// Flatten a profile's items; a folder's carry its label. What nothing runs (an empty place, Back, the
+/// slot around some dials) is not an item.
+fn item_summaries(items: &Value, folder: Option<&str>, out: &mut Vec<ItemSummary>) {
     for it in items.as_array().into_iter().flatten() {
         let Some(id) = it["id"].as_str() else { continue };
         let kind = &it["kind"];
         let kind_name = kind["type"].as_str().unwrap_or("key").to_owned();
+        match kind_name.as_str() {
+            "empty" | "back" => continue,
+            "dial_slot" => {
+                item_summaries(&kind["slices"], folder, out);
+                continue;
+            }
+            _ => {}
+        }
         let label = it["label"].as_str().filter(|l| !l.trim().is_empty()).unwrap_or(id).to_owned();
         let slider = kind_name == "dial";
         out.push(ItemSummary {
@@ -358,12 +373,12 @@ pub fn item_summaries(items: &Value, folder: Option<&str>, out: &mut Vec<ItemSum
             unit: kind["unit"].as_str().filter(|u| slider && !u.is_empty()).map(str::to_owned),
             kind: kind_name,
         });
-        if kind["items"].is_array() {
+        if kind["slices"].is_array() {
             let path = match folder {
                 Some(f) => format!("{f} / {label}"),
                 None => label,
             };
-            item_summaries(&kind["items"], Some(&path), out);
+            item_summaries(&kind["slices"], Some(&path), out);
         }
     }
 }
@@ -721,11 +736,13 @@ mod tests {
     fn folders_flatten_with_their_path_and_dials_keep_their_range() {
         let items = serde_json::json!([
             { "id": "a", "label": "Mic", "kind": { "type": "key", "plugin": "discord" } },
-            { "id": "f", "label": "Scenes", "kind": { "type": "folder", "items": [
+            { "id": "f", "label": "Scenes", "kind": { "type": "folder", "slices": [
+                { "id": "f-back", "label": "Back", "kind": { "type": "back" } },
                 { "id": "b", "label": "", "kind": { "type": "key", "plugin": "obs", "min": 1 } },
-                { "id": "g", "label": "More", "kind": { "type": "folder", "items": [
+                { "id": "s", "label": "Slot", "kind": { "type": "dial_slot", "slices": [
                     { "id": "c", "label": "Vol", "kind": { "type": "dial", "min": 0, "max": 200, "unit": "%" } }
-                ] } }
+                ] } },
+                { "id": "f-empty", "label": "", "kind": { "type": "empty" } }
             ] } }
         ]);
         let mut out = vec![];
@@ -735,8 +752,7 @@ mod tests {
             { "id": "a", "label": "Mic", "kind": "key", "plugin": "discord" },
             { "id": "f", "label": "Scenes", "kind": "folder" },
             { "id": "b", "label": "b", "kind": "key", "plugin": "obs", "folder": "Scenes" },
-            { "id": "g", "label": "More", "kind": "folder", "folder": "Scenes" },
-            { "id": "c", "label": "Vol", "kind": "dial", "folder": "Scenes / More", "min": 0.0, "max": 200.0, "unit": "%" }
+            { "id": "c", "label": "Vol", "kind": "dial", "folder": "Scenes", "min": 0.0, "max": 200.0, "unit": "%" }
         ]));
     }
 

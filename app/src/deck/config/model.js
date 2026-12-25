@@ -1,4 +1,4 @@
-// The deck's model for the shared editor store (see overlayModel in overlay/config/items.js):
+// The deck's model for the editor store (overlay/config/store.jsx):
 // a fixed 64-cell `slices` grid at every level, folders one level deep.
 import { invoke } from "@tauri-apps/api/core";
 import { Disc3, Layers, ChevronsLeftRight, RefreshCcw } from "lucide-react";
@@ -102,7 +102,7 @@ export const deckModel = {
   /// A dial action is offered wherever a dial slot is (it becomes a single-layout slot there).
   supports: (profile, kind) => supportsKind(typeIdOf(profile), SLOT_LAYOUTS[kind] ? "dial_slot" : kind) || (kind === "dial" && supportsKind(typeIdOf(profile), "dial_slot")),
   get typeNames() { return strings.deck.type_names; },
-  /// Tiles get a Show title switch; the overlay always shows titles.
+  /// Tiles get a Show title switch.
   titleToggle: true,
   newKind,
   itemFromPayload,

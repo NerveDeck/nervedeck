@@ -1,7 +1,7 @@
 // Ctrl/⌘ K: type a few letters of a page, profile or plugin and Enter goes there.
 import { useEffect, useState } from "react";
 import { defaultFilter } from "cmdk";
-import { Disc3, Grid2x2, Palette, Puzzle, Settings, Smartphone } from "lucide-react";
+import { Grid2x2, Images, Puzzle, Settings, Smartphone } from "lucide-react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { InkIcon } from "@/components/Icon";
@@ -11,13 +11,13 @@ import { strings } from "@/lib/i18n";
 import { profileColor } from "@/lib/kinds";
 import { IS_MAC } from "@/lib/platform";
 import { getPlugins } from "@/lib/plugins";
-import { openProfileIn, overlayApi } from "@/overlay/config/store";
+import { openProfileIn } from "@/overlay/config/store";
 
 const PAGES = [
-  ["overlays", Disc3, "key"], ["decks", Grid2x2, "orange"], ["devices", Smartphone, "pink"],
-  ["plugins", Puzzle, "folder"], ["themes", Palette, "indigo"], ["settings", Settings, "green"],
+  ["decks", Grid2x2, "orange"], ["devices", Smartphone, "pink"],
+  ["plugins", Puzzle, "folder"], ["icons", Images, "indigo"], ["settings", Settings, "green"],
 ];
-const PROFILES = [["overlays", overlayApi, "items", Disc3], ["decks", deckApi, "slices", Grid2x2]];
+const PROFILES = [["decks", deckApi, "slices", Grid2x2]];
 
 /// Matches what an entry says, not the id it is told apart by.
 const byName = (_, search, keywords) => defaultFilter((keywords ?? []).join(" "), search);

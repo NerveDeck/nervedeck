@@ -495,7 +495,7 @@ pub fn registration_info(plugin_uuid: &str, plugin_version: &str, platform: &str
         nervedeck: Some(HostAnnouncement {
             version: env!("CARGO_PKG_VERSION").into(),
             // Only what the host handles today. `actionContent` joins once the host shows dynamic content.
-            extensions: vec![names::LINUX.into(), names::DEVICES.into()],
+            extensions: vec![names::LINUX.into(), names::DEVICES.into(), names::DEVICES_ON_DEMAND.into()],
             rest: Default::default(),
         }),
     };

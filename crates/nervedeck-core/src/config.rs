@@ -68,6 +68,8 @@ const BACKUP_INTERVAL_MS: u128 = 5 * 60 * 1000;
 /// edit these freely afterwards; the backend only uses them to seed first run.
 pub const DEFAULT_SETTINGS: &str = include_str!("../defaults/settings.json");
 pub const DEFAULT_DECK_PROFILES: &str = include_str!("../defaults/deck_profiles.json");
+/// The first ring, made when a menu is first installed and there is none (`deck::sample_ring`).
+pub(crate) const SAMPLE_RING: &str = include_str!("../defaults/radial_profile.json");
 
 /// `NERVEDECK_HOME=/absolute/folder` runs a second, separate NerveDeck for testing: its data is in
 /// that folder, and everything that exists once per user (sockets, the "already running" check,
@@ -328,7 +330,6 @@ pub fn ensure_defaults() -> Result<()> {
     ensure_profile_files_seeded()?;
     retire_legacy_profiles()?;
     migrate_deck_folders()?;
-    crate::overlay::ensure_overlay_seeded()?;
     Ok(())
 }
 
@@ -337,8 +338,7 @@ pub fn read_settings() -> Result<String> {
     read_or_default(settings_path()?, DEFAULT_SETTINGS)
 }
 
-/// `settings.json` parsed, for backend code that reads a setting on a hot path (every overlay
-/// open). The parse is kept until the file's size or modification time changes, so a write
+/// `settings.json` parsed, for backend code that reads a setting on a hot path. The parse is kept until the file's size or modification time changes, so a write
 /// from anywhere (the UI, the MCP server, a text editor) is picked up by the next call and an
 /// unchanged file costs one `stat`. Unreadable or invalid JSON reads as `{}`.
 pub fn settings_json() -> std::sync::Arc<serde_json::Value> {
@@ -643,7 +643,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn mac_seeds_have_no_windows_leftovers() {
-        for seed in [DEFAULT_DECK_PROFILES, crate::overlay::DEFAULT_OVERLAY_PROFILE] {
+        for seed in [DEFAULT_DECK_PROFILES, SAMPLE_RING] {
             let out = localize_seed(seed);
             serde_json::from_str::<serde_json::Value>(&out).expect("localized seed is valid JSON");
             for bad in ["%USERPROFILE%", "notepad.exe", "\"ctrl c\"", "\"win shift s\"", "\"win d\""] {
@@ -656,7 +656,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn linux_seeds_have_no_windows_leftovers() {
-        for seed in [DEFAULT_DECK_PROFILES, crate::overlay::DEFAULT_OVERLAY_PROFILE] {
+        for seed in [DEFAULT_DECK_PROFILES, SAMPLE_RING] {
             let out = localize_seed(seed);
             serde_json::from_str::<serde_json::Value>(&out).expect("localized seed is valid JSON");
             for bad in ["%USERPROFILE%", "\"win shift s\"", "This PC"] {

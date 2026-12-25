@@ -64,9 +64,8 @@ pub fn clean_tags(tags: &Value) -> Vec<String> {
     out
 }
 
-/// The deck index, same shape as the overlay's minus the default (that is each device's own):
-/// `{ profiles: [{ id, name, icon, auto_open, type, tags }] }` in list order (also the auto-open
-/// priority).
+/// The index: `{ profiles: [{ id, name, icon, auto_open, keybind, assistant, type, tags }] }` in list
+/// order (also the auto-open priority). There is no default: that is each device's own.
 pub fn deck_index(doc: &Value) -> Value {
     let profiles: Vec<Value> = doc["deck_profiles"]
         .as_array()
@@ -74,7 +73,7 @@ pub fn deck_index(doc: &Value) -> Value {
         .flatten()
         .map(|p| {
             json!({ "id": p["id"], "name": p["name"], "icon": p["icon"], "auto_open": p["auto_open"],
-                    "type": profile_type(p), "tags": clean_tags(&p["tags"]) })
+                    "keybind": p["keybind"], "assistant": p["assistant"] == true, "type": profile_type(p), "tags": clean_tags(&p["tags"]) })
         })
         .collect();
     json!({ "profiles": profiles })
@@ -221,6 +220,37 @@ pub fn migrate_split_doc(doc: &mut Value, stamp: u128) {
 /// Cells per deck grid (8×8).
 pub const GRID: usize = 64;
 
+/// Empty cells up to a whole grid, as every profile and folder holds. `at` names what they are in.
+pub fn fill_grid(slices: &mut Vec<Value>, at: &str) {
+    for n in slices.len()..GRID {
+        slices.push(json!({ "id": format!("{at}-empty-{n}"), "label": "", "icon": null, "show_title": false, "kind": { "type": "empty" } }));
+    }
+}
+
+/// The ring a new menu starts with.
+pub fn sample_ring() -> Value {
+    let mut ring: Value = serde_json::from_str(&crate::config::localize_seed(crate::config::SAMPLE_RING)).expect("the shipped ring is JSON");
+    for cell in ring["slices"].as_array_mut().into_iter().flatten().filter(|c| is_folder(c)) {
+        let at = cell["id"].as_str().unwrap_or_default().to_owned();
+        if let Some(inner) = cell["kind"]["slices"].as_array_mut() {
+            fill_grid(inner, &at);
+        }
+    }
+    let at = ring["id"].as_str().unwrap_or_default().to_owned();
+    if let Some(slices) = ring["slices"].as_array_mut() {
+        fill_grid(slices, &at);
+    }
+    ring
+}
+
+/// A stored shortcut (`{ inputs, mode, … }`): the input ids that must all be held (`k:<vk>`,
+/// `m:<button>` or `h:…`), and whether it is held for as long as what it opens is open. None when
+/// nothing is set.
+pub fn shortcut(keybind: &Value) -> Option<(Vec<String>, bool)> {
+    let inputs: Vec<String> = keybind["inputs"].as_array()?.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+    (!inputs.is_empty()).then(|| (inputs, keybind["mode"].as_str() == Some("hold")))
+}
+
 fn renew_ids(slice: &mut Value, fresh: &mut dyn FnMut() -> String) {
     let id = fresh();
     slice["id"] = json!(id);
@@ -309,6 +339,38 @@ mod tests {
         cids.sort();
         cids.dedup();
         assert_eq!((ids.len(), cids.len()), (n_ids, n_cids), "ids are unique");
+    }
+
+    #[test]
+    fn the_sample_ring_is_a_valid_profile() {
+        let ring = sample_ring();
+        check_folder_depth(&ring).unwrap();
+        assert_eq!((profile_type(&ring), ring["slices"].as_array().unwrap().len()), (crate::profile_types::RADIAL_TYPE, GRID));
+        let mut all = Vec::new();
+        walk_slices(&ring["slices"], &mut all);
+        let ids: HashSet<&str> = all.iter().map(|s| s["id"].as_str().unwrap()).collect();
+        assert_eq!(ids.len(), all.len(), "an id is there twice");
+        let used = |cells: &Value| cells.as_array().unwrap().iter().filter(|c| c["kind"]["type"] != "empty").count();
+        let folder = ring["slices"].as_array().unwrap().iter().find(|c| is_folder(c)).unwrap();
+        assert!(used(&ring["slices"]) <= 8 && used(&folder["kind"]["slices"]) <= 8, "it fits a ring");
+        assert_eq!(folder["kind"]["slices"][0]["kind"]["type"], "back");
+    }
+
+    #[test]
+    fn a_shortcut_needs_inputs_and_toggles_unless_it_says_hold() {
+        assert_eq!(shortcut(&json!({ "inputs": ["k:17", "k:32"], "mode": "toggle" })), Some((vec!["k:17".into(), "k:32".into()], false)));
+        assert_eq!(shortcut(&json!({ "inputs": ["m:x1"], "mode": "hold" })), Some((vec!["m:x1".into()], true)));
+        assert!(shortcut(&json!({ "inputs": [] })).is_none() && shortcut(&Value::Null).is_none());
+    }
+
+    #[test]
+    fn the_index_says_what_opens_a_profile_and_who_may_run_it() {
+        let idx = deck_index(&json!({ "deck_profiles": [
+            { "id": "a", "keybind": { "inputs": ["k:113"] }, "assistant": true },
+            { "id": "b" },
+        ] }));
+        assert_eq!((idx["profiles"][0]["keybind"]["inputs"][0].as_str(), idx["profiles"][0]["assistant"].as_bool()), (Some("k:113"), Some(true)));
+        assert_eq!((idx["profiles"][1]["keybind"].is_null(), idx["profiles"][1]["assistant"].as_bool()), (true, Some(false)), "not said is not allowed");
     }
 
     #[test]

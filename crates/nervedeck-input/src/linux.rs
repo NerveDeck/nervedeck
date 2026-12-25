@@ -8,7 +8,7 @@
 //! - **HID** — hidapi (hidraw) reads vendor collections (`hid.rs`).
 //!
 //! Linux keycodes are translated to Windows virtual-key codes so trigger ids
-//! (`k:<vk>`) and the overlay's key handling are identical on every OS.
+//! (`k:<vk>`) and a menu's key handling are identical on every OS.
 //!
 //! Differences from the other OSes:
 //!
@@ -95,7 +95,7 @@ fn may_read(path: &std::path::Path) -> bool {
     unsafe { libc::access(path.as_ptr(), libc::R_OK) == 0 }
 }
 
-/// `accessibility`: input devices are readable (overlay keybinds work).
+/// `accessibility`: input devices are readable (shortcuts work).
 /// `input_monitoring`: `/dev/uinput` is writable (sendkeys works).
 pub fn input_permissions() -> InputPermissions {
     // Every node, not any: udev's uaccess ACL already opens some devices
@@ -152,10 +152,6 @@ pub fn request_input_permissions() -> Result<(), String> {
 
 /// No settings pane grants device access; the UI shows the commands instead.
 pub fn open_permission_settings(_kind: &str) {}
-
-/// Pointer warping isn't available to Wayland clients; the overlay's edge clamp
-/// just doesn't move the pointer on Linux.
-pub fn warp_pointer(_dx: f64, _dy: f64, _scale: f64) {}
 
 // ── Backend ─────────────────────────────────────────────────────────────────
 
@@ -265,10 +261,6 @@ impl InputBackend for LinuxInputBackend {
         self.shared.set_forwarding(on);
     }
 
-    fn set_overlay_keys(&self, keys: Vec<u32>) {
-        self.shared.set_overlay_keys(keys);
-    }
-
     fn held_modifiers(&self) -> Vec<u32> {
         self.shared.held_modifiers()
     }
@@ -369,7 +361,7 @@ fn scan_devices(readers: &mut Vec<Reader>, skipped: &mut Vec<PathBuf>, warned_ac
     }
     if denied > 0 && readers.is_empty() && !*warned_access {
         warn!(
-            "No permission to read /dev/input: overlay keybinds won't work until input access is \
+            "No permission to read /dev/input: shortcuts won't work until input access is \
              allowed (Settings → Permissions)"
         );
         *warned_access = true;

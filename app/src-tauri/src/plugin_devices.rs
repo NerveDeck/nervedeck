@@ -1,4 +1,5 @@
-//! Hardware devices that plugins bring (`nervedeck-protocol` feature `device`).
+//! The devices plugins bring (`nervedeck-protocol` feature `device`): hardware, and menus on the screen
+//! that open on demand (`menu.rs`).
 //!
 //! A device plugin tells the host which devices are plugged in (`device_attach` / `device_detach`)
 //! and relays what their users do (`device_command`); the host answers like it does a phone and
@@ -7,9 +8,9 @@
 //! `deck_views`. This module is the device's identity and the user's settings for it:
 //!
 //!   key     `<plugin id>:<device id>`: the id `deck_views` knows it by
-//!   record  `plugin-devices.json`: a device is **off until the user switches it on** (Devices),
-//!           and keeps its profile settings (the profiles it may use, its default, its lock) while
-//!           unplugged
+//!   record  `plugin-devices.json`: hardware is **off until the user switches it on** (Devices); a menu,
+//!           which nobody can plug in by accident, is on. Its profile settings (the profiles it may use,
+//!           its default, its lock) are kept while it is unplugged
 //!   live    which devices are plugged in now
 
 use std::collections::HashMap;
@@ -17,11 +18,14 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 use nervedeck_core::config;
+use nervedeck_core::profile_types::RADIAL_TYPE;
+use nervedeck_protocol::device::on_demand as wire;
 use nervedeck_protocol::device::{DeviceAsset, DeviceAttach, DeviceCommand, DeviceEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
+use crate::deck_views::Start;
 use crate::plugin_host::PluginHost;
 use crate::plugins::PluginManager;
 
@@ -40,7 +44,7 @@ pub struct DeviceRecord {
     /// The user's own name for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Off until the user switches it on in Devices.
+    /// Switched on in Devices.
     #[serde(default)]
     pub enabled: bool,
     /// The profiles it may use (None = every profile of its type) and its own default.
@@ -56,6 +60,29 @@ pub struct DeviceRecord {
     pub background: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strip_background: Option<String>,
+    /// On demand: the shortcut that opens it (`{ inputs, mode: toggle | hold, label }`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keybind: Option<Value>,
+}
+
+impl DeviceRecord {
+    fn new(plugin: &str, device_id: &str, profile_type: String, label: String) -> Self {
+        DeviceRecord {
+            id: key(plugin, device_id),
+            plugin: plugin.to_owned(),
+            device_id: device_id.to_owned(),
+            profile_type,
+            label,
+            name: None,
+            enabled: false,
+            deck_profiles: None,
+            deck_default: None,
+            deck_lock: None,
+            background: None,
+            strip_background: None,
+            keybind: None,
+        }
+    }
 }
 
 pub fn key(plugin: &str, device_id: &str) -> String {
@@ -118,10 +145,20 @@ pub fn set_deck_lock(id: &str, profile: Option<String>) {
     edit(id, |r| r.deck_lock = profile);
 }
 
+/// A device that is plugged in, or a menu that can be opened.
+struct Live {
+    /// The plugin that owns it.
+    plugin: String,
+    /// It opens on demand.
+    on_demand: bool,
+    /// On demand: the process its window belongs to, which is never the app the user is in.
+    pid: Option<u32>,
+}
+
 #[derive(Default)]
 pub struct PluginDevices {
-    /// Devices plugged in now: key → the plugin that owns it.
-    live: Mutex<HashMap<String, String>>,
+    /// key → the device.
+    live: Mutex<HashMap<String, Live>>,
     /// Previews a plugin is drawing now: key → where its images go.
     previews: Mutex<HashMap<String, std::sync::mpsc::Sender<Value>>>,
 }
@@ -152,74 +189,148 @@ impl PluginDevices {
 
 /// The plugin that owns device `id` while it is plugged in.
 pub fn owner(app: &AppHandle, id: &str) -> Option<String> {
-    app.try_state::<Arc<PluginDevices>>()?.live.lock().unwrap().get(id).cloned()
+    app.try_state::<Arc<PluginDevices>>()?.live.lock().unwrap().get(id).map(|l| l.plugin.clone())
+}
+
+/// Whether device `id` is there and opens on demand.
+pub fn is_on_demand(app: &AppHandle, id: &str) -> bool {
+    app.try_state::<Arc<PluginDevices>>().is_some_and(|d| d.live.lock().unwrap().get(id).is_some_and(|l| l.on_demand))
+}
+
+/// The menus that can be opened now: there, and switched on. Always in the same order.
+pub fn on_demand_ready(app: &AppHandle) -> Vec<DeviceRecord> {
+    let mut ready: Vec<_> = load().into_iter().filter(|r| r.enabled && is_on_demand(app, &r.id)).collect();
+    ready.sort_by(|a, b| a.id.cmp(&b.id));
+    ready
+}
+
+/// Device `id` is no longer there.
+fn unplug(app: &AppHandle, id: &str) {
+    let Some(devices) = app.try_state::<Arc<PluginDevices>>() else { return };
+    let gone = {
+        let mut live = devices.live.lock().unwrap();
+        let gone = live.remove(id);
+        if let Some(pid) = gone.as_ref().and_then(|g| g.pid) {
+            if !live.values().any(|l| l.pid == Some(pid)) {
+                nervedeck_os::window::include_pid(pid);
+            }
+        }
+        gone
+    };
+    if gone.is_some_and(|g| g.on_demand) {
+        crate::menu::gone(app, id);
+        crate::menu::update(app);
+    }
+    crate::deck_views::close(app, id);
 }
 
 fn devices(app: &AppHandle) -> Result<tauri::State<'_, Arc<PluginDevices>>, String> {
     app.try_state::<Arc<PluginDevices>>().ok_or_else(|| "devices are not available".to_owned())
 }
 
-/// `device_attach`: a device is plugged in. Unknown devices get a record (off); a known one keeps
-/// its settings. The layout must be one the plugin's manifest declares.
+/// `device_attach`: a device is plugged in. An unknown one gets a record; a known one keeps
+/// its settings. The layout must be one the plugin's manifest names.
 pub fn attach(app: &AppHandle, plugin: &str, params: Value) -> Result<Value, String> {
     let p: DeviceAttach = serde_json::from_value(params).map_err(|e| format!("device_attach: bad params ({e})"))?;
     if p.device_id.is_empty() || p.device_id.len() > 128 {
         return Err("device_attach: bad device_id".into());
     }
     let manifest = app.try_state::<Arc<PluginManager>>().and_then(|m| m.lookup(plugin)).map(|(m, _)| m).ok_or("device_attach: unknown plugin")?;
-    if !manifest.layouts().iter().any(|l| l.id == p.layout) {
-        return Err(format!("device_attach: the manifest declares no layout '{}'", p.layout));
-    }
+    let profile_type = manifest.profile_type_of(&p.layout).ok_or_else(|| format!("device_attach: the manifest names no layout '{}'", p.layout))?;
+    let on_demand = manifest.is_on_demand();
     let id = key(plugin, &p.device_id);
-    let profile_type = nervedeck_core::profile_types::plugin_type_id(plugin, &p.layout);
     let mut list = load();
+    let is_new = !list.iter().any(|r| r.id == id);
+    let label = p.label.or(p.model).unwrap_or_else(|| manifest.name.clone());
+    let has_shortcut = list.iter().any(|r| r.keybind.is_some());
     match list.iter_mut().find(|r| r.id == id) {
         Some(r) => {
-            r.profile_type = profile_type;
-            r.label = p.label.or(p.model).unwrap_or_else(|| manifest.name.clone());
+            r.profile_type = profile_type.clone();
+            r.label = label;
         }
-        None => list.push(DeviceRecord {
-            id: id.clone(),
-            plugin: plugin.to_owned(),
-            device_id: p.device_id,
-            profile_type,
-            label: p.label.or(p.model).unwrap_or_else(|| manifest.name.clone()),
-            name: None,
-            enabled: false,
-            deck_profiles: None,
-            deck_default: None,
-            deck_lock: None,
-            background: None,
-            strip_background: None,
-        }),
+        None => {
+            let mut new = DeviceRecord::new(plugin, &p.device_id, profile_type.clone(), label);
+            new.enabled = on_demand;
+            new.keybind = (on_demand && !has_shortcut).then(first_shortcut);
+            list.push(new);
+        }
     }
     save(&list);
-    devices(app)?.live.lock().unwrap().insert(id, plugin.to_owned());
+    let pid = if on_demand { app.state::<Arc<PluginHost>>().pid(plugin) } else { None };
+    if let Some(pid) = pid {
+        nervedeck_os::window::exclude_pid(pid);
+    }
+    devices(app)?.live.lock().unwrap().insert(id, Live { plugin: plugin.to_owned(), on_demand, pid });
+    if on_demand {
+        if is_new && profile_type == RADIAL_TYPE {
+            add_sample_ring(app);
+        }
+        crate::menu::update(app);
+    }
     Ok(Value::Null)
+}
+
+/// Ctrl+Alt+Space, which a first menu opens with.
+fn first_shortcut() -> Value {
+    json!({ "inputs": ["k:17", "k:18", "k:32"], "mode": "toggle", "label": "Ctrl + Alt + Space" })
+}
+
+/// The first menu has something to show: a ring of everyday actions, unless there is a ring already.
+fn add_sample_ring(app: &AppHandle) {
+    let doc = app.state::<crate::ProfileStore>().snapshot();
+    if doc["deck_profiles"].as_array().into_iter().flatten().any(|p| nervedeck_core::deck::profile_type(p) == RADIAL_TYPE) {
+        return;
+    }
+    if let Err(e) = crate::cmd_config::edit_deck_doc(app, |doc| nervedeck_core::deck::put_profile(doc, nervedeck_core::deck::sample_ring())) {
+        log::warn!("The first ring was not added: {e}");
+    }
+}
+
+/// The plugin that shows the old overlay's profiles, and what it calls its device.
+const RADIAL_PLUGIN: &str = "oa-com-nervedeck-radial";
+const RADIAL_DEVICE: &str = "radial";
+
+/// The old overlay's profiles moved (`nervedeck_core::overlay_move`): keep its shortcut and its default
+/// profile for the menu that shows them now, which may not be installed yet.
+pub fn keep_moved(moved: &nervedeck_core::overlay_move::Moved) -> anyhow::Result<()> {
+    // Read strictly: a damaged file must stop the move, not be written over.
+    let text = config::read_plugin_devices()?;
+    let list = with_moved(serde_json::from_str(&text)?, moved);
+    config::write_plugin_devices(&serde_json::to_string_pretty(&list)?)?;
+    RECORDS.set(list);
+    Ok(())
+}
+
+fn with_moved(mut list: Vec<DeviceRecord>, moved: &nervedeck_core::overlay_move::Moved) -> Vec<DeviceRecord> {
+    if moved.profiles.is_empty() {
+        return list; // the menu starts as a new one
+    }
+    let id = key(RADIAL_PLUGIN, RADIAL_DEVICE);
+    if !list.iter().any(|r| r.id == id) {
+        let mut new = DeviceRecord::new(RADIAL_PLUGIN, RADIAL_DEVICE, RADIAL_TYPE.to_owned(), "Radial Menu".to_owned());
+        new.enabled = true;
+        list.push(new);
+    }
+    if let Some(r) = list.iter_mut().find(|r| r.id == id) {
+        r.keybind = r.keybind.take().or_else(|| moved.keybind.clone());
+        r.deck_default = r.deck_default.take().or_else(|| moved.default_profile.clone());
+    }
+    list
 }
 
 /// `device_detach`: the device is gone. Its view keeps its place for when it is back.
 pub fn detach(app: &AppHandle, plugin: &str, params: Value) -> Result<Value, String> {
     let device_id = params["device_id"].as_str().ok_or("device_detach: missing device_id")?;
-    let id = key(plugin, device_id);
-    devices(app)?.live.lock().unwrap().remove(&id);
-    crate::deck_views::close(app, &id);
+    unplug(app, &key(plugin, device_id));
     Ok(Value::Null)
 }
 
 /// A plugin stopped: its devices are gone.
 pub fn plugin_stopped(app: &AppHandle, plugin: &str) {
     let Ok(devs) = devices(app) else { return };
-    let gone: Vec<String> = {
-        let mut live = devs.live.lock().unwrap();
-        let gone: Vec<String> = live.iter().filter(|(_, p)| p.as_str() == plugin).map(|(id, _)| id.clone()).collect();
-        for id in &gone {
-            live.remove(id);
-        }
-        gone
-    };
+    let gone: Vec<String> = devs.live.lock().unwrap().iter().filter(|(_, l)| l.plugin == plugin).map(|(id, _)| id.clone()).collect();
     for id in gone {
-        crate::deck_views::close(app, &id);
+        unplug(app, &id);
     }
 }
 
@@ -238,15 +349,23 @@ pub fn command(app: &AppHandle, plugin: &str, params: Value) -> Result<Value, St
     if owner(app, &id).as_deref() != Some(plugin) {
         return Err("device_command: that device is not attached".into());
     }
+    let on_demand = is_on_demand(app, &id);
+    if on_demand && c.cmd == "deck_view_close" {
+        // Also from a menu that was just switched off.
+        let closed: wire::Close = serde_json::from_value(c.params).map_err(|e| format!("deck_view_close: bad params ({e})"))?;
+        crate::menu::view_closed(app, &id, closed.session);
+        return Ok(Value::Null);
+    }
     if !is_enabled(&id) {
         return Err("this device is switched off in NerveDeck's Devices".into());
     }
     let (value, assets) = match c.cmd.as_str() {
+        "deck_view_open" if on_demand => open_menu(app, &id, &c.params)?,
+        "deck_view_intent" if on_demand && !crate::menu::is_open(app, &id) => return Err("this menu is not open".into()),
         "deck_view_open" => {
             crate::deck_views::set_atlas(app, &id, true);
-            let cols = c.params["cols"].as_u64().unwrap_or(4) as usize;
-            let rows = c.params["rows"].as_u64().unwrap_or(4) as usize;
-            let opened = crate::deck_views::open_raw(app, &id, cols, rows)?;
+            let (cols, rows) = grid(&c.params);
+            let opened = crate::deck_views::open_raw(app, &id, cols, rows, Start::Resume)?;
             // The device's backgrounds follow (the plugin draws every tile on them).
             crate::device_backgrounds::push(app, &id);
             opened
@@ -258,6 +377,32 @@ pub fn command(app: &AppHandle, plugin: &str, params: Value) -> Result<Value, St
         send_event(app, &id, "assets", Value::Null, assets);
     }
     Ok(value)
+}
+
+fn grid(params: &Value) -> (usize, usize) {
+    let dim = |k: &str| params[k].as_u64().unwrap_or(4) as usize;
+    (dim("cols"), dim("rows"))
+}
+
+/// A menu's `deck_view_open`: its view, for as long as the opening it answers lasts.
+fn open_menu(app: &AppHandle, id: &str, params: &Value) -> Result<(Value, Vec<(String, Vec<u8>)>), String> {
+    let asked: wire::Open = serde_json::from_value(params.clone()).map_err(|e| format!("deck_view_open: bad params ({e})"))?;
+    let opening = crate::menu::view_open(app, id, asked.session)?;
+    let start = if opening.first {
+        Start::Fresh { profile: opening.profile, over: opening.over.app, pointer: asked.pointer }
+    } else {
+        Start::Stay
+    };
+    crate::deck_views::set_atlas(app, id, true);
+    let (cols, rows) = grid(params);
+    let made = crate::deck_views::open_raw(app, id, cols, rows, start)
+        .and_then(|view| crate::menu::view_made(app, id, asked.session, view.0["profile"].as_str().unwrap_or_default()).map(|()| view));
+    if made.is_err() {
+        // Over already, or there is nothing to show.
+        crate::menu::view_closed(app, id, asked.session);
+        crate::deck_views::close(app, id);
+    }
+    made
 }
 
 /// Send an event of device `id`'s deck to its plugin.
@@ -290,8 +435,10 @@ pub fn set_deck_scope(id: &str, profiles: Option<Vec<String>>, default: Option<S
 pub fn set_enabled(app: &AppHandle, id: &str, on: bool) -> bool {
     let found = edit(id, |r| r.enabled = on);
     if found && !on {
+        crate::menu::switched_off(app, id);
         crate::deck_views::close(app, id);
     }
+    crate::menu::update(app);
     found
 }
 
@@ -329,7 +476,7 @@ pub fn list_json(app: &AppHandle) -> Value {
                 "id": r.id, "plugin": r.plugin, "label": r.label, "name": r.name, "enabled": r.enabled,
                 "connected": live.contains(&r.id), "profile_type": r.profile_type, "profile_type_label": label,
                 "deck_profiles": r.deck_profiles, "deck_default": r.deck_default,
-                "deck_lock": r.deck_lock,
+                "deck_lock": r.deck_lock, "keybind": r.keybind, "on_demand": is_on_demand(app, &r.id),
                 "background": r.background, "strip_background": r.strip_background,
                 "screen": ty.and_then(|t| t.screen), "strip": ty.and_then(|t| t.strip),
             })
@@ -343,20 +490,28 @@ mod tests {
     use super::*;
 
     fn rec(id: &str, enabled: bool) -> DeviceRecord {
-        DeviceRecord {
-            id: id.to_owned(),
-            plugin: "p".into(),
-            device_id: id.to_owned(),
-            profile_type: "p:layout".into(),
-            label: String::new(),
-            name: None,
-            enabled,
-            deck_profiles: None,
-            deck_default: None,
-            deck_lock: None,
-            background: None,
-            strip_background: None,
-        }
+        DeviceRecord { id: id.to_owned(), enabled, ..DeviceRecord::new("p", id, "p:layout".into(), String::new()) }
+    }
+
+    /// The menu may be installed long after its profiles moved, and the move may run twice.
+    #[test]
+    fn the_old_overlays_shortcut_and_default_wait_for_the_menu() {
+        let moved = nervedeck_core::overlay_move::Moved {
+            profiles: vec!["Main".into()],
+            default_profile: Some("main".into()),
+            keybind: Some(json!({ "inputs": ["k:113"] })),
+            left_out: Vec::new(),
+        };
+        let list = with_moved(vec![rec("p:deck", false)], &moved);
+        assert_eq!(list.len(), 2);
+        let menu = &list[1];
+        assert_eq!((menu.id.as_str(), menu.profile_type.as_str(), menu.enabled), ("oa-com-nervedeck-radial:radial", RADIAL_TYPE, true));
+        assert_eq!((menu.deck_default.as_deref(), menu.keybind.as_ref().unwrap()["inputs"][0].as_str()), (Some("main"), Some("k:113")));
+        // Again, after the user chose another shortcut.
+        let mut changed = list.clone();
+        changed[1].keybind = Some(json!({ "inputs": ["k:114"] }));
+        assert_eq!(with_moved(changed.clone(), &moved), changed);
+        assert!(with_moved(Vec::new(), &Default::default()).is_empty(), "nothing moved: the menu starts as a new one");
     }
 
     /// Every command of a hardware deck asks whether the device is on; that never touches the file

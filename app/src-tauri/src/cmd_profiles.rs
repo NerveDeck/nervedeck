@@ -1,38 +1,21 @@
-//! Share, back up and import overlay or deck profiles through native file dialogs (the
-//! file format and the import rules are in nervedeck_core::profile_io). Both config
-//! windows call these: Share in the toolbar exports the open profile, Backup on the
+//! Share, back up and import profiles through native file dialogs (the
+//! file format and the import rules are in nervedeck_core::profile_io): Share in the toolbar exports the open profile, Backup on the
 //! Settings pages exports them all, Import (sidebar) and Load (Settings) add a file's.
 //! Every export lists the plugins its profiles use; an import reports the ones this
 //! app lacks so the window can install them from the registry.
 
 use crate::cmd_config::edit_deck_doc;
-use crate::{OverlayStore, ProfileStore};
+use crate::ProfileStore;
 use crate::plugins::PluginManager;
-use nervedeck_core::profile_io::{self, Existing, ImportReport, Kind, PluginRef};
+use nervedeck_core::profile_io::{self, Existing, ImportReport, PluginRef};
 use std::sync::Arc;
 use nervedeck_core::deck;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-fn kind(s: &str) -> Result<Kind, String> {
-    Kind::parse(s).map_err(|e| e.to_string())
-}
-
-/// Every profile of `kind`, full trees, in the sidebar's order.
-fn all_profiles(app: &AppHandle, kind: Kind) -> Result<Vec<serde_json::Value>, String> {
-    match kind {
-        Kind::Overlay => {
-            let index = app.state::<OverlayStore>().index.lock().unwrap().clone();
-            index["profiles"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|p| p["id"].as_str())
-                .map(|id| crate::cmd_overlay::get_overlay_profile(id.to_owned(), app.clone()).map(|p| (*p).clone()))
-                .collect()
-        }
-        Kind::Deck => Ok(app.state::<ProfileStore>().snapshot()["deck_profiles"].as_array().cloned().unwrap_or_default()),
-    }
+/// Every profile, full trees, in the sidebar's order.
+fn all_profiles(app: &AppHandle) -> Vec<serde_json::Value> {
+    app.state::<ProfileStore>().snapshot()["deck_profiles"].as_array().cloned().unwrap_or_default()
 }
 
 /// The plugin a tile runs, if it is one.
@@ -84,19 +67,11 @@ fn take_tile_settings(app: &AppHandle, profiles: &mut [serde_json::Value]) -> us
 /// plugin wasn't installed when they were imported) hand them to it now, and the profiles that
 /// changed are saved without them.
 pub fn apply_carried_tile_settings(app: &AppHandle) {
-    let Ok(overlay) = all_profiles(app, Kind::Overlay) else { return };
-    for mut p in overlay {
-        if take_tile_settings(app, std::slice::from_mut(&mut p)) > 0 {
-            if let Err(e) = crate::cmd_overlay::save_overlay_profile(p, app.clone()) {
-                log::warn!("Saving an overlay profile after handing over its tile settings failed: {e}");
-            }
-        }
-    }
-    let mut deck = all_profiles(app, Kind::Deck).unwrap_or_default();
+    let mut deck = all_profiles(app);
     if take_tile_settings(app, &mut deck) > 0 {
         let saved = edit_deck_doc(app, |doc| deck.into_iter().try_for_each(|p| deck::put_profile(doc, p)));
         if let Err(e) = saved {
-            log::warn!("Saving deck profiles after handing over their tile settings failed: {e}");
+            log::warn!("Saving profiles after handing over their tile settings failed: {e}");
         }
     }
 }
@@ -143,28 +118,24 @@ fn file_name(name: &str) -> String {
     if clean.is_empty() { "NerveDeck profile".into() } else { clean.into() }
 }
 
-/// Save profiles of `kind` to a file the user picks: just `profile_id` (Share), or
+/// Save profiles to a file the user picks: just `profile_id` (Share), or
 /// all of them (Backup). The path written, or `None` when cancelled.
 #[tauri::command(async)]
-pub fn export_profiles(kind: String, profile_id: Option<String>, app: AppHandle) -> Result<Option<String>, String> {
+pub fn export_profiles(profile_id: Option<String>, app: AppHandle) -> Result<Option<String>, String> {
     crate::blocking(move || {
-        let kind = self::kind(&kind)?;
-        let mut profiles = all_profiles(&app, kind)?;
+        let mut profiles = all_profiles(&app);
         let name = match &profile_id {
             Some(id) => {
                 profiles.retain(|p| p["id"].as_str() == Some(id.as_str()));
                 let p = profiles.first().ok_or_else(|| format!("profile '{id}' not found"))?;
                 format!("{}.json", file_name(p["name"].as_str().unwrap_or_default()))
             }
-            None => match kind {
-                Kind::Overlay => "NerveDeck overlay profiles.json".into(),
-                Kind::Deck => "NerveDeck deck profiles.json".into(),
-            },
+            None => "NerveDeck profiles.json".into(),
         };
         attach_tile_settings(&app, &mut profiles);
         let plugins = plugins_used(&app, &profiles);
         let images = embedded_images(&profiles);
-        let mut file = profile_io::bundle(kind, profiles, plugins);
+        let mut file = profile_io::bundle(profiles, plugins);
         if !images.is_empty() {
             file["images"] = serde_json::Value::Object(images);
         }
@@ -175,19 +146,17 @@ pub fn export_profiles(kind: String, profile_id: Option<String>, app: AppHandle)
         };
         let path = picked.into_path().map_err(|e| e.to_string())?;
         std::fs::write(&path, text).map_err(|e| format!("couldn't write {}: {e}", path.display()))?;
-        log::info!("Exported {} profiles to {}", kind.as_str(), path.display());
+        log::info!("Exported profiles to {}", path.display());
         Ok(Some(path.display().to_string()))
     })
 }
 
-/// Add the profiles of a file the user picks (a shared profile or a backup). They go
-/// to the file's own kind, whichever page `_kind` the import started from; the
-/// report's `kind` says which, and its `plugins` are only those not installed here.
+/// Add the profiles of a file the user picks (a shared profile or a backup). The report's
+/// `plugins` are only those not installed here.
 /// `None` when cancelled.
 #[tauri::command(async)]
-pub fn import_profiles(kind: String, app: AppHandle) -> Result<Option<ImportReport>, String> {
+pub fn import_profiles(app: AppHandle) -> Result<Option<ImportReport>, String> {
     crate::blocking(move || {
-        let _ = self::kind(&kind)?;
         let Some(picked) = app.dialog().file().add_filter("NerveDeck profiles", &["json"]).blocking_pick_file() else {
             return Ok(None);
         };
@@ -197,12 +166,11 @@ pub fn import_profiles(kind: String, app: AppHandle) -> Result<Option<ImportRepo
             return Err("that file is too large to be a profiles export".into());
         }
         let text = std::fs::read_to_string(&path).map_err(|e| format!("couldn't read {}: {e}", path.display()))?;
-        let kind = profile_io::file_kind(&text).map_err(|e| format!("{e:#}"))?;
-        let mut report = add_profiles(&app, kind, &text)?;
+        let mut report = add_profiles(&app, &text)?;
         let mgr = app.state::<Arc<PluginManager>>();
         // Files from before SHIPS_WITH_APP may still list the built-ins; never install those.
         report.plugins.retain(|p| !ships_with_app(&p.id) && mgr.lookup(&p.id).is_none());
-        log::info!("Imported {} {} profiles from {}", report.imported.len(), kind.as_str(), path.display());
+        log::info!("Imported {} profiles from {}", report.imported.len(), path.display());
         Ok(Some(report))
     })
 }
@@ -320,30 +288,17 @@ fn import_embedded_images(text: &str) -> String {
     serde_json::to_string(&file).unwrap_or_else(|_| text.to_owned())
 }
 
-/// Add an export file's profiles of `kind` next to the existing ones (profile_io's rules).
-fn add_profiles(app: &AppHandle, kind: Kind, text: &str) -> Result<ImportReport, String> {
+/// Add an export file's profiles next to the existing ones (profile_io's rules).
+fn add_profiles(app: &AppHandle, text: &str) -> Result<ImportReport, String> {
     let text = &import_embedded_images(text);
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
-    match kind {
-        Kind::Overlay => {
-            let index = app.state::<OverlayStore>().index.lock().unwrap().clone();
-            let (mut profiles, report) =
-                profile_io::prepare_import(kind, text, &Existing::from_index(&index), stamp).map_err(|e| format!("{e:#}"))?;
-            let _ = take_tile_settings(app, &mut profiles);
-            for p in profiles {
-                crate::cmd_overlay::save_overlay_profile(p, app.clone())?;
-            }
-            Ok(report)
-        }
-        Kind::Deck => {
-            let index = deck::deck_index(&app.state::<ProfileStore>().snapshot());
-            let (mut profiles, report) =
-                profile_io::prepare_import(kind, text, &Existing::from_index(&index), stamp).map_err(|e| format!("{e:#}"))?;
-            let _ = take_tile_settings(app, &mut profiles);
-            edit_deck_doc(app, |doc| profiles.into_iter().try_for_each(|p| deck::put_profile(doc, p)))?;
-            Ok(report)
-        }
-    }
+    let index = deck::deck_index(&app.state::<ProfileStore>().snapshot());
+    let devices = crate::plugin_devices::load();
+    let existing = Existing::from_index(&index, devices.iter().filter_map(|d| d.keybind.as_ref()));
+    let (mut profiles, report) = profile_io::prepare_import(text, &existing, stamp).map_err(|e| format!("{e:#}"))?;
+    let _ = take_tile_settings(app, &mut profiles);
+    edit_deck_doc(app, |doc| profiles.into_iter().try_for_each(|p| deck::put_profile(doc, p)))?;
+    Ok(report)
 }
 
 #[cfg(test)]

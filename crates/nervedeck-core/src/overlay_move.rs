@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::config::{atomic_write_text, BACKUPS_DIR, DECK_PROFILES_FILE, PLUGIN_DEVICES_FILE, SETTINGS_FILE};
-use crate::deck::{profile_type, GRID};
+use crate::deck::{fill_grid, profile_type, GRID};
 use crate::profile_types::RADIAL_TYPE;
 
 /// `settings.json`: the move is done.
@@ -135,7 +135,7 @@ pub fn convert(index: &Value, old: &[Value], mut deck: Vec<Value>) -> (Vec<Value
             }
             slices.push(cell(item, &id, &name, &ids, &mut moved.left_out));
         }
-        fill(&mut slices, &id);
+        fill_grid(&mut slices, &id);
         deck.push(json!({
             "id": id, "name": name, "icon": p["icon"], "type": RADIAL_TYPE, "tags": [], "show_labels": true,
             "keybind": p["keybind"], "auto_open": p["auto_open"], "assistant": p["assistant"], "slices": slices,
@@ -184,17 +184,10 @@ fn cell(item: &Value, profile: &str, name: &str, ids: &HashMap<&str, String>, le
             };
             left_out.push(format!("'{name}', folder '{}': '{}' ({why})", label(item), label(inner)));
         }
-        fill(&mut slices, &at);
+        fill_grid(&mut slices, &at);
         c["kind"] = json!({ "type": "folder", "slices": slices });
     }
     c
-}
-
-/// Empty cells up to a whole grid, as every profile holds.
-fn fill(slices: &mut Vec<Value>, at: &str) {
-    for n in slices.len()..GRID {
-        slices.push(json!({ "id": format!("{at}-empty-{n}"), "label": "", "icon": null, "show_title": false, "kind": { "type": "empty" } }));
-    }
 }
 
 #[cfg(test)]

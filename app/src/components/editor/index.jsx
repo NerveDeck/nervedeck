@@ -15,28 +15,6 @@ import { cn } from "@/lib/utils";
 import { IS_MAC } from "@/lib/platform.js";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
-/// An overlay canvas as a client of the host: it points at overlay profile `profileId` and gets what
-/// each of its items shows (id → { icon, label, error, value? }, the host's one processed copy),
-/// again whenever any of it changes. `ink`: the colour vectors are drawn in; `null` waits for it.
-export function useOverlayViews(profileId, ink) {
-  const [views, setViews] = useState({});
-  const client = useRef(null);
-  if (!client.current) client.current = `ov-${Math.random().toString(36).slice(2, 10)}`;
-  const [appearance, bump] = useReducer((x) => x + 1, 0);
-  useEffect(() => onIconsReset(bump), []); // the appearance changed: the vectors are drawn again
-  useEffect(() => {
-    if (!profileId || ink === null) return undefined;
-    let live = true;
-    let unlisten = null;
-    listen("overlay-views", ({ payload }) => { if (live && payload?.client === client.current) setViews(payload.views ?? {}); })
-      .then((f) => { if (live) unlisten = f; else f(); });
-    api.overlayViewOpen(client.current, profileId, ink).then((v) => { if (live) setViews(v ?? {}); }).catch(() => {});
-    return () => { live = false; unlisten?.(); };
-  }, [profileId, ink, appearance]);
-  useEffect(() => () => { api.overlayViewClose(client.current).catch(() => {}); }, []);
-  return views;
-}
-
 /// A deck canvas as a client of the host: it points at `profileId` (and `container`, the folder or
 /// dial slot open in it) and gets that page of the one processed profile set (`deck_view` in the
 /// host), again whenever the profile or the state of anything in it changes. The view's tiles are

@@ -1,12 +1,7 @@
-// Overlay item factories and tree helpers, plus `overlayModel`: what the shared editor
-// (store, palette, item panel) needs to know about overlay items. The deck passes
-// its own model (deck/config/model.js); tree helpers take the child key.
+// Item factories and tree helpers of the profile editor; the rest of what it knows about its items is
+// deck/config/model.js.
 import { Disc3, FolderOpen, Layers, Link2, MousePointerClick } from "lucide-react";
-import { supportsKind } from "@/lib/profileTypes";
 import { getAction, defaultActionOfType, newDialSlice, keyKind, newKeyChild } from "@/lib/actions";
-import { strings } from "@/lib/i18n";
-import { overlaySoleAction } from "@/lib/soleAction";
-import { computeItemAngles, fixFixedAngles } from "../runtime/math";
 
 export const newId = (prefix) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 
@@ -100,89 +95,14 @@ export function withFreshIds(items, key = "items") {
   });
 }
 
-export function newProfile(name) {
-  return {
-    id: newId("p"), name, icon: "circle-dot", keybind: null, auto_open: null,
-    placement: { mode: "cursor" }, anchored: false, hover_mode: false, items: [],
-  };
-}
-
 /// True when `id` is `folder` itself or nested anywhere inside it (no moving a folder into itself).
 export function containsId(folder, id, key = "items") {
   if (folder.id === id) return true;
   return (folder.kind?.[key] ?? []).some((child) => containsId(child, id, key));
 }
 
-/// Display angles for `items` (locked angles normalized as the overlay does).
-export function displayAngles(items, parentAngle) {
-  const view = items.map((i) => (i.angle != null ? { angle: i.angle } : {}));
-  fixFixedAngles(view);
-  return computeItemAngles(view, parentAngle);
-}
-
-/// The back direction of the ring at `path`: opposite the folder's own angle in its parent ring.
-export function ringParentAngle(profile, path) {
-  let parentAngle;
-  let items = profile.items;
-  for (const id of path) {
-    const i = items.findIndex((x) => x.id === id);
-    if (i < 0) return undefined;
-    parentAngle = (displayAngles(items, parentAngle)[i] + 180) % 360;
-    items = items[i].kind.items ?? [];
-  }
-  return parentAngle;
-}
-
-/// Lock `item` at `angle` without reordering. It stays strictly between the previous and
-/// next locked items (Kando drops out-of-order locks); alone it can go anywhere (rotates the ring).
-export function setLockedAngle(items, item, angle) {
-  const i = items.indexOf(item);
-  const others = [];
-  for (let k = 1; k < items.length; k++) {
-    const o = items[(i + k) % items.length];
-    if (o.angle != null) others.push(o);
-  }
-  const mod = (n) => ((n % 360) + 360) % 360;
-  if (!others.length) { item.angle = mod(angle); return; }
-  const p = others[others.length - 1].angle;
-  const g = mod(others[0].angle - p) || 360;
-  let d = mod(angle - p);
-  if (d < 1) d = 1;
-  else if (d > g - 1) d = d < (g + 360) / 2 ? g - 1 : 1;
-  item.angle = mod(p + d);
-}
-
 export const TYPE_ICONS = {
   key: MousePointerClick, dial: Disc3, multi: Layers, folder: FolderOpen, link: Link2,
-};
-
-export const overlayModel = {
-  itemsKey: "items",
-  /// The item the profile can open straight into (Open the action directly), else null.
-  soleAction: overlaySoleAction,
-  ITEM_TYPES,
-  ACTION_FILTER,
-  /// Catalog action types the palette lists.
-  ACTION_TYPES: ["key", "dial"],
-  TYPE_ICONS,
-  /// Ring items are circles; the palette's tiles (and drag previews) match.
-  roundItems: true,
-  get typeNames() { return strings.overlay.type_names; },
-  newKind,
-  itemFromPayload,
-  newProfile,
-  withFreshIds: (items) => withFreshIds(items),
-  /// Palette types offered at `path`; the overlay offers all of them everywhere.
-  allowType: () => true,
-  /// The overlay is one profile type (`overlay`).
-  supports: (_profile, kind) => supportsKind("overlay", kind),
-  /// Put a new item into a ring; false when it can't go there.
-  insertItem: (items, item) => { items.push(item); return true; },
-  removeItem: (items, id) => {
-    const i = items.findIndex((x) => x.id === id);
-    if (i >= 0) items.splice(i, 1);
-  },
-  stateCaption: (states, idx) => states[idx]?.label ?? "",
 };
 
 export { getAction };

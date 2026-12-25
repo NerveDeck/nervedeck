@@ -8,7 +8,7 @@
 //
 // The pairing panel is also the first-run "phone" step (`PhonePairing`).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Cpu, Image as ImageIcon, Palette, Pencil, Power, QrCode, Smartphone, Wifi, X } from "lucide-react";
+import { Check, Cpu, Image as ImageIcon, Pencil, Power, QrCode, Smartphone, Wifi, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -24,7 +24,6 @@ import { Page, PageHeader, StatusLight, groupBoxClass } from "@/components/app-u
 import { SidebarBody, SidebarCard, SidebarItem, SidebarPortal, SidebarSection } from "@/components/shell";
 import { KnobLoader } from "@/components/KnobLoader";
 import { useConfirm } from "@/components/confirm";
-import { phoneBackgroundSources, presetOf } from "@/lib/themePreviews";
 import { withError, userError } from "@/lib/userError";
 
 // ── Data ─────────────────────────────────────────────────────────────────────
@@ -257,7 +256,7 @@ function DeviceName({ client, onRenamed, rename }) {
   );
 }
 
-// The phone's background is portrait art like the themes' (the phone covers its screen with it).
+// The phone's background is a portrait image (the phone covers its screen with it).
 // It is cut to the phone's own shape once the phone has reported its screen (`client.screen`, dp,
 // short side first), else to a tall phone's.
 const BG_W = 1080;
@@ -293,17 +292,7 @@ async function toPhoneBackground(file, screen) {
   }
 }
 
-/// The theme's own background (its preset's), as the phone shows it with no image of its own.
-function ThemeBackgroundThumb({ themeSettings }) {
-  const list = phoneBackgroundSources(themeSettings?.id, presetOf(themeSettings, themeSettings?.id));
-  const key = list.join("\n");
-  const [failed, setFailed] = useState({ key, count: 0 });
-  const count = failed.key === key ? failed.count : 0;
-  if (!list[count]) return <Palette className="size-5 text-muted-foreground" />;
-  return <img key={list[count]} src={list[count]} alt="" draggable={false} className="size-full object-cover" onError={() => setFailed({ key, count: count + 1 })} />;
-}
-
-/// The phone's own background (Devices → a phone): the theme's, or an image of the user's.
+/// The phone's own background (Devices → a phone): none, or an image of the user's.
 function usePhoneBackground(client, onChanged) {
   const t = strings.devices;
   const input = useRef(null);
@@ -332,7 +321,7 @@ function usePhoneBackground(client, onChanged) {
 }
 
 /// The phone drawn at its own shape (its reported screen), wearing the background it shows.
-function PhoneMockup({ client, themeSettings, bg }) {
+function PhoneMockup({ client, bg }) {
   const height = 296;
   const bezel = 7;
   const width = Math.round(height * screenAspect(client.screen));
@@ -344,7 +333,7 @@ function PhoneMockup({ client, themeSettings, bg }) {
       className="relative shrink-0 bg-neutral-900 shadow-[0_28px_48px_-20px_rgb(0_0_0/0.5)] ring-1 ring-black/40">
       <div style={{ borderRadius: outer - bezel }} className="relative flex size-full items-center justify-center overflow-hidden bg-card">
         {client.background && bg.preview ? <img src={bg.preview} alt="" draggable={false} className="size-full object-cover" />
-          : client.background ? <KnobLoader size={20} /> : <ThemeBackgroundThumb themeSettings={themeSettings} />}
+          : client.background ? <KnobLoader size={20} /> : null}
       </div>
     </div>
   );
@@ -431,7 +420,7 @@ function DeckProfiles({ client, onChanged, saveScope }) {
 }
 
 /// One paired phone: status, Remove and its background.
-export function DevicePage({ client, onChanged, onRemoved, themeSettings }) {
+export function DevicePage({ client, onChanged, onRemoved }) {
   const t = strings.devices;
   const w = strings.webClients;
   const confirm = useConfirm();
@@ -452,7 +441,7 @@ export function DevicePage({ client, onChanged, onRemoved, themeSettings }) {
     <Page className="max-w-[1080px]">
       <div className={cn(groupBoxClass, "flex flex-wrap items-stretch gap-6 p-4")}>
         <div className="flex w-[300px] shrink-0 grow flex-col items-center justify-center gap-6 rounded-2xl bg-muted/50 px-6 py-8 sm:grow-0">
-          <PhoneMockup client={client} themeSettings={themeSettings} bg={bg} />
+          <PhoneMockup client={client} bg={bg} />
           <div className="flex flex-col items-center gap-1">
             <Button size="sm" className="rounded-full px-4" disabled={bg.busy} onClick={bg.choose}><ImageIcon /> {t.background_choose}</Button>
             {client.background
@@ -495,7 +484,7 @@ function readBase64(file) {
 }
 
 /// One background of a hardware deck: the whole screen, or the display strip alone.
-function DeviceBackground({ device, which, size, themeSettings, onChanged }) {
+function DeviceBackground({ device, which, size, onChanged }) {
   const t = strings.devices;
   const h = t.hardware;
   const input = useRef(null);
@@ -527,24 +516,23 @@ function DeviceBackground({ device, which, size, themeSettings, onChanged }) {
     <div className="flex items-center gap-4 px-4 py-3">
       <div className="flex h-14 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-black">
         {own && preview ? <img src={preview} alt="" draggable={false} className="size-full object-cover" />
-          : own ? <KnobLoader size={20} />
-            : which === "full" ? <ThemeBackgroundThumb themeSettings={themeSettings} /> : null}
+          : own ? <KnobLoader size={20} /> : null}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-sm font-medium leading-tight">{title}</span>
         <span className="text-xs leading-snug text-muted-foreground">{hint}</span>
-        <span className="text-xs text-muted-foreground">{own ? null : which === "full" ? h.bg_theme : h.bg_none}</span>
+        <span className="text-xs text-muted-foreground">{own ? null : h.bg_none}</span>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
         <input ref={input} type="file" accept="image/*" className="hidden" onChange={pick} />
         <Button size="sm" className="rounded-full px-4" disabled={busy} onClick={() => input.current?.click()}><ImageIcon /> {h.bg_choose}</Button>
-        {own && <Button variant="link" size="sm" disabled={busy} onClick={() => save(null)}>{which === "full" ? h.bg_use_theme : h.bg_remove}</Button>}
+        {own && <Button variant="link" size="sm" disabled={busy} onClick={() => save(null)}>{h.bg_remove}</Button>}
       </div>
     </div>
   );
 }
 
-export function HardwarePage({ device, onChanged, onForgotten, themeSettings }) {
+export function HardwarePage({ device, onChanged, onForgotten }) {
   const t = strings.devices;
   const h = t.hardware;
   const confirm = useConfirm();
@@ -598,8 +586,8 @@ export function HardwarePage({ device, onChanged, onForgotten, themeSettings }) 
       </div>
       {(device.screen || device.strip) && (
         <section className={cn(groupBoxClass, "divide-y")}>
-          {device.screen && <DeviceBackground device={device} which="full" size={device.screen} themeSettings={themeSettings} onChanged={onChanged} />}
-          {device.strip && <DeviceBackground device={device} which="strip" size={device.strip} themeSettings={themeSettings} onChanged={onChanged} />}
+          {device.screen && <DeviceBackground device={device} which="full" size={device.screen} onChanged={onChanged} />}
+          {device.strip && <DeviceBackground device={device} which="strip" size={device.strip} onChanged={onChanged} />}
         </section>
       )}
     </Page>
@@ -610,7 +598,7 @@ export function HardwarePage({ device, onChanged, onForgotten, themeSettings }) 
 
 const PAGE_KEY = "nervedeck.devicesPage";
 
-export function DevicesView({ lanGateway, onLanGatewayChange, themeSettings }) {
+export function DevicesView({ lanGateway, onLanGatewayChange }) {
   const t = strings.devices;
   const devices = useDevices();
   const { approved, pending, hardware, loaded, refresh } = devices;
@@ -683,9 +671,9 @@ export function DevicesView({ lanGateway, onLanGatewayChange, themeSettings }) {
         {!loaded ? (
           <div className="flex h-full items-center justify-center"><KnobLoader size={48} /></div>
         ) : shown?.startsWith("hardware:") && hw ? (
-          <HardwarePage key={hw.id} device={hw} themeSettings={themeSettings} onChanged={refresh} onForgotten={() => { choose("pair"); refresh(); }} />
+          <HardwarePage key={hw.id} device={hw} onChanged={refresh} onForgotten={() => { choose("pair"); refresh(); }} />
         ) : shownDevice ? (
-          <DevicePage key={shownDevice.id} client={shownDevice} themeSettings={themeSettings} onChanged={refresh} onRemoved={() => { choose("pair"); refresh(); }} />
+          <DevicePage key={shownDevice.id} client={shownDevice} onChanged={refresh} onRemoved={() => { choose("pair"); refresh(); }} />
         ) : (
           <PairPage devices={devices} lanGateway={lanGateway} onLanGatewayChange={onLanGatewayChange} onApproved={approvedNow} />
         )}

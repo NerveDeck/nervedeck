@@ -470,18 +470,17 @@ mod tests {
     }
 
     #[test]
-    fn overlay_seed_uses_only_known_actions() {
+    fn the_sample_ring_uses_only_known_actions() {
         fn walk(items: &Value) {
             for item in items.as_array().into_iter().flatten() {
                 let kind = &item["kind"];
                 if let Some(action) = kind["action_type"].as_str() {
                     assert!(compile_native(action, &kind["inputs"]).is_some(), "{action}");
                 }
-                walk(&kind["items"]);
+                walk(&kind["slices"]);
             }
         }
-        let profile: Value = serde_json::from_str(nervedeck_core::overlay::DEFAULT_OVERLAY_PROFILE).unwrap();
-        walk(&profile["items"]);
+        walk(&nervedeck_core::deck::sample_ring()["slices"]);
     }
 
     #[test]

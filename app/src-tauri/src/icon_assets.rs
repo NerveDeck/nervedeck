@@ -483,7 +483,7 @@ pub fn ink_for(settings: &Value, system_dark: bool) -> String {
     let id = if id == "nervedeck-auto" { if system_dark { "nervedeck-dark" } else { "nervedeck-light" } } else { id };
     let preset = presets[id].as_str().filter(|p| !p.is_empty() && !p.contains(['/', '\\']) && !p.contains(".."));
     let docs = builtin(id, preset).or_else(|| {
-        if !nervedeck_core::overlay::is_valid_profile_id(id) {
+        if !nervedeck_core::overlay_themes::is_valid_theme_id(id) {
             return None;
         }
         let dir = nervedeck_core::overlay_themes::themes_dir().ok()?.join(id);
@@ -590,28 +590,6 @@ pub fn resolve_icons(refs: Vec<String>, tint: Option<String>, px: Option<u32>) -
 /// An ink the app sends is `#rrggbb` / `#rgb`; anything else (it is spliced into markup) is the default.
 pub fn valid_ink(tint: &str) -> String {
     if nervedeck_icons::is_hex_color(tint) { tint.to_owned() } else { DEFAULT_TINT.to_owned() }
-}
-
-/// The views the app's own windows draw: each slice's resolved view with its `icon` ref swapped
-/// for a descriptor.
-pub fn resolve_views(views: HashMap<String, nervedeck_core::deck_view::SliceView>, tint: &str, px: u32) -> Value {
-    let tint = valid_ink(tint);
-    let map: serde_json::Map<String, Value> = views
-        .into_iter()
-        .map(|(id, view)| {
-            let mut v = serde_json::to_value(&view).unwrap_or_default();
-            if let Some(obj) = v.as_object_mut() {
-                if let Some(Value::String(icon)) = obj.get("icon").cloned() {
-                    match describe(&icon, &tint, px) {
-                        Some(d) => obj.insert("icon".into(), desktop_json(&d)),
-                        None => obj.remove("icon"),
-                    };
-                }
-            }
-            (id, v)
-        })
-        .collect();
-    Value::Object(map)
 }
 
 #[cfg(test)]

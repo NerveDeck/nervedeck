@@ -1,18 +1,18 @@
 //! Shared event types delivered by the input backend.
 //!
-//! The backend reports trigger presses, plus every key while the overlay is open
-//! (the overlay window never takes focus, so keys reach it this way).
+//! The backend reports trigger presses, plus the menu's keys while a menu is
+//! open (its window may not have the focus, so they reach it this way).
 
-/// Events emitted by the input backend and consumed by the engine.
+/// Events emitted by the input backend and consumed by the app.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InputEvent {
     /// Trigger combo pressed (Hold mode: open; Toggle mode: toggle). The `u16`
-    /// is the hotkey id the engine armed it with.
+    /// is the hotkey id the app armed it with.
     TriggerDown(u16),
     /// Trigger combo released (Hold mode: close; Toggle mode: ignored).
     /// Carries the same hotkey id as the matching `TriggerDown`.
     TriggerUp(u16),
-    /// A key pressed or released while key forwarding is on (the overlay is
+    /// One of the menu's keys pressed or released while key forwarding is on (a menu is
     /// open). `vk` is the side-agnostic virtual-key code.
     Key { vk: u32, down: bool },
 }
