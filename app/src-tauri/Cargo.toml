@@ -16,72 +16,17 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 tauri              = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
-serde              = { version = "1", features = ["derive", "rc"] }
 serde_json         = "1"
-anyhow             = "1"
 log                = "0.4"
-env_logger         = "0.11"
-chrono             = { version = "0.4", default-features = false, features = ["clock"] }
-crossbeam-channel  = "0.5"
-tokio              = { version = "1", features = ["full"] }
-futures-util       = "0.3"
-axum               = { version = "0.8", features = ["ws"] }
-getrandom          = "0.2"
-tungstenite        = "0.29"
-reqwest            = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-base64             = "0.22"
-nervedeck-icons     = { path = "../../crates/nervedeck-icons" }
-minisign-verify    = "0.2"
-sha2               = "0.10"
-# Private folders for downloads (updates.rs, cmd_plugins.rs).
-tempfile           = "3"
-# The managed Node for TypeScript plugins (node_runtime.rs): .tar.gz on macOS/Linux, .zip on Windows.
-flate2             = "1"
-tar                = "0.4"
-zip                = { workspace = true }
-nervedeck-core        = { path = "../../crates/nervedeck-core" }
-nervedeck-os          = { workspace = true }
-nervedeck-events      = { workspace = true }
-nervedeck-api         = { workspace = true }
-nervedeck-protocol    = { workspace = true }
-nervedeck-input       = { path = "../../crates/nervedeck-input" }
-# The device link (github.com/NerveDeck/nervedeck-link): protocol, Noise, session engine, WebSocket transport.
-nervedeck-link-protocol = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "cf5b47dafcc86b290a6f8e239d28e419c38f6b20" }
-nervedeck-link-noise = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "cf5b47dafcc86b290a6f8e239d28e419c38f6b20" }
-nervedeck-link-host = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "cf5b47dafcc86b290a6f8e239d28e419c38f6b20" }
-nervedeck-link-ws = { git = "https://github.com/NerveDeck/nervedeck-link", rev = "cf5b47dafcc86b290a6f8e239d28e419c38f6b20" }
-async-trait = "0.1"
-network-interface = "2.0.1"
-mdns-sd = "0.23"
-
-[target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.61", features = ["UI_ViewManagement", "Foundation", "Foundation_Collections"] }
-windows-sys = { version = "0.59", features = [
-    "Win32_Foundation",
-    "Win32_UI_WindowsAndMessaging",
-    "Win32_UI_Accessibility",
-    "Win32_UI_Shell",
-    "Win32_System_Threading",
-    "Win32_System_Registry",
-    "Win32_Graphics_Gdi",
-    "Win32_Security",
-    "Win32_System_JobObjects",
-    "Win32_System_DataExchange",
-] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-plist            = "1"
+nervedeck-api       = { workspace = true }
+nervedeck-core      = { workspace = true }
+nervedeck-host      = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 # Already in the tree through wry (which enables the 2.40 API): ends a closed
 # window's web process (`linux_window::destroy_webview_window`).
 webkit2gtk = "2.0"
-
-[dev-dependencies]
-# Already in the tree through axum's WebSocket support: a client for the companion hub's tests.
-tokio-tungstenite = "0.29"

@@ -1,12 +1,14 @@
 # NerveDeck — working rules
 
-NerveDeck is a Tauri app (Rust backend in `crates/` and `app/src-tauri/`, React UI in `app/src/`) for
-**Windows, macOS and Linux**. Releases: `.github/workflows/release.yml` (GitHub releases; `install.sh` on macOS and Linux,
+NerveDeck is a desktop app for **Windows, macOS and Linux**. The engine is `crates/nervedeck-host`: it runs
+without a window and depends on no window toolkit, keep it that way. The window is Tauri for now (`app/src-tauri/`,
+React UI in `app/src/`). What the window may ask and what it is told is one list, `crates/nervedeck-api`; the engine
+answers in `requests.rs`. Releases: `.github/workflows/release.yml` (GitHub releases; `install.sh` on macOS and Linux,
 the unsigned NSIS installer on Windows).
 
 ## Rule 1: keystrokes are the last resort
 
-Built-in actions (`app/src-tauri/src/native_compiler.rs`, `crates/nervedeck-core/src/action.rs`,
+Built-in actions (`crates/nervedeck-host/src/native_compiler.rs`, `crates/nervedeck-core/src/action.rs`,
 the `app/src/lib/nervedeck-actions.js` catalog) and every plugin must not be implemented as a keyboard
 shortcut when a stable route exists. The app in focus can capture a chord, users remap or disable
 shortcuts, layouts move keys, and injected keys differ from hardware ones.
@@ -56,7 +58,7 @@ Still shared: the keyboard hooks, a Stream Deck's USB connection, and plugins' s
 
 The phone link is not written here: the protocol, the Noise link, the session engine and the
 WebSocket transport are the `NerveDeck/nervedeck-link` crates (a git dependency pinned by
-`rev` in `app/src-tauri/Cargo.toml`).
+`rev` in `crates/nervedeck-host/Cargo.toml`).
 `control_gateway.rs` is the app's `LinkBackend`: paired devices (`web_clients.rs`), the pairing
 prompt, a device's input thread, and `dispatch_command`, which matches `Command` with no wildcard.
 Which command or input needs which mode is data in the protocol crate, not a `match` here. The wire
@@ -106,7 +108,7 @@ What decides which profile a device shows is data, not a fixed struct: **signals
 (`signals`) and reports them with `signal` / `signal_clear` frames (`nervedeck-sdk`
 `nervedeck-protocol/src/signals.rs`). The `Bus` keeps the last value of each. A signal has a value,
 or none (never reported, cleared, plugin not running): a rule never holds on "none", negated or not.
-`app_state`-style host logic lives in `app/src-tauri/src/signals.rs`; the rules are
+`app_state`-style host logic lives in `crates/nervedeck-host/src/signals.rs`; the rules are
 `nervedeck-core/src/auto_open.rs` (`kind: "signal"` tests any signal).
 
 - Signals are **push only**: a source reports its value when it starts watching and on every
@@ -124,7 +126,7 @@ or none (never reported, cleared, plugin not running): a rule never holds on "no
 ## Icons
 
 Every screen that draws a tile gets a **processed image**, never a ref: the host
-(`crates/nervedeck-icons`, `app/src-tauri/src/icon_assets.rs`) renders Lucide/SVG live in the ink the
+(`crates/nervedeck-icons`, `crates/nervedeck-host/src/icon_assets.rs`) renders Lucide/SVG live in the ink the
 screen needs and processes every imported image once (a PNG atlas: frames side by side, GIF is the only
 animation, 20 frames max). A file whose glyph is drawn small, with room for a title (Stream Deck key art), is
 sent as its glyph, sized like a Lucide icon, and a plain white or black one is redrawn where it would vanish; what a

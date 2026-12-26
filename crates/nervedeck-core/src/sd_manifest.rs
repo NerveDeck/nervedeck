@@ -3,7 +3,7 @@
 //! The manifest (PascalCase `Actions`, `CodePath*`, `Encoder`, `States`, `Devices`, …) is the
 //! plugin's whole declaration. It is turned into the host's [`Manifest`] plus its action list when
 //! it is read, so the catalog, the config screens and the install flow have one code path. What
-//! runs the plugin is `app/src-tauri/src/plugin_runtime.rs`: the host starts the program and
+//! runs the plugin is `crates/nervedeck-host/src/plugin_runtime.rs`: the host starts the program and
 //! speaks the Stream Deck WebSocket contract to it.
 
 use anyhow::{anyhow, bail, Context, Result};

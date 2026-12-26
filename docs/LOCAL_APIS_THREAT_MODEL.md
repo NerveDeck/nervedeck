@@ -1,7 +1,7 @@
 # Threat model: NerveDeck's local APIs
 
-Covers the **companion hub** (`app/src-tauri/src/companion_hub.rs`) and the **external control
-API** (`app/src-tauri/src/control_api.rs`), both built. Written 2026-11-16. The LAN control gateway
+Covers the **companion hub** (`crates/nervedeck-host/src/companion_hub.rs`) and the **external control
+API** (`crates/nervedeck-host/src/control_api.rs`), both built. Written 2026-11-16. The LAN control gateway
 (`control_gateway.rs`) has its own approval flow and is out of scope here.
 
 ## What is worth protecting

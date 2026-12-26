@@ -46,7 +46,7 @@ allow-git = []
 [sources.allow-org]
 github = ["NerveDeck"]
 
-# The nervedeck-link revision pinned in app/src-tauri/Cargo.toml predates that repository's LICENSE (its
+# The nervedeck-link revision pinned in crates/nervedeck-host/Cargo.toml predates that repository's LICENSE (its
 # crates say "UNLICENSED"). It is NerveDeck's own code under the same AGPL; remove these once the pin moves to
 # a revision whose Cargo.toml says AGPL-3.0-or-later.
 [[licenses.clarify]]

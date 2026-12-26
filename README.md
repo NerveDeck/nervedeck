@@ -112,9 +112,10 @@ NerveDeck/
 │   │   ├── web/            # WebApp (browser remote)
 │   │   ├── lib/            # wheel/deck renderers, actions, icons, tauri bridge
 │   │   └── locales/        # en.js (all UI strings)
-│   └── src-tauri/          # Tauri Rust backend
-│       └── src/            # engine.rs, lib.rs, plugins.rs, plugin_host.rs, control_gateway.rs, ...
+│   └── src-tauri/          # The window, the tray icon and packaging (Tauri)
 ├── crates/
+│   ├── nervedeck-host/        # The engine: profiles, plugins, phones, devices, menus
+│   ├── nervedeck-api/         # What the window asks the engine and what it is told
 │   ├── nervedeck-core/        # config I/O, plugin registry, action execution
 │   └── nervedeck-input/       # Windows hotkey / raw-input backend
 └── nervedeck-icons/           # Legacy icon source (runtime now defaults to Lucide + theSVG)

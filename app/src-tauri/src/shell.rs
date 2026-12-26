@@ -17,10 +17,7 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 use crate::linux_window;
 #[cfg(target_os = "macos")]
 use crate::macos_window;
-use crate::host::{Host, Shell};
-use crate::plugins::safe_join_plugin_path;
-use crate::requests::{self, Answer, Outcome};
-use crate::{cmd_icons, deck_views, icon_assets, runtime, updates};
+use nervedeck_host::{Answer, Host, Outcome, Shell};
 
 // ── What the page asks ──────────────────────────────────────────────────────
 
@@ -40,7 +37,7 @@ fn on_invoke(invoke: Invoke) -> bool {
     }
     match serde_json::from_value(json!({ "name": name, "args": args })) {
         Err(e) => resolver.reject(format!("{name}: {e}")),
-        Ok(request) => match requests::answer(host, request) {
+        Ok(request) => match nervedeck_host::answer(host, request) {
             Answer::Now(outcome) => resolver.respond(outcome.map_err(InvokeError::from)),
             Answer::Later(work) => resolver.respond_async(async move { work.await.map_err(InvokeError::from) }),
         },
@@ -64,31 +61,31 @@ const PICKS_A_FILE: [&str; 8] = [
 async fn with_file(app: &AppHandle, host: Host, command: &str, args: Value) -> Outcome {
     // Every dialog here gives a path (the others are phones' content addresses).
     let path = |picked: Option<FilePath>| picked?.into_path().map_err(|e| log::warn!("The chosen file has no path: {e}")).ok();
-    let open = |(kind, extensions): Kind| path(crate::blocking(|| app.dialog().file().add_filter(kind, extensions).blocking_pick_file()));
+    let open = |(kind, extensions): Kind| path(nervedeck_host::blocking(|| app.dialog().file().add_filter(kind, extensions).blocking_pick_file()));
     let save = |(kind, extensions): Kind, name: Value| {
         let dialog = app.dialog().file().add_filter(kind, extensions).set_file_name(name.as_str().unwrap_or_default());
-        path(crate::blocking(|| dialog.blocking_save_file()))
+        path(nervedeck_host::blocking(|| dialog.blocking_save_file()))
     };
     let request = match command {
         "pick_and_install_plugin" => open(files::PLUGIN).map(|path| Request::InstallPlugin { bundle_path: path.to_string_lossy().into_owned() }),
-        "pick_and_load_unpacked" => path(crate::blocking(|| app.dialog().file().blocking_pick_folder())).map(|path| Request::LoadUnpackedPlugin { path }),
+        "pick_and_load_unpacked" => path(nervedeck_host::blocking(|| app.dialog().file().blocking_pick_folder())).map(|path| Request::LoadUnpackedPlugin { path }),
         "pick_and_import_icon" => open(files::ICON).map(|path| Request::ImportIcon { path }),
         "pick_shortcut_file" => return Ok(open(files::SHORTCUT).map(|path| path.to_string_lossy().into_owned()).into()),
         "install_icon_pack" => open(files::ICON_PACK).map(|path| Request::InstallIconPack { path }),
         "import_profiles" => open(files::PROFILES).map(|path| Request::ImportProfiles { path }),
         "export_profiles" => {
             let profile_id = args["profileId"].as_str().map(str::to_owned);
-            let name = requests::ask(host.clone(), Request::ExportFileName { profile_id: profile_id.clone() }).await?;
+            let name = nervedeck_host::ask(host.clone(), Request::ExportFileName { profile_id: profile_id.clone() }).await?;
             save(files::PROFILES, name).map(|path| Request::ExportProfiles { profile_id, path })
         }
         "save_app_log" => {
-            let name = requests::ask(host.clone(), Request::AppLogFileName {}).await?;
+            let name = nervedeck_host::ask(host.clone(), Request::AppLogFileName {}).await?;
             save(files::LOG, name).map(|path| Request::SaveAppLog { path })
         }
         _ => return Err(format!("{command} picks no file")),
     };
     match request {
-        Some(request) => requests::ask(host, request).await,
+        Some(request) => nervedeck_host::ask(host, request).await,
         None => Ok(Value::Null),
     }
 }
@@ -197,7 +194,7 @@ fn handle_plugin_asset_request(app: &Host, request: &http::Request<Vec<u8>>) -> 
     let Some((_, plugin_dir)) = app.plugins.lookup(plugin_id) else {
         return text_response(StatusCode::NOT_FOUND, "plugin not found");
     };
-    let Some(asset_path) = safe_join_plugin_path(&plugin_dir, relative_path) else {
+    let Some(asset_path) = nervedeck_host::safe_join_plugin_path(&plugin_dir, relative_path) else {
         return text_response(StatusCode::BAD_REQUEST, "invalid plugin asset path");
     };
     file_response(&asset_path)
@@ -289,7 +286,7 @@ pub(crate) fn ensure_main_window(app: &AppHandle) -> Option<tauri::WebviewWindow
     win.on_window_event(move |ev| match ev {
         tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } => scale_to_window(&win_c),
         tauri::WindowEvent::Destroyed => {
-            deck_views::close_editors(&app_c.state::<Host>());
+            nervedeck_host::close_editors(&app_c.state::<Host>());
             #[cfg(target_os = "macos")]
             macos_window::set_dock_visible(&app_c, false);
         }
@@ -339,17 +336,17 @@ pub(crate) fn show_main_window(app: &AppHandle) {
 // ── App entry point ───────────────────────────────────────────────────────────
 
 pub fn run() {
-    crate::first();
+    nervedeck_host::first();
     // The id names the "already running" check and the web view's folder.
     let mut context = tauri::generate_context!();
     context.config_mut().identifier.push_str(&config::instance_suffix());
     #[cfg(target_os = "linux")]
     linux_window::prepare_environment();
     let version = context.package_info().version.to_string();
-    crate::init_logging(&version);
-    crate::install_panic_hook();
+    nervedeck_host::init_logging(&version);
+    nervedeck_host::install_panic_hook();
     // Tauri uses the engine's threads instead of one more per CPU thread. Before anything touches its own.
-    tauri::async_runtime::set(runtime::handle().clone());
+    tauri::async_runtime::set(nervedeck_host::runtime().clone());
     let host = Host::new(version);
 
     tauri::Builder::default()
@@ -370,10 +367,10 @@ pub fn run() {
             let decoded = request.uri().path().strip_prefix('/').and_then(percent_decode);
             // `/~/<id>.png`: a processed icon (icon_assets), content-addressed so it never changes.
             let processed = decoded.as_deref().and_then(|v| v.strip_prefix("~/")).map(|id| {
-                icon_assets::png_for(id.trim_end_matches(".png")).map(|png| ((*png).clone(), "image/png")).ok_or(404u16)
+                nervedeck_host::png_for(id.trim_end_matches(".png")).map(|png| ((*png).clone(), "image/png")).ok_or(404u16)
             });
             let immutable = processed.is_some();
-            let result = processed.unwrap_or_else(|| decoded.as_deref().ok_or(400u16).and_then(|v| cmd_icons::icon_response(v, request.uri().query())));
+            let result = processed.unwrap_or_else(|| decoded.as_deref().ok_or(400u16).and_then(|v| nervedeck_host::icon_response(v, request.uri().query())));
             let mut response = match result {
                 Ok((bytes, mime)) => Response::builder()
                     .status(StatusCode::OK)
@@ -405,7 +402,7 @@ pub fn run() {
         .setup(move |app| {
             let host = app.state::<Host>().inner().clone();
             host.set_shell(TauriShell(app.handle().clone()));
-            crate::prepare(&host);
+            nervedeck_host::prepare(&host);
 
             // When launched with --autostart (Windows login startup entry), or
             // when the user has enabled "Start minimized" in Settings, start in
@@ -460,7 +457,7 @@ pub fn run() {
                     .build(app)?;
             }
 
-            crate::begin(&host);
+            nervedeck_host::begin(&host);
 
             Ok(())
         })
@@ -474,7 +471,7 @@ pub fn run() {
             }
             // A downloaded macOS update is applied on quit.
             if let tauri::RunEvent::Exit = _event {
-                updates::on_exit(&_app.state::<Host>());
+                nervedeck_host::on_exit(&_app.state::<Host>());
             }
             // Dock icon clicked while the config window is hidden.
             #[cfg(target_os = "macos")]
