@@ -3,7 +3,6 @@
 //! (`nervedeck_api::pipe`), which no other program can connect to.
 
 use std::io::Read;
-use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
@@ -16,7 +15,14 @@ use crate::requests::{self, Answer};
 
 /// Never log while `0` is locked: a log line can be an event for the window.
 #[derive(Default)]
-pub struct Window(Mutex<Option<Open>>);
+pub struct Window(Mutex<Slot>);
+
+#[derive(Default)]
+struct Slot {
+    open: Option<Open>,
+    /// The app ends: no more windows.
+    over: bool,
+}
 
 struct Open {
     process: Child,
@@ -31,17 +37,22 @@ const CLOSING: Duration = Duration::from_secs(2);
 
 impl Window {
     pub fn pid(&self) -> Option<u32> {
-        self.0.lock().unwrap().as_ref().map(|open| open.process.id())
+        self.0.lock().unwrap().open.as_ref().map(|open| open.process.id())
     }
 
     /// `false`: no window is open.
     pub fn send(&self, message: ToWindow) -> bool {
-        self.0.lock().unwrap().as_ref().is_some_and(|open| open.to.send(message).is_ok())
+        self.0.lock().unwrap().open.as_ref().is_some_and(|open| open.to.send(message).is_ok())
     }
 
-    /// Close it and wait until its process is gone.
+    /// The app ends: close it for good and wait until its process is gone.
     pub fn close(&self) {
-        let Some(Open { mut process, to, .. }) = self.0.lock().unwrap().take() else { return };
+        let open = {
+            let mut slot = self.0.lock().unwrap();
+            slot.over = true;
+            slot.open.take()
+        };
+        let Some(Open { mut process, to, .. }) = open else { return };
         let _ = to.send(ToWindow::Close);
         let end = Instant::now() + CLOSING;
         while Instant::now() < end {
@@ -57,30 +68,40 @@ impl Window {
 }
 
 impl Host {
-    /// Open the window, or bring it to the front.
-    pub fn show_window(&self) {
+    /// Open the window, or bring it to the front. `token`: what Linux desktops give a click, so that the
+    /// window it opens may come to the front. `false`: the app is about to end.
+    pub fn show_window(&self, token: Option<&str>) -> bool {
         let failed = {
             let mut slot = self.window.0.lock().unwrap();
-            match slot.as_mut() {
+            if slot.over {
+                return false;
+            }
+            match slot.open.as_mut() {
                 Some(open) => {
                     open.wanted = true;
                     allow_focus(open.process.id());
                     let _ = open.to.send(ToWindow::Show);
                     None
                 }
-                None => program().and_then(|program| start(self, Command::new(program).arg("--window"))).map(|open| *slot = Some(open)).err(),
+                None => program(token).and_then(|mut program| start(self, &mut program)).map(|open| slot.open = Some(open)).err(),
             }
         };
         if let Some(e) = failed {
             log::error!("The window could not be started: {e}");
         }
+        true
     }
 }
 
 /// This program. An update may have replaced its file while it runs; the window must be the same version.
-fn program() -> std::io::Result<PathBuf> {
+fn program(token: Option<&str>) -> std::io::Result<Command> {
     let path = std::env::current_exe()?;
-    Ok(if cfg!(target_os = "linux") && !path.exists() { "/proc/self/exe".into() } else { path })
+    let mut program = Command::new(if cfg!(target_os = "linux") && !path.exists() { "/proc/self/exe".into() } else { path });
+    program.arg("--window");
+    if let Some(token) = token {
+        program.env("XDG_ACTIVATION_TOKEN", token).env("DESKTOP_STARTUP_ID", token);
+    }
+    Ok(program)
 }
 
 fn start(host: &Host, program: &mut Command) -> std::io::Result<Open> {
@@ -119,7 +140,7 @@ fn serve(host: &Host, from: &mut impl Read, to: &Sender<ToWindow>) -> bool {
                 }
             },
             Ok(Some(ToEngine::Shown)) => {
-                if let Some(open) = host.window.0.lock().unwrap().as_mut() {
+                if let Some(open) = host.window.0.lock().unwrap().open.as_mut() {
                     open.wanted = false;
                 }
             }
@@ -137,7 +158,7 @@ fn gone(host: &Host, id: u32, understood: bool) {
     let open = {
         let mut slot = host.window.0.lock().unwrap();
         // Not there any more when the engine closed it.
-        if slot.as_ref().is_some_and(|open| open.process.id() == id) { slot.take() } else { None }
+        if slot.open.as_ref().is_some_and(|open| open.process.id() == id) { slot.open.take() } else { None }
     };
     nervedeck_os::window::include_pid(id);
     crate::deck_views::close_editors(host);
@@ -151,7 +172,7 @@ fn gone(host: &Host, id: u32, understood: bool) {
         Err(e) => log::error!("The window ended by itself ({e})"),
     }
     if open.wanted {
-        host.show_window();
+        host.show_window(None);
     }
 }
 
@@ -199,14 +220,14 @@ mod tests {
         assert!(!serve(&host, &mut [3, 0, 0, 0, 1, 2, 3].as_slice(), &channel().0), "no sense in that");
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[test]
     fn closing_waits_until_the_process_is_gone() {
         let host = Host::new("1.2.3".into());
         // Hears nothing we say, and ends with the pipe.
         let open = start(&host, Command::new("sh").args(["-c", "cat > /dev/null"])).unwrap();
         let id = open.process.id();
-        *host.window.0.lock().unwrap() = Some(open);
+        host.window.0.lock().unwrap().open = Some(open);
         assert!(host.window.send(ToWindow::Show) && host.window.pid() == Some(id));
         let start = Instant::now();
         host.window.close();
@@ -220,5 +241,6 @@ mod tests {
         let host = Host::new("1.2.3".into());
         assert!(!host.window.send(ToWindow::Show));
         host.window.close();
+        assert!(!host.show_window(None), "none is opened while the app ends");
     }
 }

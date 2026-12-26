@@ -299,13 +299,15 @@ pub fn run() {
     let _ = log::set_boxed_logger(Box::new(client::Logger(engine.clone())));
     log::set_max_level(log::LevelFilter::Debug);
     nervedeck_host::install_panic_hook();
-    log::info!("The window starts");
     #[cfg(target_os = "linux")]
     linux_window::prepare_environment();
     // A few threads are enough, instead of one per CPU thread. Before anything touches Tauri's own.
     tauri::async_runtime::set(nervedeck_host::runtime().clone());
 
     tauri::Builder::default()
+        // Windows: tao would ask for raw keyboard and mouse input while its window is focused, for events we
+        // never use, and that can keep the engine's keyboard hook from being called.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .on_window_event(|_window, _event| {
             // Linux: a closed window must also end its WebKit web process.
             #[cfg(target_os = "linux")]
@@ -319,6 +321,7 @@ pub fn run() {
         .invoke_handler(on_invoke)
         .setup(move |app| {
             show_main_window(app.handle());
+            log::info!("The window is open");
             let app = app.handle().clone();
             std::thread::Builder::new().name("nervedeck-engine".into()).spawn(move || {
                 engine_says(&app, from);

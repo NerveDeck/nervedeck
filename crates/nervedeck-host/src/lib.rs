@@ -35,14 +35,20 @@ mod cmd_icon_packs;
 mod phone_push;
 mod icon_extract;
 #[cfg(target_os = "linux")]
-mod overlay_socket;
+mod instance;
+#[cfg(target_os = "linux")]
+mod program;
+#[cfg(target_os = "linux")]
+mod tray;
 
 /// Linux: `nervedeck-app --overlay…` hands its command to the running app and
-/// exits (see `overlay_socket`). Called first in `main`.
+/// exits (see `instance`). Called first in `main`.
 #[cfg(target_os = "linux")]
 pub fn forward_overlay_command() -> Option<i32> {
-    overlay_socket::forward_from_args()
+    instance::forward_from_args()
 }
+#[cfg(target_os = "linux")]
+pub use program::run;
 
 /// `nervedeck-app mcp`: serve MCP on stdio (mcp.rs). `None` for a normal launch.
 pub fn mcp_server(version: &str) -> Option<i32> {
@@ -280,8 +286,19 @@ pub fn first() {
         eprintln!("NerveDeck can't use its data folder: {e:#}");
         std::process::exit(2);
     }
+    program_file();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     limit_malloc_arenas();
+}
+
+/// This program's file as it was at the start: once a package update has replaced it, the system only knows it
+/// as deleted. An AppImage's is the image, not its temporary mount.
+pub(crate) fn program_file() -> &'static std::path::Path {
+    static FILE: std::sync::LazyLock<std::path::PathBuf> = std::sync::LazyLock::new(|| {
+        let image = if cfg!(target_os = "linux") { std::env::var_os("APPIMAGE") } else { None };
+        image.map(Into::into).or_else(|| std::env::current_exe().ok()).unwrap_or_else(|| "nervedeck-app".into())
+    });
+    &FILE
 }
 
 /// Read the user's data and get everything ready that a window shows. Nothing acts for the user yet.

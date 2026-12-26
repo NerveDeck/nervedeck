@@ -1,9 +1,12 @@
 // Prevents an extra console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+/// The release's, from tauri.conf.json (build.rs).
+const VERSION: &str = env!("NERVEDECK_VERSION");
+
 fn main() {
     // `nervedeck-app mcp`: the MCP server an AI assistant starts, no GUI (mcp.rs).
-    if let Some(code) = nervedeck_host::mcp_server(env!("CARGO_PKG_VERSION")) {
+    if let Some(code) = nervedeck_host::mcp_server(VERSION) {
         std::process::exit(code);
     }
     #[cfg(target_os = "linux")]
@@ -13,5 +16,8 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--window") {
         return nervedeck_app_lib::run_window();
     }
-    nervedeck_app_lib::run()
+    #[cfg(target_os = "linux")]
+    std::process::exit(nervedeck_host::run(VERSION));
+    #[cfg(not(target_os = "linux"))]
+    nervedeck_app_lib::run(VERSION);
 }

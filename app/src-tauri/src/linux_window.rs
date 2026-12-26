@@ -11,8 +11,6 @@ pub fn prepare_environment() {
         // SAFETY: single-threaded at this point (before the Tauri runtime).
         unsafe {
             std::env::set_var("GDK_BACKEND", "x11");
-            // Children (launched apps, plugins) get the user's own value back.
-            std::env::set_var("NERVEDECK_FORCED_GDK_BACKEND", "1");
         }
     }
     // WebKitGTK's DMA-BUF renderer hands frames over in GBM buffers, which
@@ -25,56 +23,22 @@ pub fn prepare_environment() {
         && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
         && nvidia_driver_loaded()
     {
-        unsafe {
-            std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
-            std::env::set_var("NERVEDECK_FORCED_WEBKIT_SHM", "1");
-        }
+        unsafe { std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1") };
     }
 }
 
 /// glibc gives every thread that allocates its own malloc arena and keeps what it frees; a web
-/// process has ~25 threads. The web processes inherit this from the app; launched apps get the user's own
-/// environment back (`nervedeck_core::linux::own_env`).
+/// process has ~25 threads. The web processes inherit this.
 fn limit_web_process_arenas() {
     if std::env::var_os("MALLOC_ARENA_MAX").is_none() {
         // SAFETY: single-threaded at this point (before the Tauri runtime).
-        unsafe {
-            std::env::set_var("MALLOC_ARENA_MAX", "2");
-            std::env::set_var("NERVEDECK_FORCED_MALLOC_ARENA", "1");
-        }
+        unsafe { std::env::set_var("MALLOC_ARENA_MAX", "2") };
     }
 }
 
 /// NVIDIA's proprietary driver is loaded (hybrid laptops included: the safe side).
 fn nvidia_driver_loaded() -> bool {
     std::path::Path::new("/sys/module/nvidia").exists() || std::path::Path::new("/proc/driver/nvidia/version").exists()
-}
-
-/// Whether the AppIndicator library the tray needs can be loaded. Tauri
-/// loads it on first use and aborts when it's missing, and plenty of desktops
-/// (minimal installs, tiling compositors) don't ship it.
-pub fn tray_available() -> bool {
-    const LIBS: [&std::ffi::CStr; 4] = [
-        c"libayatana-appindicator3.so.1",
-        c"libappindicator3.so.1",
-        c"libayatana-appindicator3.so",
-        c"libappindicator3.so",
-    ];
-    let found = LIBS.iter().any(|lib| {
-        let h = unsafe { libc::dlopen(lib.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
-        if h.is_null() {
-            return false;
-        }
-        unsafe { libc::dlclose(h) };
-        true
-    });
-    if !found {
-        log::warn!(
-            "No tray icon: libayatana-appindicator3 isn't installed. NerveDeck keeps running without one; \
-             launch it again to show the config window"
-        );
-    }
-    found
 }
 
 /// App-wide window events: closing a webview window goes through

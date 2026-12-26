@@ -14,11 +14,11 @@ path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+serde_json  = "1"
 
 [dependencies]
-tauri              = { version = "2", features = ["tray-icon", "macos-private-api"] }
+tauri              = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-dialog = "2"
-tauri-plugin-single-instance = "2"
 base64             = "0.22"
 serde_json         = "1"
 log                = "0.4"
@@ -31,3 +31,8 @@ libc = "0.2"
 # Already in the tree through wry (which enables the 2.40 API): ends a closed
 # window's web process (`linux_window::destroy_webview_window`).
 webkit2gtk = "2.0"
+
+# The engine's process goes through Tauri there for now (src/engine.rs).
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tauri                        = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"

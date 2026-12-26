@@ -54,9 +54,16 @@ function phone(key) {
 }
 
 const log = openSync(`${E2E}/host.log`, "a");
-const host = spawn(app, ["--autostart"], { stdio: ["ignore", log, log] });
-let left = null;
-host.on("exit", (code, signal) => { left = code ?? signal; });
+/// Its log goes where the first one's goes. `ended`: the exit code or signal, null while it runs.
+function start(...args) {
+  const child = spawn(app, args, { stdio: ["ignore", log, log] });
+  const it = { pid: child.pid, ended: null };
+  child.on("exit", (code, signal) => { it.ended = code ?? signal; });
+  return it;
+}
+start("--autostart");
+/// The process ids of this program with these arguments (a pattern).
+const running = (args) => execFileSync("sh", ["-c", `pgrep -f -- '^${app}${args}$' || true`], { encoding: "utf8" }).split("\n").filter(Boolean).map(Number);
 
 /// The real menu's own log: the SDK writes it into the plugin's folder.
 const radialLog = () => {
@@ -84,8 +91,19 @@ const t = {
   menu: device("radial"), deck: device("deck"), dial: device("dial"),
   mode: (m) => writeFileSync(`${E2E}/mode`, m),
   open: () => execFileSync(app, []),
-  /// The process ids of the app's windows.
-  windows: () => execFileSync("sh", ["-c", `pgrep -f -- '^${app} --window$' || true`], { encoding: "utf8" }).split("\n").filter(Boolean).map(Number),
+  start,
+  apps: () => running("( --autostart)?( --show)?"),
+  windows: () => running(" --window"),
+  /// Click the tray icon, or an entry of its menu. There is no panel here, but the icon answers all the same.
+  tray(label) {
+    const bus = (...args) => execFileSync("busctl", ["--user", "--json=short", "--", ...args], { encoding: "utf8" });
+    const [name] = bus("list").match(/org\.kde\.StatusNotifierItem-[0-9-]+/);
+    if (!label) return bus("call", name, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "Activate", "ii", "0", "0");
+    const menu = [name, "/MenuBar", "com.canonical.dbusmenu"];
+    const layout = JSON.parse(bus("call", ...menu, "GetLayout", "iias", "0", "-1", "0"));
+    const [id] = layout.data[1][2].map((item) => item.data).find((item) => item[1].label.data === label);
+    return bus("call", ...menu, "Event", "isvu", String(id), "clicked", "i", "0", "0");
+  },
   /// `nervedeck-app --overlay…`, as a compositor's keybinding runs it.
   overlay: (...args) => execFileSync(app, args.length ? args : ["--overlay"]),
   mcp(tool, args = {}) {
@@ -103,19 +121,15 @@ const t = {
 try {
   await until("the app", () => ["Overlay commands on", "Control gateway accepting"].every((l) => t.log().includes(l)), 15000);
   await scenarios[process.argv[2]].steps(t);
-  if (left !== null) throw new Error(`the app ended by itself (${left})`);
+  if (t.apps().length !== 1) throw new Error(`${t.apps().length} apps are running`);
   if (/panicked at/.test(t.log())) throw new Error("something panicked in the app");
   // Ended without a word, as by a crash.
-  host.kill("SIGKILL");
-  await until("the app's window to go with it", () => left !== null && t.windows().length === 0, 3000);
+  for (const pid of t.apps()) process.kill(pid, "SIGKILL");
+  await until("the app's window to go with it", () => running(".*").length === 0, 3000);
   console.log("PASSED");
 } catch (e) {
   if (scenarios[process.argv[2]].real) t.picture("failed");
   console.log(e.stack);
 } finally {
-  if (left === null) {
-    host.kill();
-    await until("the app's end", () => left !== null, 3000).catch(() => host.kill("SIGKILL"));
-  }
   process.exit(0);
 }

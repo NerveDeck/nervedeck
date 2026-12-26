@@ -158,8 +158,6 @@ pub fn spawn(app: &Host, id: &str, manifest: &Manifest, dir: &str, data_dir: &Pa
         }
         Command::new(&program)
     };
-    #[cfg(target_os = "linux")]
-    nervedeck_core::linux::strip_forced_malloc_env(&mut cmd);
     cmd.current_dir(dir)
         .args(args)
         .env("NERVEDECK_PLUGIN_DATA", data_dir)

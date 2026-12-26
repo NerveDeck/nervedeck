@@ -6,7 +6,7 @@
     "shortDescription": "Radial launcher and control deck",
     "linux": {
       "deb": {
-        "depends": ["xdg-utils", "libglib2.0-bin", "libayatana-appindicator3-1"],
+        "depends": ["xdg-utils", "libglib2.0-bin"],
         "files": {
           "/usr/lib/udev/rules.d/60-nervedeck-input.rules": "linux/60-nervedeck-input.rules",
           "/usr/lib/udev/rules.d/60-nervedeck-uinput.rules": "linux/60-nervedeck-uinput.rules",
@@ -15,7 +15,7 @@
         "postInstallScript": "linux/postinst.sh"
       },
       "rpm": {
-        "depends": ["xdg-utils", "glib2", "libayatana-appindicator-gtk3"],
+        "depends": ["xdg-utils", "glib2"],
         "files": {
           "/usr/lib/udev/rules.d/60-nervedeck-input.rules": "linux/60-nervedeck-input.rules",
           "/usr/lib/udev/rules.d/60-nervedeck-uinput.rules": "linux/60-nervedeck-uinput.rules",

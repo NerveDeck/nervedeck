@@ -358,6 +358,24 @@ impl PluginManager {
         crate::plugin_devices::plugin_stopped(self.app(), id);
     }
 
+    /// The app starts again as the same process, so no child may be left: ask all of them, give them the
+    /// time one gets, then end them.
+    #[cfg(target_os = "linux")]
+    pub fn stop_all(&self) {
+        let mut all = std::mem::take(&mut *self.running.lock().unwrap());
+        for id in all.keys() {
+            self.app().plugin_host.send(id, plugin_host::Cmd::Shutdown);
+        }
+        let deadline = Instant::now() + SHUTDOWN_GRACE;
+        while Instant::now() < deadline && all.values_mut().any(|p| matches!(p.child.try_wait(), Ok(None))) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        for proc in all.values_mut() {
+            let _ = proc.child.kill();
+            let _ = proc.child.wait();
+        }
+    }
+
     /// Stop a plugin without restarting it.
     pub fn stop_plugin(&self, id: &str) {
         self.kill_and_remove(id);

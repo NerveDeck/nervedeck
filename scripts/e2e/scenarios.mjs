@@ -96,8 +96,63 @@ export const scenarios = {
       t.open();
       await shows();
       assert.notEqual(t.windows()[0], first);
-      assert.equal(t.log().match(/nervedeck_app_lib::window\] The window starts/g).length, 2, "its log lines are in the app's log");
+      assert.equal(t.log().match(/nervedeck_app_lib::window\] The window is open/g).length, 2, "its log lines are in the app's log");
       assert.ok(!/ (ERROR|WARN) +ui/.test(t.log()), "the page complained");
+    },
+  },
+
+  /// However it is started, ended or restarted, there is one app with one window at most.
+  one_app: {
+    async steps(t) {
+      const both = () => [t.start(), t.start()];
+      const windows = (n) => t.until(`window ${n}`, () => t.log().split("The window is open").length === n + 1);
+      const [first] = t.apps();
+      const attach = () => t.menu.next("attach");
+      await attach();
+      let two = both();
+      await t.until("both to hand over", () => two.every((s) => s.ended === 0));
+      await windows(1);
+      await t.sleep(300); // the second start's request too
+      assert.deepEqual([t.apps(), t.windows().length], [[first], 1]);
+
+      // A second login start is not a request to see it.
+      const [window] = t.windows();
+      process.kill(window);
+      await t.until("no window", () => !t.windows().length);
+      const login = t.start("--autostart");
+      await t.until("it to go again", () => login.ended === 0);
+      await t.sleep(200);
+      assert.deepEqual(t.windows(), []);
+
+      // The tray icon opens the window, and quits.
+      t.tray();
+      await windows(2);
+      t.tray("Quit");
+      const next = t.start();
+      await t.until("the old app's end", () => !t.apps().includes(first));
+      await attach();
+      assert.deepEqual(t.apps(), [next.pid], "a start while it quits is the next app");
+      await opens(t);
+
+      // After a crash, with its lock and socket still lying around.
+      process.kill(next.pid, "SIGKILL");
+      await t.until("the crash", () => next.ended !== null);
+      two = both();
+      await attach();
+      await t.until("one to stay", () => two.filter((s) => s.ended === 0).length === 1);
+      const [now] = t.apps();
+      assert.deepEqual([t.apps(), t.windows().length], [[two.find((s) => s.ended === null).pid], 1]);
+
+      // After an update: the same process, everything else new.
+      const [before] = t.windows();
+      const plugins = t.log().match(/Plugin 'oa-com-nervedeck-radial' started/g).length;
+      execFileSync("python3", ["-c", `import socket, glob; s = socket.socket(socket.AF_UNIX); s.connect(glob.glob("${t.E2E}/run/nervedeck*/app.sock")[0]); s.send(b"restart\\n")`]);
+      await attach();
+      await t.until("a new window", () => t.windows().length === 1 && t.windows()[0] !== before);
+      assert.deepEqual(t.apps(), [now]);
+      assert.equal(t.log().match(/Plugin 'oa-com-nervedeck-radial' started/g).length, plugins + 1);
+      assert.doesNotMatch(execFileSync("ps", ["-eo", "stat,args"], { encoding: "utf8" }), /^Z.*(node|nervedeck|radial)/m, "nothing of the old one is left");
+      await opens(t);
     },
   },
 

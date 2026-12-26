@@ -194,19 +194,19 @@ XWayland.
 
    ```bash
    sudo pacman -S --needed base-devel rustup nodejs npm webkit2gtk-4.1 gtk3 librsvg openssl \
-     systemd-libs libayatana-appindicator
+     systemd-libs
    rustup default stable
    ```
 
    Debian / Ubuntu 24.04+ (same list as CI):
 
    ```bash
-   sudo apt install build-essential libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+   sudo apt install build-essential libwebkit2gtk-4.1-dev libgtk-3-dev \
      librsvg2-dev libxdo-dev libssl-dev libudev-dev
    ```
 
-   `libayatana-appindicator` gives the tray icon. NerveDeck runs without it (trayless), but the
-   deb and rpm bundles need it at build time.
+   The tray icon needs a panel that shows such icons (GNOME: with the AppIndicator extension). Without
+   one, NerveDeck opens its window instead of starting hidden; starting it again shows the window too.
 
 2. **Run in development**
 

@@ -164,15 +164,11 @@ fn execute_inner(action: &ActionDef) -> Result<()> {
 // ── LaunchApp ─────────────────────────────────────────────────────────────────
 
 /// macOS and Linux: run a program or shell command as its own process, not our child
-/// (`nervedeck_os::launch::detach`), without the variables NerveDeck set only for itself.
+/// (`nervedeck_os::launch::detach`).
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn detach(argv: &[String], id: &str, cwd: Option<&str>) -> Result<()> {
-    #[cfg(target_os = "linux")]
-    let env_remove = crate::linux::own_env();
-    #[cfg(not(target_os = "linux"))]
-    let env_remove: Vec<&str> = Vec::new();
     let cwd = cwd.filter(|d| !d.is_empty()).map(std::path::Path::new);
-    nervedeck_os::launch::detach(argv, id, cwd, &env_remove).map_err(|e| anyhow::anyhow!("{e}"))
+    nervedeck_os::launch::detach(argv, id, cwd, &[]).map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 /// Start `path` as the desktop's own launcher would (`nervedeck_os::launch`), never as NerveDeck's
@@ -187,12 +183,8 @@ fn launch_app(path: &str, args: &[String], cwd: Option<&str>) -> Result<()> {
     let (path, cwd) = (crate::linux::expand_home(path), cwd.filter(|d| !d.is_empty()).map(crate::linux::expand_home));
     #[cfg(target_os = "linux")]
     let (path, cwd) = (path.as_str(), cwd.as_deref());
-    #[cfg(target_os = "linux")]
-    let env_remove = crate::linux::own_env();
-    #[cfg(not(target_os = "linux"))]
-    let env_remove: Vec<&str> = Vec::new();
     let cwd = cwd.filter(|d| !d.is_empty()).map(std::path::Path::new);
-    nervedeck_os::launch::launch_with(path, args, cwd, &env_remove)
+    nervedeck_os::launch::launch_with(path, args, cwd, &[])
         .map_err(|e| anyhow::anyhow!("failed to launch {path:?}: {e}"))
 }
 

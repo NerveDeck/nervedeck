@@ -58,8 +58,7 @@ pub struct Parts {
 
 /// The program around the engine.
 pub trait Shell: Send + Sync {
-    /// Windows and macOS update by quitting, Linux and macOS by a restart.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    /// Close the window and end the app.
     fn quit(&self);
     #[cfg_attr(target_os = "windows", allow(dead_code))]
     fn restart(&self) -> !;

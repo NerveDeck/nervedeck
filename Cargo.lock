@@ -5843,6 +5843,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.2.17",
  "image",
+ "ksni",
  "libc",
  "log",
  "mdns-sd",

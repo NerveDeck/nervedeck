@@ -4,7 +4,8 @@ NerveDeck is a desktop app for **Windows, macOS and Linux**. The engine is `crat
 without a window and depends on no window toolkit, keep it that way. The window is a process of
 its own (the same program with `--window`), Tauri for now (`app/src-tauri/`, React UI in `app/src/`); it owns no data
 and may crash or be closed at any time. What it may ask and what it is told is one list, `crates/nervedeck-api`; the
-engine answers in `requests.rs`. Releases: `.github/workflows/release.yml` (GitHub releases; `install.sh` on macOS and Linux,
+engine answers in `requests.rs`. On Linux the engine's process has nothing of Tauri (`program.rs`, `instance.rs`,
+`tray.rs` in `nervedeck-host`); on Windows and macOS it still does (`app/src-tauri/src/engine.rs`). Releases: `.github/workflows/release.yml` (GitHub releases; `install.sh` on macOS and Linux,
 the unsigned NSIS installer on Windows).
 
 ## Rule 1: keystrokes are the last resort

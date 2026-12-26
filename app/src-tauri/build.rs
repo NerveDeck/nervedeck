@@ -112,8 +112,16 @@ fn embed_windows_manifest() {
     println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
 }
 
+/// A release changes the version in tauri.conf.json and nowhere else.
+fn tell_version() {
+    println!("cargo:rerun-if-changed=tauri.conf.json");
+    let conf: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("tauri.conf.json").unwrap()).unwrap();
+    println!("cargo:rustc-env=NERVEDECK_VERSION={}", conf["version"].as_str().unwrap());
+}
+
 fn main() {
     embed_windows_manifest();
+    tell_version();
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest())

@@ -23,7 +23,7 @@ use crate::host::Host;
 use crate::on_demand::{Side, Opening, Sessions, Trigger, ANSWER};
 use crate::plugin_devices::{self, DeviceRecord};
 
-/// Openings without a shortcut of ours: a compositor's keybinding (`overlay_socket.rs`) and the control API.
+/// Openings without a shortcut of ours: a compositor's keybinding (`instance.rs`) and the control API.
 /// They always mean the same, whatever shortcuts there are.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const FROM_COMMAND: u16 = u16::MAX;
@@ -204,8 +204,6 @@ pub fn start(app: &Host) {
             }
         }
     });
-    #[cfg(target_os = "linux")]
-    crate::overlay_socket::start(app.clone());
     update(app);
 }
 

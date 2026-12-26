@@ -276,15 +276,6 @@ mod launch_agent {
         Some(config.join("autostart").join("dev.nervedeck.app.desktop"))
     }
 
-    /// The program to start: the AppImage itself when running from one
-    /// (`current_exe` is inside its temporary mount).
-    fn program() -> Result<String, String> {
-        if let Some(appimage) = std::env::var_os("APPIMAGE") {
-            return Ok(appimage.to_string_lossy().into_owned());
-        }
-        std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).map_err(|e| e.to_string())
-    }
-
     /// Quote an Exec argument per the Desktop Entry spec.
     fn quote(arg: &str) -> String {
         let escaped: String = arg
@@ -307,7 +298,7 @@ mod launch_agent {
         let entry = format!(
             "[Desktop Entry]\nType=Application\nName=NerveDeck\nComment=Radial launcher and control deck\n\
              Exec={} --autostart\nIcon=nervedeck-app\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
-            quote(&program()?)
+            quote(&crate::program_file().to_string_lossy())
         );
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -604,7 +595,7 @@ pub fn lan_ipv4() -> Option<String> {
 /// What an AI assistant's MCP config needs to start `nervedeck-app mcp` (`mcp.rs`), and whether the
 /// control API it talks to is on.
 pub fn get_mcp_setup(app: Host) -> serde_json::Value {
-    let command = mcp_command();
+    let command = crate::program_file().display().to_string();
     let running = app.control_api.get().is_some_and(|a| a.enabled());
     let config = serde_json::json!({ "mcpServers": { "nervedeck": { "command": command, "args": ["mcp"] } } });
     let quoted = if command.contains(' ') { format!("\"{command}\"") } else { command.clone() };
@@ -614,13 +605,4 @@ pub fn get_mcp_setup(app: Host) -> serde_json::Value {
         "config": serde_json::to_string_pretty(&config).unwrap(),
         "claude_code": format!("claude mcp add nervedeck -- {quoted} mcp"),
     })
-}
-
-/// A path that keeps working after updates: the AppImage file rather than its temporary mount on Linux.
-fn mcp_command() -> String {
-    #[cfg(target_os = "linux")]
-    if let Some(image) = std::env::var_os("APPIMAGE") {
-        return std::path::PathBuf::from(image).display().to_string();
-    }
-    std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "nervedeck-app".into())
 }

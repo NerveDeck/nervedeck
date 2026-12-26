@@ -1,5 +1,6 @@
-//! The engine's process: the tray icon, one engine at a time, and how it starts and ends. Through Tauri for
-//! now; it opens no window of its own (`window.rs` does, in another process).
+//! Windows and macOS: the engine's process, with the tray icon, one engine at a time, and how it starts and ends.
+//! Through Tauri for now; Linux has its own (`nervedeck_host::run`). It opens no window (`window.rs` does, in
+//! another process).
 
 use nervedeck_core::config;
 use nervedeck_host::{Host, Shell};
@@ -23,20 +24,16 @@ impl Shell for TauriShell {
 }
 
 fn show_window(app: &AppHandle) {
-    app.state::<Host>().show_window();
+    app.state::<Host>().show_window(None);
 }
 
-pub fn run() {
+pub fn run(version: &str) {
     nervedeck_host::first();
-    let context = crate::context();
-    #[cfg(target_os = "linux")]
-    crate::linux_window::prepare_environment();
-    let version = context.package_info().version.to_string();
-    nervedeck_host::init_logging(&version);
+    nervedeck_host::init_logging(version);
     nervedeck_host::install_panic_hook();
     // Tauri uses the engine's threads instead of one more per CPU thread. Before anything touches its own.
     tauri::async_runtime::set(nervedeck_host::runtime().clone());
-    let host = Host::new(version);
+    let host = Host::new(version.into());
 
     tauri::Builder::default()
         // tao's own Raw Input keyboard/mouse registration (for device events
@@ -47,7 +44,7 @@ pub fn run() {
             // A second instance tried to launch: show the window of this one
             // instead of opening a duplicate. A second login entry
             // (--autostart) must not pop the window.
-            if args.iter().any(|a| a == "--autostart" || a.starts_with("--overlay")) {
+            if args.iter().any(|a| a == "--autostart") {
                 return;
             }
             show_window(app);
@@ -67,23 +64,15 @@ pub fn run() {
             // explicitly opens it from the tray.
             let start_minimized = config::settings_json()["start_minimized"].as_bool().unwrap_or(false);
             let started_by_login = std::env::args().any(|a| a == "--autostart");
-            // Linux: without the AppIndicator library there's no tray to come back
-            // from, so never start hidden (a relaunch shows the window too).
-            #[cfg(target_os = "linux")]
-            let has_tray = crate::linux_window::tray_available();
-            #[cfg(not(target_os = "linux"))]
-            let has_tray = true;
-            if !(has_tray && (started_by_login || start_minimized)) {
-                host.show_window();
+            if !(started_by_login || start_minimized) {
+                host.show_window(None);
             }
 
-            if has_tray {
-                tray(app)?;
-            }
+            tray(app)?;
             nervedeck_host::begin(&host);
             Ok(())
         })
-        .build(context)
+        .build(crate::context())
         .expect("error while building tauri application")
         .run(|app, event| match event {
             // NerveDeck lives in the tray without a window. Tray "Quit" passes a code.

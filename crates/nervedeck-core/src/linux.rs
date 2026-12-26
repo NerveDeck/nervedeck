@@ -212,32 +212,6 @@ pub fn is_virtual_device(name: &str) -> bool {
 
 // ── Processes ───────────────────────────────────────────────────────────────
 
-/// Remove what NerveDeck sets only for its own processes' allocator (`MALLOC_ARENA_MAX`, see
-/// the app's `linux_window`) from a child's environment: plugins, and the apps they launch,
-/// keep the user's defaults. A no-op when the user set it themselves.
-pub fn strip_forced_malloc_env(cmd: &mut Command) {
-    if std::env::var_os("NERVEDECK_FORCED_MALLOC_ARENA").is_some() {
-        cmd.env_remove("MALLOC_ARENA_MAX").env_remove("NERVEDECK_FORCED_MALLOC_ARENA");
-    }
-}
-
-/// The variables NerveDeck set only for its own process and webviews (with their markers), to leave
-/// out of anything it starts.
-pub fn own_env() -> Vec<&'static str> {
-    let mut out = Vec::new();
-    for (marker, var) in [
-        ("NERVEDECK_FORCED_GDK_BACKEND", "GDK_BACKEND"),
-        ("NERVEDECK_FORCED_WEBKIT_SHM", "WEBKIT_DMABUF_RENDERER_FORCE_SHM"),
-        ("NERVEDECK_FORCED_MALLOC_ARENA", "MALLOC_ARENA_MAX"),
-    ] {
-        if std::env::var_os(marker).is_some() {
-            out.push(var);
-            out.push(marker);
-        }
-    }
-    out
-}
-
 pub use nervedeck_os::linux::desktop::in_path;
 
 /// `~` and `~/…` are the user's home folder.
@@ -260,9 +234,6 @@ pub fn open(target: &str) -> Result<()> {
     let argv = nervedeck_os::launch::scoped(vec!["xdg-open".into(), target.clone()], "open");
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
-    for var in own_env() {
-        cmd.env_remove(var);
-    }
     let mut child = cmd.spawn().context("failed to run xdg-open")?;
     // xdg-open usually exits at once; when it falls back to running the
     // handler itself it keeps running, which is fine.
