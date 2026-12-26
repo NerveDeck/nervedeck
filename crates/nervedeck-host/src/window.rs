@@ -140,8 +140,9 @@ fn serve(host: &Host, from: &mut impl Read, to: &Sender<ToWindow>) -> bool {
                 }
             },
             Ok(Some(ToEngine::Shown)) => {
-                if let Some(open) = host.window.0.lock().unwrap().open.as_mut() {
-                    open.wanted = false;
+                let raise = host.window.0.lock().unwrap().open.as_mut().and_then(|open| std::mem::take(&mut open.wanted).then(|| open.process.id()));
+                if let Some(id) = raise {
+                    bring_to_front(id);
                 }
             }
             Ok(Some(ToEngine::Log { level, target, message })) => log::log!(target: target.as_str(), level, "{message}"),
@@ -175,6 +176,20 @@ fn gone(host: &Host, id: u32, understood: bool) {
         host.show_window(None);
     }
 }
+
+/// Wayland lets no window bring itself forward: the desktop has to be asked, by a program it trusts.
+#[cfg(target_os = "linux")]
+fn bring_to_front(id: u32) {
+    // On its own: the desktop may take a while to answer, and the window waits for answers of ours.
+    std::thread::spawn(move || match nervedeck_os::window::focus_pid(id) {
+        Ok(true) => {}
+        Ok(false) => log::warn!("The desktop doesn't know our window, so it may stay behind others"),
+        Err(e) => log::warn!("The window could not be brought to the front: {e}"),
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn bring_to_front(_id: u32) {}
 
 /// Windows lets a program come to the front only if the one in front allows it.
 #[cfg(windows)]
@@ -218,6 +233,23 @@ mod tests {
         answers.sort_by_key(|(number, _)| *number);
         assert!(answers[0].1.is_err() && answers[1].1.as_ref().unwrap().is_string() && answers[2].1.as_ref().unwrap().is_array());
         assert!(!serve(&host, &mut [3, 0, 0, 0, 1, 2, 3].as_slice(), &channel().0), "no sense in that");
+    }
+
+    /// The answers a window reads into types of its own.
+    #[test]
+    fn the_window_can_read_the_answers() {
+        fn answer<T: serde::de::DeserializeOwned>(host: &Host, request: Request) -> T {
+            let Answer::Now(outcome) = requests::answer(host.clone(), request) else { panic!("answered later") };
+            serde_json::from_value(outcome.unwrap()).unwrap()
+        }
+        let host = Host::new("1.2.3".into());
+        host.profiles.replace(serde_json::json!({ "deck_profiles": [{ "id": "a", "name": "A", "icon": "mic", "tags": ["work"], "slices": [] }, { "id": "b", "type": "radial" }] }));
+        let index: nervedeck_api::DeckIndex = answer(&host, Request::GetDeckIndex {});
+        let [a, b] = &index.profiles[..] else { panic!("{index:?}") };
+        assert_eq!((a.name.as_deref(), a.icon.as_deref(), &*a.layout, &a.tags[..]), (Some("A"), Some("mic"), "grid", &["work".to_owned()][..]));
+        assert_eq!((&b.name, &b.icon, &*b.layout), (&None, &None, "radial"));
+        let types: Vec<nervedeck_core::profile_types::ProfileType> = answer(&host, Request::GetProfileTypes {});
+        assert_eq!(types, nervedeck_core::profile_types::all());
     }
 
     #[cfg(target_os = "linux")]

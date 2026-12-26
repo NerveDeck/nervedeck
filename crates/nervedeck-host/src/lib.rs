@@ -161,7 +161,7 @@ pub fn install_panic_hook() {
 
 pub fn init_logging(version: &str) {
     // Debug is allowed here and gated at runtime by Developer mode (app_log::set_debug).
-    let default_filter = "warn,nervedeck_app_lib=debug,nervedeck_host=debug,nervedeck_core=debug,nervedeck_input=debug,nervedeck_events=debug,nervedeck_icons=debug,ui=debug";
+    let default_filter = "warn,nervedeck_app_lib=debug,nervedeck_host=debug,nervedeck_core=debug,nervedeck_input=debug,nervedeck_events=debug,nervedeck_icons=debug,nervedeck_ui=debug,ui=debug,gpui::text_system=error";
     let env_override = std::env::var_os("RUST_LOG").is_some();
     let env = env_logger::Env::default().default_filter_or(default_filter);
     let mut builder = env_logger::Builder::from_env(env);

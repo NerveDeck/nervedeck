@@ -39,6 +39,19 @@ async function opens(t) {
   await t.menu.next("deck_view_close");
 }
 
+/// A picture of the screen once `test` likes its colours (`{ "r,g,b": how many points }`) and it has stopped changing.
+async function shows(t, name, test) {
+  const count = `from PIL import Image; import json; i = Image.open("${t.E2E}/${name}.png").convert("RGB"); print(json.dumps({",".join(map(str, c)): n for n, c in i.getcolors(1 << 24)}))`;
+  let before;
+  return t.until(`${name} to be drawn`, () => {
+    t.picture(name);
+    const now = execFileSync("python3", ["-c", count], { encoding: "utf8", maxBuffer: 1 << 26 });
+    const still = now === before;
+    before = now;
+    return still && test(JSON.parse(now)) ? JSON.parse(now) : null;
+  }, 20_000);
+}
+
 export const scenarios = {
   ...real,
 
@@ -71,18 +84,10 @@ export const scenarios = {
       await t.menu.next("attach");
       // A debug build takes its page from here (`devUrl`).
       spawn("python3", ["-m", "http.server", "3000", "-d", join(import.meta.dirname, "../../app/dist")], { stdio: "ignore" });
-      // Until it shows something and has stopped changing.
-      let before;
-      const shows = () => t.until("a window with something in it", () => {
-        t.picture("window");
-        const now = execFileSync("python3", ["-c", `from PIL import Image; i = Image.open("${t.E2E}/window.png").convert("RGB"); print(len(i.getcolors(1 << 24)), hash(i.tobytes()))`], { encoding: "utf8", env: { ...process.env, PYTHONHASHSEED: "0" } });
-        const still = now === before;
-        before = now;
-        return still && Number(now.split(" ")[0]) > 1000;
-      }, 20_000);
+      const drawn = () => shows(t, "window", (colours) => Object.keys(colours).length > 1000);
       assert.deepEqual(t.windows(), [], "started hidden");
       t.open();
-      await shows();
+      await drawn();
       const [first, ...more] = t.windows();
       assert.deepEqual(more, []);
       t.open();
@@ -94,10 +99,64 @@ export const scenarios = {
       t.picture("closed");
       await opens(t);
       t.open();
-      await shows();
+      await drawn();
       assert.notEqual(t.windows()[0], first);
       assert.equal(t.log().match(/nervedeck_app_lib::window\] The window is open/g).length, 2, "its log lines are in the app's log");
       assert.ok(!/ (ERROR|WARN) +ui/.test(t.log()), "the page complained");
+    },
+  },
+
+  /// The same for the window GPUI draws.
+  window_gpui: {
+    env: { NERVEDECK_WINDOW: "gpui" },
+    mouse: true,
+    setup({ write }) {
+      const profile = (type) => ([id, name, icon, tags]) => ({ id, name, icon, type, tags, show_labels: true, slices: [] });
+      write("icons/imports/red.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#e11"/></svg>');
+      write("deck_profiles.json", [
+        ...[["a", "Everyday", "layout-dashboard"], ["b", "Coding", "square-terminal", ["work"]], ["c", "Meetings", "mic", ["work"]]].map(profile("grid")),
+        ...[["d", "Quick actions", "sparkles"], ["e", "A picture", "imports/red.svg"]].map(profile("radial")),
+        ...[["f", "A layout nobody has", "radio"]].map(profile("com.example.gone:keys")),
+      ]);
+    },
+    async steps(t) {
+      await t.menu.next("attach");
+      const red = (colours) => colours["238,17,17"] > 100;
+      const opened = (n) => t.until(`window ${n}`, () => t.log().split("nervedeck_ui] The window is open").length === n + 1, 10_000);
+      t.open();
+      await opened(1);
+      await shows(t, "first", red);
+      const [first] = t.windows();
+
+      // Behind another window, and then in front of it again.
+      const over = await t.under();
+      t.poke("click 650 500"); // the desktop protects the window the user is in
+      const lost = () => over.all().filter((e) => e.what === "focus" && !e.on).length;
+      const before = lost();
+      t.open();
+      await t.until("our window in front", () => lost() > before);
+      assert.deepEqual(t.windows(), [first]);
+      over.close();
+
+      // Another profile with the mouse, another page with the keyboard (Ctrl+2).
+      t.poke("click 120 419");
+      const picked = await shows(t, "picked", red);
+      t.poke("key ctrl+3");
+      await shows(t, "devices", (colours) => !red(colours));
+      assert.ok(picked);
+
+      process.kill(first, "SIGKILL");
+      await t.until("the app to notice", () => t.log().includes("The window ended by itself"));
+      t.open();
+      await opened(2);
+      await shows(t, "second", red);
+
+      // Closed by the user, it stays closed.
+      t.poke("click 1252 137");
+      await t.until("no window", () => !t.windows().length);
+      await t.sleep(300);
+      assert.deepEqual(t.windows(), []);
+      assert.equal(t.log().split("The window ended by itself").length, 2, "closing is no crash");
     },
   },
 

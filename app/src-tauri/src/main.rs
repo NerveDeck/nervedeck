@@ -14,6 +14,11 @@ fn main() {
         std::process::exit(code);
     }
     if std::env::args().nth(1).as_deref() == Some("--window") {
+        // The window GPUI draws, on demand until every screen is in it.
+        #[cfg(target_os = "linux")]
+        if std::env::var("NERVEDECK_WINDOW").is_ok_and(|w| w == "gpui") {
+            return nervedeck_ui::run(nervedeck_host::install_panic_hook);
+        }
         return nervedeck_app_lib::run_window();
     }
     #[cfg(target_os = "linux")]

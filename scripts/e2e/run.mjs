@@ -45,7 +45,8 @@ if (!names.length) {
 }
 const tool = (name) => ["--manifest-path", join(HERE, name, "Cargo.toml"), "--target-dir", join(ROOT, "target", name)];
 const builds = [[ROOT, "-p", "nervedeck-app"], [ROOT, ...tool("fake-phone")]];
-if (names.some((n) => scenarios[n].real)) builds.push([ROOT, ...tool("poke")], [PLUGINS, "-p", "radial"]);
+if (names.some((n) => scenarios[n].mouse || scenarios[n].real)) builds.push([ROOT, ...tool("poke")]);
+if (names.some((n) => scenarios[n].real)) builds.push([PLUGINS, "-p", "radial"]);
 for (const [cwd, ...build] of builds) {
   const { status, stderr } = spawnSync("cargo", ["build", "-q", ...build], { cwd, encoding: "utf8" });
   if (status !== 0) throw new Error(`the build failed\n${stderr}`);
@@ -99,6 +100,7 @@ function run(name) {
   const env = {
     E2E: dir, E2E_APP: BIN.app, E2E_PHONE: BIN.phone, E2E_POKE: BIN.poke, KWIN_WAYLAND_NO_PERMISSION_CHECKS: "1", KWIN_SCREENSHOT_NO_PERMISSION_CHECKS: "1", NERVEDECK_HOME: home, RUST_LOG: "info,zbus=warn,tracing=warn", XDG_RUNTIME_DIR: join(dir, "run"), KDE_FULL_SESSION: "",
     XDG_CONFIG_HOME: join(dir, "xdg/config"), XDG_CACHE_HOME: join(dir, "xdg/cache"), XDG_DATA_HOME: join(dir, "xdg/data"),
+    ...scenarios[name].env,
   };
   const box = [
     "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/run", "--tmpfs", "/tmp",

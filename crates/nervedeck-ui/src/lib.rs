@@ -1,0 +1,96 @@
+//! The window's process (`--window`), drawn with GPUI. It owns no data: it asks the engine that started it.
+
+extern crate gpui_kit as gpui;
+
+use std::sync::Arc;
+
+use futures::channel::mpsc::UnboundedReceiver;
+use futures::StreamExt as _;
+use gpui_kit::component::TitleBar;
+use gpui_kit::*;
+use nervedeck_api::client::{self, Engine};
+use nervedeck_api::pipe::{ToEngine, ToWindow};
+use nervedeck_api::Request;
+use serde_json::Value;
+
+mod engine;
+mod frame;
+mod icons;
+mod profiles;
+#[cfg(test)]
+mod tests;
+
+/// `log_panics`: write a panic to the log, before anything here can panic.
+pub fn run(log_panics: fn()) {
+    let Some((engine, from)) = client::connect() else {
+        eprintln!("NerveDeck starts its window by itself: run it without --window");
+        std::process::exit(2);
+    };
+    let _ = log::set_boxed_logger(Box::new(client::Logger(engine.clone())));
+    log::set_max_level(log::LevelFilter::Debug);
+    log_panics();
+
+    let (tx, said) = futures::channel::mpsc::unbounded();
+    let listener = engine.clone();
+    std::thread::Builder::new()
+        .name("nervedeck-engine".into())
+        .spawn(move || listener.listen(from, |message| drop(tx.unbounded_send(message))))
+        .expect("a thread for the engine's messages");
+
+    gpui_kit::application().with_assets(icons::Assets).with_quit_mode(QuitMode::LastWindowClosed).run(move |cx| {
+        gpui_kit::init(cx);
+        frame::init(cx);
+        let sender = engine.clone();
+        engine::connect(cx, move |request, then| sender.ask(request, then));
+        cx.spawn(async move |cx| {
+            if let Err(e) = show(&engine, said, cx).await {
+                log::error!("The window could not be opened: {e:#}");
+                std::process::exit(3);
+            }
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
+}
+
+/// Open the window and pass on what the engine says, until it says to close or is gone.
+async fn show(engine: &Arc<Engine>, mut said: UnboundedReceiver<ToWindow>, cx: &mut AsyncApp) -> anyhow::Result<()> {
+    // First, so the window opens in the right colours.
+    let settings = cx.update(|cx| engine::ask::<String>(Request::GetSettings {}, cx)).await;
+    let settings: Value = settings.ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    let opened = cx.update(|cx| {
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(1280.), px(800.)), cx)),
+            window_min_size: Some(size(px(960.), px(640.))),
+            // Without this KDE puts a title bar of its own above ours.
+            window_decorations: Some(WindowDecorations::Client),
+            // The name of the desktop file: the panel takes the icon from it.
+            app_id: Some("NerveDeck".into()),
+            ..TitleBar::window_options()
+        };
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            window.set_window_title("NerveDeck");
+            cx.new(|cx| frame::Frame::new(&settings, window, cx))
+        })
+    });
+    let (window, frame) = opened.await?;
+    log::info!("The window is open");
+    engine.tell(&ToEngine::Shown)?;
+    while let Some(message) = said.next().await {
+        match message {
+            ToWindow::Event(event) => window.update(cx, |_, window, cx| frame.update(cx, |frame, cx| frame.hear(event, window, cx)))?,
+            ToWindow::Show => {
+                window.update(cx, |_, window, cx| {
+                    cx.activate(true);
+                    window.activate_window();
+                })?;
+                engine.tell(&ToEngine::Shown)?;
+            }
+            // A plugin's own settings page (plan 6.4).
+            ToWindow::OpenPage { title, .. } => log::warn!("The settings page of {title} can't be shown in this window yet"),
+            ToWindow::Close => break,
+            ToWindow::Answer { .. } => {}
+        }
+    }
+    Ok(())
+}

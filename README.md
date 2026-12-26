@@ -115,6 +115,7 @@ NerveDeck/
 │   └── src-tauri/          # The program: the engine with its tray icon, the window (a second process), packaging (Tauri)
 ├── crates/
 │   ├── nervedeck-host/        # The engine: profiles, plugins, phones, devices, menus
+│   ├── nervedeck-ui/          # The new window, drawn with GPUI (NERVEDECK_WINDOW=gpui, Linux, not finished)
 │   ├── nervedeck-api/         # What the window asks the engine and what it is told
 │   ├── nervedeck-core/        # config I/O, plugin registry, action execution
 │   └── nervedeck-input/       # Windows hotkey / raw-input backend
@@ -194,7 +195,7 @@ XWayland.
 
    ```bash
    sudo pacman -S --needed base-devel rustup nodejs npm webkit2gtk-4.1 gtk3 librsvg openssl \
-     systemd-libs
+     systemd-libs libxkbcommon-x11
    rustup default stable
    ```
 
@@ -202,7 +203,7 @@ XWayland.
 
    ```bash
    sudo apt install build-essential libwebkit2gtk-4.1-dev libgtk-3-dev \
-     librsvg2-dev libxdo-dev libssl-dev libudev-dev
+     librsvg2-dev libxdo-dev libssl-dev libudev-dev libxkbcommon-x11-dev
    ```
 
    The tray icon needs a panel that shows such icons (GNOME: with the AppIndicator extension). Without

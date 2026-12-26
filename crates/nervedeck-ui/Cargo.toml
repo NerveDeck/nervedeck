@@ -1,0 +1,23 @@
+[package]
+name        = "nervedeck-ui"
+version.workspace   = true
+edition.workspace   = true
+authors.workspace   = true
+license.workspace   = true
+
+# The window's process, drawn with GPUI (plans/NATIVE_APP_PLAN.md, 6.2). It talks to the engine through
+# `nervedeck-api` and never depends on `nervedeck-host`.
+[dependencies]
+gpui-kit        = "=1.1.0"
+futures         = "0.3"
+anyhow          = { workspace = true }
+base64          = "0.22"
+serde           = { workspace = true }
+serde_json      = { workspace = true }
+log             = { workspace = true }
+nervedeck-api   = { workspace = true }
+nervedeck-core  = { workspace = true }
+nervedeck-icons = { workspace = true }
+
+[dev-dependencies]
+gpui-kit = { version = "=1.1.0", features = ["test-support"] }

@@ -7,6 +7,7 @@ members = [
     "crates/nervedeck-events",
     "crates/nervedeck-api",
     "crates/nervedeck-host",
+    "crates/nervedeck-ui",
     "crates/gpui-trial",
     "app/src-tauri",
 ]
@@ -80,6 +81,8 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.gpui-trial]
 opt-level = 3
+[profile.release.package.nervedeck-ui]
+opt-level = 3
 
 [workspace.dependencies]
 # Core
@@ -138,3 +141,5 @@ nervedeck-input = { path = "crates/nervedeck-input" }
 nervedeck-events = { path = "crates/nervedeck-events" }
 nervedeck-api   = { path = "crates/nervedeck-api" }
 nervedeck-host  = { path = "crates/nervedeck-host" }
+nervedeck-icons = { path = "crates/nervedeck-icons" }
+nervedeck-ui    = { path = "crates/nervedeck-ui" }

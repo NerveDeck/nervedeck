@@ -2,7 +2,7 @@
 //! without touching the desktop: `poke move 100 200 wheel 1 click 100 200 wait 500 key 30`.
 //!
 //! Buttons are `left`, `right` and `middle`; `wheel` counts notches, away from you is positive. Keys are
-//! Linux key codes; `shift+30` holds shift.
+//! Linux key codes; `shift+30` holds shift, `ctrl+30` holds Ctrl.
 use wayland_client::{globals::registry_queue_init, protocol::wl_registry, Connection, Dispatch, QueueHandle};
 use wayland_protocols_plasma::fake_input::client::org_kde_kwin_fake_input::OrgKdeKwinFakeInput as Fake;
 
@@ -86,16 +86,20 @@ fn main() {
             "wait" => go(n!() as u64),
             "key" => {
                 let k = word();
-                let (shift, k) = k.strip_prefix("shift+").map_or((false, k.as_str()), |k| (true, k));
+                let (held, k) = match k.split_once('+') {
+                    Some(("shift", k)) => (Some(42), k),
+                    Some(("ctrl", k)) => (Some(29), k),
+                    _ => (None, k.as_str()),
+                };
                 let k: u32 = k.parse().expect("a key code");
-                if shift {
-                    fake.keyboard_key(42, 1);
+                if let Some(held) = held {
+                    fake.keyboard_key(held, 1);
                 }
                 fake.keyboard_key(k, 1);
                 go(20);
                 fake.keyboard_key(k, 0);
-                if shift {
-                    fake.keyboard_key(42, 0);
+                if let Some(held) = held {
+                    fake.keyboard_key(held, 0);
                 }
                 go(30);
             }

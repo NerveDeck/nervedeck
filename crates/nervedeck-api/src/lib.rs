@@ -195,6 +195,24 @@ pub struct IconImage {
     pub forever: bool,
 }
 
+/// [`Request::GetDeckIndex`]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeckIndex {
+    pub profiles: Vec<ProfileEntry>,
+}
+
+/// A profile in the list, without what is in it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfileEntry {
+    pub id: String,
+    pub name: Option<String>,
+    pub icon: Option<String>,
+    /// The id of its layout ([`Request::GetProfileTypes`]).
+    #[serde(rename = "type")]
+    pub layout: String,
+    pub tags: Vec<String>,
+}
+
 /// What happened, for a window that is open. As JSON: `{ "event": "plugin-connected", "payload": … }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "payload", rename_all = "kebab-case")]

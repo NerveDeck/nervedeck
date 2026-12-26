@@ -72,7 +72,7 @@ const radialLog = () => {
 };
 
 // A mouse that stays plugged in: with none, the desktop takes the pointer from every window between two pokes.
-if (scenarios[process.argv[2]].real) spawn(process.env.E2E_POKE, ["wait", "60000"], { stdio: "ignore" });
+if (scenarios[process.argv[2]].real || scenarios[process.argv[2]].mouse) spawn(process.env.E2E_POKE, ["wait", "60000"], { stdio: "ignore" });
 
 const t = {
   /// The mouse and the keyboard: poke/src/main.rs.

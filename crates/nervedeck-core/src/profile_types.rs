@@ -17,7 +17,7 @@
 
 use std::sync::RwLock;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const KEY: &str = "key";
 pub const DIAL: &str = "dial";
@@ -47,7 +47,7 @@ const RING_KEY_KINDS: &[&str] = &[KEY, DIAL, MULTI, FOLDER, LINK];
 const MAX_CONTROLS: usize = crate::deck::GRID;
 
 /// How a layout's controls are arranged when the rows of its matrix are not the picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
     /// The keys sit on a circle, the first at the top, then clockwise.
@@ -55,7 +55,7 @@ pub enum Shape {
 }
 
 /// One profile type.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfileType {
     pub id: String,
     pub label: String,
@@ -66,7 +66,7 @@ pub struct ProfileType {
     pub grid: Option<[u8; 2]>,
     /// A layout's controls and where they are: a device's as its plugin declared them, or the host's
     /// ring; empty for the types that are no layout.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub matrix: Vec<Vec<Control>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shape: Option<Shape>,

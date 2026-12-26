@@ -53,7 +53,6 @@ jobs:
         with:
           # Only master writes the cache, so pull requests can't evict it (10 GB per repository).
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      # npm ci first: the Rust build embeds Lucide from app/node_modules (build.rs).
       - uses: actions/setup-node@v7
         with:
           node-version: 22
