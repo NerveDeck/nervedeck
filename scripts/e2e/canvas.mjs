@@ -69,4 +69,63 @@ const looks = (appearance) => ({
   },
 });
 
-export const canvas = { canvas_dark: looks("dark"), canvas_light: looks("light") };
+/// What is on the cells of a profile, a folder or a dial, all the way down. The empty ones say nothing.
+const filled = (slices) => Object.fromEntries(slices.flatMap((cell, n) => {
+  if (cell.kind.type === "empty") return [];
+  return [[n, cell.kind.slices ? { ...cell, kind: { ...cell.kind, slices: filled(cell.kind.slices) } } : cell]];
+}));
+
+/// Tiles are moved with the mouse and with the keyboard; the file has the same ones after it, elsewhere.
+const canvas_edit = {
+  env: { NERVEDECK_WINDOW: "gpui" },
+  mouse: true,
+  setup({ write, settings, ...rest }) {
+    settings({ appearance: "dark" });
+    profiles({ write, ...rest });
+  },
+  async steps(t) {
+    await t.menu.next("attach");
+    const red = (colours) => colours["238,17,17"] > 100;
+    const all = () => t.json("deck_profiles.json");
+    const cells = () => filled(all()[2].slices);
+    const saved = (what, test) => t.until(what, () => { try { return test(cells()); } catch { return false; } });
+    const before = all();
+    const was = filled(before[2].slices);
+    t.open();
+    t.poke("move 120 700");
+    await t.shows("first", red);
+    t.poke("click 120 432 move 120 700");
+    await t.shows("plus", red);
+
+    // The first key onto the seventh.
+    const drag = t.poking("move 521 333 down left move 560 360 move 700 420 move 850 505 wait 2500 up left");
+    await t.sleep(300);
+    await t.shows("dragged", red);
+    await drag;
+    await saved("two keys to change places", (now) => now[6].label === "Go live" && now[0].label === "Screenshot");
+    assert.deepEqual(cells(), { ...was, 0: was[6], 6: was[0] }, "with their ids and all that is known of them");
+    // A dial by the display above it, and a key on a dial, which has no place for it.
+    t.poke("drag 529 620 836 749");
+    await saved("two dials to change places", (now) => now[8].id === "tracks" && now[10].id === "sound");
+    t.poke("drag 680 333 836 749");
+    await t.shows("refused", red);
+    assert.deepEqual(cells(), { ...was, 0: was[6], 6: was[0], 8: was[10], 10: was[8] });
+
+    // The menu, by the right button. Then a copy into the folder, and all of it undone.
+    t.poke("press right wait 100");
+    t.poke("move 521 492 press right");
+    await t.shows("menu", red);
+    t.poke(`${ESC} wait 100 key ctrl+46 click 838 333 ${ENTER} key ctrl+47`);
+    await saved("the copy", (now) => now[2].kind.slices[4]?.label === "Play");
+    assert.notEqual(cells()[2].kind.slices[4].id, "Play", "it is another one");
+    await t.shows("copied", red);
+    t.poke("key ctrl+44 key ctrl+44 key ctrl+44");
+    await saved("all to be undone", (now) => now[0].label === "Go live");
+    assert.deepEqual(cells(), was);
+    assert.deepEqual(all().filter((_, n) => n !== 2), before.filter((_, n) => n !== 2), "the others were not touched");
+    const { slices, tags, ...rest } = all()[2];
+    assert.deepEqual([slices.length, tags, rest], [64, [], (({ slices, tags, ...rest }) => rest)(before[2])]);
+  },
+};
+
+export const canvas = { canvas_dark: looks("dark"), canvas_light: looks("light"), canvas_edit };

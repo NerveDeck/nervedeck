@@ -95,9 +95,18 @@ struct Fake {
     held: Vec<(Then, Outcome)>,
     /// The canvases: what each shows, and how often that was said.
     views: HashMap<String, (ViewState, u64)>,
+    /// What it has to say to the window, and whether it keeps that back.
+    news: Vec<Event>,
+    quiet: bool,
+    /// Why nothing can be saved.
+    refuses: Option<String>,
 }
 
 impl Fake {
+    fn profile(&self, id: &str) -> &Value {
+        self.doc["deck_profiles"].as_array().unwrap().iter().find(|profile| profile["id"] == id).unwrap()
+    }
+
     fn view(&mut self, client: &str) -> Value {
         let (state, rev) = self.views.get_mut(client).unwrap();
         *rev += 1;
@@ -114,6 +123,19 @@ impl Fake {
         Ok(match request {
             Request::GetProfileTypes {} => json!(layouts()),
             Request::GetDeckIndex {} => deck::deck_index(&self.doc),
+            Request::GetDeckProfile { id } => self.profile(&id).clone(),
+            Request::SaveDeckProfile { profile } => {
+                if let Some(why) = &self.refuses {
+                    return Err(why.clone());
+                }
+                deck::put_profile(&mut self.doc, profile)?;
+                let clients: Vec<String> = self.views.keys().cloned().collect();
+                for client in clients {
+                    let view = self.view(&client);
+                    self.news.push(Event::DeckPreview { client, view });
+                }
+                Value::Null
+            }
             Request::DeckPreviewOpen { client, profile, container, .. } => {
                 let rev = self.views.get(&client).map_or(0, |(_, rev)| *rev);
                 self.views.insert(client.clone(), (ViewState::open_preview(&self.doc, &profile, container.as_deref()), rev));
@@ -183,7 +205,28 @@ impl Opened {
             })
             .unwrap();
         cx.run_until_parked();
+        while !self.fake.borrow().quiet {
+            let news = std::mem::take(&mut self.fake.borrow_mut().news);
+            if news.is_empty() {
+                break;
+            }
+            cx.update_window(self.window, |_, window, cx| news.into_iter().for_each(|event| self.frame.update(cx, |frame, cx| frame.hear(event, window, cx)))).unwrap();
+            cx.run_until_parked();
+        }
         done
+    }
+
+    /// The items the engine has in a profile, or in the folder or dial at `cell` of it: their cells and labels.
+    fn saved(&self, id: &str, cell: Option<usize>) -> Vec<(usize, String)> {
+        let fake = self.fake.borrow();
+        let profile = fake.profile(id);
+        let cells = cell.map_or(&profile["slices"], |cell| &profile["slices"][cell]["kind"]["slices"]);
+        let label = |(n, cell): (usize, &Value)| (!matches!(cell["kind"]["type"].as_str(), Some("empty" | "back"))).then(|| (n, cell["label"].as_str().unwrap().to_owned()));
+        cells.as_array().unwrap().iter().enumerate().filter_map(label).collect()
+    }
+
+    fn drag(&self, from: impl Into<gpui_kit::ElementId>, to: impl Into<gpui_kit::ElementId>, cx: &mut TestAppContext) {
+        self.doing(cx, |window, cx| window.drag_to(from, to, cx));
     }
 
     fn hear(&self, event: Event, cx: &mut TestAppContext) {
@@ -279,7 +322,8 @@ fn the_window_follows_the_engine(cx: &mut TestAppContext) {
 
     open.fake.borrow_mut().asked.clear();
     open.hear(Event::PluginCatalogChanged, cx);
-    assert_eq!(open.fake.borrow().asked, [Request::GetProfileTypes {}, Request::GetDeckIndex {}], "a plugin may have brought a layout");
+    let asked = [Request::GetProfileTypes {}, Request::GetDeckIndex {}, Request::GetDeckProfile { id: "day".into() }];
+    assert_eq!(open.fake.borrow().asked, asked, "a plugin may have brought a layout, or settings for a tile");
 }
 
 #[gpui_kit::test]
@@ -408,4 +452,211 @@ fn what_is_late_or_of_another_place_is_not_shown(cx: &mut TestAppContext) {
     let view = open.fake.borrow_mut().view(&client);
     open.hear(Event::DeckPreview { client, view }, cx);
     assert_eq!(open.canvas(cx).0, named(&[(3, "Ship, Key")]));
+}
+
+/// Cmd on a Mac.
+fn ctrl(keys: &str) -> String {
+    keys.split(' ').map(|key| format!("{}-{key}", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" })).collect::<Vec<_>>().join(" ")
+}
+
+#[gpui_kit::test]
+fn a_tile_is_dragged_to_another_cell(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    let ids = |open: &Opened| [0, 9, 10].map(|cell| open.fake.borrow().profile("day")["slices"][cell]["id"].clone());
+    open.drag(("cell", 0usize), ("cell", 10usize), cx);
+    assert_eq!(open.saved("day", None), named(&[(1, "More"), (9, "Clip"), (10, "Mute")]));
+    assert_eq!(open.canvas(cx), (named(&[(1, "More, Folder"), (9, "Clip, Key"), (10, "Mute, Key")]), Some(10)));
+    open.drag(("cell", 10usize), ("cell", 9usize), cx);
+    assert_eq!(open.saved("day", None), named(&[(1, "More"), (9, "Mute"), (10, "Clip")]), "onto another one: they change places");
+    assert_eq!(ids(&open)[1..], [json!("Mute"), json!("Clip")], "a plugin knows them by their ids");
+    // An empty cell isn't dragged, and a drag that ends where it began is none.
+    open.fake.borrow_mut().asked.clear();
+    open.drag(("cell", 20usize), ("cell", 9usize), cx);
+    open.drag(("cell", 9usize), ("cell", 9usize), cx);
+    assert_eq!(open.fake.borrow().asked, []);
+
+    // In a folder of a grid Back is moved like the others.
+    open.double_click(("cell", 1), cx);
+    open.drag(("cell", 0usize), ("cell", 1usize), cx);
+    assert_eq!(open.canvas(cx).0, named(&[(0, "Mail, Key"), (1, "Back"), (9, "Chat, Key")]));
+    open.click(("cell", 1usize), cx);
+    assert_eq!(open.canvas(cx).1, Some(1), "and leads out");
+    assert_eq!(open.canvas(cx).0.len(), 3);
+    assert_eq!(open.saved("day", Some(1)), named(&[(0, "Mail"), (9, "Chat")]));
+}
+
+#[gpui_kit::test]
+fn a_tile_goes_only_where_it_fits(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    open.click("plus", cx);
+    let all = open.saved("plus", None);
+    open.fake.borrow_mut().asked.clear();
+    open.drag(("cell", 1usize), ("cell", 9usize), cx);
+    open.drag(("display", 8usize), ("cell", 0usize), cx);
+    assert_eq!((open.saved("plus", None), open.fake.borrow().asked.len()), (all, 0), "a key on a dial, a dial on a key");
+    // By the displays above the dials.
+    open.drag(("display", 8usize), ("display", 9usize), cx);
+    assert_eq!(open.canvas(cx).0, named(&[(1, "Lock, Key"), (2, "Lights, Folder"), (9, "Volume, Dial"), (10, "Hall, Dial")]));
+    // On a device Back is always the first key.
+    open.double_click(("cell", 2), cx);
+    open.drag(("cell", 0usize), ("cell", 1usize), cx);
+    assert_eq!(open.canvas(cx).0, named(&[(0, "Back"), (9, "Desk, Dial")]));
+}
+
+#[gpui_kit::test]
+fn escape_ends_a_drag_and_nothing_else(cx: &mut TestAppContext) {
+    use gpui_kit::{point, px, InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
+    let open = window(cx, json!({}), profiles());
+    open.double_click(("cell", 1), cx);
+    let at = |cell: usize, cx: &mut TestAppContext| open.doing(cx, |window, _| window.find(("cell", cell)).bounds().center());
+    let (from, to) = (at(1, cx), at(5, cx));
+    open.doing(cx, |window, cx| window.dispatch_event(MouseDownEvent { button: MouseButton::Left, position: from, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }.to_platform_input(), cx));
+    for position in [point(from.x + px(20.), from.y), to] {
+        open.doing(cx, |window, cx| window.dispatch_event(MouseMoveEvent { position, pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() }.to_platform_input(), cx));
+    }
+    assert!(cx.update(|cx| cx.has_active_drag()));
+    open.press("escape", cx);
+    assert!(!cx.update(|cx| cx.has_active_drag()));
+    open.doing(cx, |window, cx| window.dispatch_event(MouseUpEvent { button: MouseButton::Left, position: to, modifiers: Modifiers::default(), click_count: 1 }.to_platform_input(), cx));
+    assert_eq!(open.canvas(cx).0, named(&[(0, "Back"), (1, "Mail, Key"), (9, "Chat, Key")]), "still in the folder, and nothing moved");
+}
+
+#[gpui_kit::test]
+fn tiles_are_copied_moved_and_removed_with_the_keyboard(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    open.click(("cell", 0usize), cx);
+    open.press(&ctrl("c v"), cx);
+    assert_eq!(open.canvas(cx), (named(&[(0, "Mute, Key"), (1, "More, Folder"), (2, "Mute, Key"), (9, "Clip, Key")]), Some(2)), "in the first free cell");
+    open.press("right", cx);
+    open.press(&ctrl("v"), cx);
+    assert_eq!(open.canvas(cx).1, Some(3), "in the free cell that is selected");
+    open.press("delete", cx);
+    assert_eq!((open.saved("day", None).len(), open.canvas(cx).1), (4, Some(3)));
+    open.press("delete backspace", cx);
+    assert_eq!(open.saved("day", None).len(), 4, "there is nothing more in it");
+    open.press("left", cx);
+    open.press(&ctrl("right down"), cx);
+    assert_eq!((open.saved("day", None), open.canvas(cx).1), (named(&[(0, "Mute"), (1, "More"), (9, "Clip"), (11, "Mute")]), Some(11)));
+    open.press(&ctrl("d"), cx);
+    assert_eq!(open.canvas(cx).1, Some(2));
+    let ids: std::collections::HashSet<_> = [0, 2, 11].map(|cell| open.fake.borrow().profile("day")["slices"][cell]["id"].to_string()).into();
+    assert_eq!(ids.len(), 3, "each its own");
+
+    // Into another profile and into a folder there; what the place doesn't take is refused.
+    open.click(("cell", 1usize), cx);
+    open.press(&ctrl("x"), cx);
+    assert_eq!(open.saved("day", None), named(&[(0, "Mute"), (2, "Mute"), (9, "Clip"), (11, "Mute")]));
+    open.click("plus", cx);
+    open.click(("cell", 5usize), cx);
+    open.press(&ctrl("v"), cx);
+    assert_eq!(open.canvas(cx).0[2], (5, "More, Folder".into()));
+    open.press("enter", cx);
+    let inside = open.canvas(cx);
+    open.press(&ctrl("v"), cx);
+    assert_eq!(open.canvas(cx), inside, "no folder in a folder");
+    open.press("escape", cx);
+    open.click(("cell", 8usize), cx);
+    open.press(&ctrl("c"), cx);
+    open.double_click(("cell", 10), cx);
+    open.press(&ctrl("v"), cx);
+    assert_eq!(open.canvas(cx), (named(&[(0, "Hall, Dial"), (1, "Attic, Dial"), (2, "Volume, Dial")]), Some(2)), "a dial's action, on a dial with several");
+    assert_eq!(open.saved("plus", Some(10)), named(&[(0, "Hall"), (1, "Attic"), (2, "Volume")]));
+}
+
+#[gpui_kit::test]
+fn the_menu_is_about_the_tile_under_the_mouse(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    assert_eq!(open.canvas(cx).1, Some(0));
+    open.doing(cx, |window, cx| window.right_click(("cell", 9usize), cx));
+    assert_eq!(open.canvas(cx).1, Some(9));
+    open.press("up enter", cx);
+    assert_eq!(open.saved("day", None), named(&[(0, "Mute"), (1, "More")]), "the last entry is Delete");
+    open.press(&ctrl("z"), cx);
+    assert_eq!(open.saved("day", None).len(), 3, "the canvas has the keyboard again");
+}
+
+#[gpui_kit::test]
+fn edits_are_undone_where_they_were_done(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    let before = open.saved("day", None);
+    // A folder is copied and something in the copy removed.
+    open.click(("cell", 1usize), cx);
+    open.press(&format!("{} enter delete", ctrl("d")), cx);
+    assert_eq!((open.saved("day", None).len(), open.saved("day", Some(2))), (4, named(&[(9, "Chat")])));
+    open.press("escape", cx);
+    open.click("undo", cx);
+    assert_eq!(open.canvas(cx), (named(&[(0, "Back"), (1, "Mail, Key"), (9, "Chat, Key")]), Some(1)), "in the folder");
+    open.press(&ctrl("z"), cx);
+    assert_eq!((open.saved("day", None), open.canvas(cx).1), (before.clone(), Some(1)), "and out of it with the folder itself");
+    open.press(&ctrl("z"), cx);
+    assert_eq!(open.saved("day", None), before);
+    open.press(&ctrl("shift-z"), cx);
+    open.click("redo", cx);
+    assert_eq!((open.saved("day", Some(2)), open.canvas(cx).0), (named(&[(9, "Chat")]), named(&[(0, "Back"), (9, "Chat, Key")])));
+
+    // Each profile has its own way back, and so has a text field.
+    open.click("code", cx);
+    open.press(&ctrl("z"), cx);
+    assert_eq!(open.saved("day", None).len(), 4);
+    open.click("day", cx);
+    open.click("search", cx);
+    open.doing(cx, |window, cx| window.input("mo", cx));
+    open.press(&ctrl("z"), cx);
+    open.press(&ctrl("z"), cx);
+    assert_eq!((open.saved("day", Some(2)), open.canvas(cx).0.len()), (named(&[(9, "Chat")]), 4), "that was the text, and then nothing");
+    // Also when nothing in particular has the keyboard.
+    open.press(&ctrl("2 1 z"), cx);
+    assert_eq!(open.saved("day", Some(2)), named(&[(1, "Mail"), (9, "Chat")]));
+}
+
+#[gpui_kit::test]
+fn what_can_not_be_saved_is_not_lost(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    let shown = |cx: &mut TestAppContext| open.doing(cx, |window, _| window.try_find("save").is_some());
+    let mute = |cells: &[(usize, String)]| cells.iter().filter(|(_, name)| name.starts_with("Mute")).count();
+    open.fake.borrow_mut().refuses = Some("The disk is full.".into());
+    open.click(("cell", 0usize), cx);
+    open.press(&ctrl("d"), cx);
+    assert!(shown(cx) && mute(&open.saved("day", None)) == 1);
+    open.click("code", cx);
+    assert!(!shown(cx), "it is about the other one");
+    open.click("day", cx);
+    open.click("save", cx);
+    assert!(shown(cx) && mute(&open.saved("day", None)) == 1);
+    open.fake.borrow_mut().refuses = None;
+    open.click("save", cx);
+    assert!(!shown(cx) && mute(&open.saved("day", None)) == 2);
+
+    // A folder the engine hasn't got can't be shown before it has.
+    open.fake.borrow_mut().refuses = Some("The disk is full.".into());
+    open.click(("cell", 1usize), cx);
+    open.press(&format!("{} enter", ctrl("d")), cx);
+    open.fake.borrow_mut().refuses = None;
+    open.click("save", cx);
+    assert_eq!(open.canvas(cx), (named(&[(0, "Back"), (1, "Mail, Key"), (9, "Chat, Key")]), Some(1)));
+    open.press("escape", cx);
+    open.click(("cell", 2usize), cx);
+
+    // By itself, once something else could be saved.
+    open.fake.borrow_mut().refuses = Some("The disk is full.".into());
+    open.press("delete", cx);
+    open.click("code", cx);
+    open.fake.borrow_mut().refuses = None;
+    open.click(("cell", 3usize), cx);
+    open.press(&ctrl("d"), cx);
+    assert_eq!((open.saved("code", None).len(), mute(&open.saved("day", None))), (2, 1));
+}
+
+#[gpui_kit::test]
+fn a_quick_hand_is_ahead_of_the_picture(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    open.click(("cell", 1usize), cx);
+    open.fake.borrow_mut().quiet = true;
+    // The folder is moved and opened before the engine has said that it moved.
+    open.press(&ctrl("right"), cx);
+    open.press("enter", cx);
+    open.fake.borrow_mut().quiet = false;
+    assert_eq!(open.canvas(cx), (named(&[(0, "Back"), (1, "Mail, Key"), (9, "Chat, Key")]), Some(1)));
+    open.press("escape", cx);
+    assert_eq!(open.canvas(cx), (named(&[(0, "Mute, Key"), (2, "More, Folder"), (9, "Clip, Key")]), Some(2)));
 }

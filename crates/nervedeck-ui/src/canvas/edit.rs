@@ -1,0 +1,311 @@
+//! Editing on the canvas. The document says what is on a cell and what may be done with it; what is drawn follows
+//! when the engine has the edit.
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::notification::{Notification, NotificationType};
+use gpui_kit::component::{h_flex, ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use nervedeck_api::Request;
+use serde_json::Value;
+
+use super::Canvas;
+use crate::arrange::Dir;
+use crate::cells::{self, Change, Place, Refused};
+use crate::document::Document;
+use crate::engine::ask;
+use crate::tile;
+
+actions!(canvas, [Enter, Cut, Copy, Paste, Duplicate, Remove, Undo, Redo]);
+
+/// The canvas's keys are its own only while it has the keyboard, so a text field keeps its Copy and Delete.
+pub const KEYS: &str = "Canvas";
+
+pub fn init(cx: &mut App) {
+    let on_canvas = Some(KEYS);
+    // A text field has its own Undo. Without a context these would come before it.
+    let elsewhere = Some("!Input");
+    cx.bind_keys([
+        KeyBinding::new("enter", Enter, on_canvas),
+        shortcut("cmd-x", "ctrl-x", Cut, on_canvas),
+        shortcut("cmd-c", "ctrl-c", Copy, on_canvas),
+        shortcut("cmd-v", "ctrl-v", Paste, on_canvas),
+        shortcut("cmd-d", "ctrl-d", Duplicate, on_canvas),
+        KeyBinding::new("backspace", Remove, on_canvas),
+        KeyBinding::new("delete", Remove, on_canvas),
+        shortcut("cmd-z", "ctrl-z", Undo, elsewhere),
+        shortcut("cmd-shift-z", "ctrl-y", Redo, elsewhere),
+        shortcut("cmd-shift-z", "ctrl-shift-z", Redo, elsewhere),
+    ]);
+}
+
+pub fn shortcut(mac: &'static str, others: &'static str, action: impl Action, context: Option<&str>) -> KeyBinding {
+    KeyBinding::new(if cfg!(target_os = "macos") { mac } else { others }, action, context)
+}
+
+/// What is being dragged, to know it again where it is dropped.
+#[derive(Clone, PartialEq)]
+pub(super) struct Dragged {
+    profile: String,
+    container: Option<String>,
+    cell: usize,
+    id: String,
+}
+
+impl Canvas {
+    fn document(&self) -> Option<&Document> {
+        self.documents.get(&self.open.as_ref()?.id)
+    }
+
+    /// The cells that are open, to edit.
+    pub(super) fn place(&self) -> Option<Place<'_>> {
+        Place::at(self.document()?.profile(), &self.path, &self.open.as_ref()?.layout)
+    }
+
+    fn item(&self) -> Option<&Value> {
+        self.place()?.item(self.at?)
+    }
+
+    /// Read the open profile. One the engine doesn't have as it is here is saved instead.
+    pub(super) fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.open.as_ref().map(|open| open.id.clone()) else { return };
+        let document = self.documents.get(&id);
+        if document.is_some_and(|document| document.problem().is_some()) {
+            return self.save(&id, window, cx);
+        }
+        let sent = document.map(Document::sent);
+        let answer = ask::<Value>(Request::GetDeckProfile { id: id.clone() }, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            this.update_in(cx, |this, window, cx| match answer {
+                Ok(profile) => {
+                    match (this.documents.get_mut(&id), sent) {
+                        (Some(document), Some(sent)) => document.refresh(profile, sent),
+                        (Some(_), None) => return,
+                        (None, _) => drop(this.documents.insert(id, Document::new(profile))),
+                    }
+                    this.settle(window, cx);
+                }
+                Err(e) => window.push_notification((NotificationType::Error, SharedString::from(e)), cx),
+            })
+        })
+        .detach();
+    }
+
+    /// Out of what isn't there any more, and on to a cell to start at.
+    pub(super) fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.document() else { return };
+        let there = (0..=self.path.len()).rev().find(|depth| cells::along(document.profile(), &self.path[..*depth]).is_some());
+        if there.is_some_and(|depth| depth < self.path.len()) {
+            self.path.truncate(there.unwrap_or_default());
+            self.at = None;
+            self.point(window, cx);
+        }
+        if self.at.is_none() {
+            self.at = self.place().and_then(|place| place.first());
+        }
+        cx.notify();
+    }
+
+    fn save(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.documents.get_mut(id) else { return };
+        let (number, profile) = document.send();
+        let answer = ask::<()>(Request::SaveDeckProfile { profile }, cx);
+        let id = id.to_owned();
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            this.update_in(cx, |this, window, cx| {
+                let saved = answer.is_ok();
+                let failed = this.documents.get_mut(&id).is_some_and(|document| document.answer(number, answer));
+                if failed {
+                    window.push_notification((NotificationType::Error, "The last change isn't saved."), cx);
+                }
+                if saved {
+                    // Whatever kept another one from being saved may be over.
+                    let others: Vec<_> = this.documents.iter().filter(|(_, document)| document.problem().is_some()).map(|(id, _)| id.clone()).collect();
+                    others.iter().for_each(|id| this.save(id, window, cx));
+                    if this.view().is_none() {
+                        // The engine was asked for a folder it hadn't got.
+                        this.asked = None;
+                        this.point(window, cx);
+                    }
+                }
+                cx.notify();
+            })
+        })
+        .detach();
+    }
+
+    /// Do the edit, and select `to`.
+    fn change(&mut self, to: usize, change: Result<Change, Refused>, window: &mut Window, cx: &mut Context<Self>) {
+        let change = match change {
+            Ok(change) => change,
+            // One at a time.
+            Err(why) => return window.push_notification(Notification::info(why).id::<Refused>(), cx),
+        };
+        let Some(id) = self.open.as_ref().map(|open| open.id.clone()) else { return };
+        let Some(document) = self.documents.get_mut(&id) else { return };
+        document.edit(&self.path, change, self.at.unwrap_or(to), to);
+        self.save(&id, window, cx);
+        self.select(to, cx);
+    }
+
+    pub(super) fn move_to(&mut self, dir: Dir, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(at), Some(place)) = (self.at, self.place()) else { return };
+        if place.item(at).is_none() && !place.is_back(at) {
+            return;
+        }
+        let Some(to) = self.arrangement().next(at, dir).filter(|_| self.view().is_some()) else { return };
+        let swapped = place.swap(at, to);
+        self.change(to, swapped, window, cx);
+    }
+
+    pub(super) fn copy(&mut self, _: &Copy, _: &mut Window, _: &mut Context<Self>) {
+        if let Some(item) = self.item().cloned() {
+            self.clipboard = Some(item);
+        }
+    }
+
+    pub(super) fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        self.copy(&Copy, window, cx);
+        self.remove(&Remove, window, cx);
+    }
+
+    pub(super) fn remove(&mut self, _: &Remove, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.at.filter(|_| self.item().is_some()) else { return };
+        self.change(at, Ok(vec![(at, cells::empty())]), window, cx);
+    }
+
+    pub(super) fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(item) = self.clipboard.clone() {
+            self.put(&item, window, cx);
+        }
+    }
+
+    pub(super) fn duplicate(&mut self, _: &Duplicate, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(item) = self.item().cloned() {
+            self.put(&item, window, cx);
+        }
+    }
+
+    fn put(&mut self, item: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(at), Some(place)) = (self.at, self.place()) else { return };
+        match place.put(at, item) {
+            Ok((to, change)) => self.change(to, Ok(change), window, cx),
+            Err(why) => self.change(at, Err(why), window, cx),
+        }
+    }
+
+    /// Undo the last edit or do it again, and go where it was.
+    pub fn step(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.open.as_ref().map(|open| open.id.clone()) else { return };
+        let Some((path, at)) = self.documents.get_mut(&id).and_then(|document| if back { document.undo() } else { document.redo() }) else { return };
+        // Before the engine is asked to show a folder that is only there again now.
+        self.save(&id, window, cx);
+        (self.path, self.at) = (path, Some(at));
+        self.point(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn dragged(&self, cell: usize) -> Option<Dragged> {
+        let place = self.place()?;
+        let id = place.item(cell).or_else(|| place.back(cell))?["id"].as_str()?.to_owned();
+        Some(Dragged { profile: self.open.as_ref()?.id.clone(), container: self.path.last().map(|inside| inside.id.clone()), cell, id })
+    }
+
+    /// Whether it can be let go over `cell`.
+    pub(super) fn takes(&self, dragged: &Dragged, cell: usize) -> bool {
+        dragged.cell != cell && self.place().is_some_and(|place| place.fits(dragged.cell, cell).is_ok())
+    }
+
+    pub(super) fn drop_on(&mut self, dragged: &Dragged, cell: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // Something else may be open by now, or in its place.
+        if dragged.cell == cell || self.dragged(dragged.cell).as_ref() != Some(dragged) {
+            return;
+        }
+        let Some(swapped) = self.place().map(|place| place.swap(dragged.cell, cell)) else { return };
+        self.change(cell, swapped, window, cx);
+    }
+
+    pub(super) fn menu(&self, menu: PopupMenu) -> PopupMenu {
+        let (item, place) = (self.item(), self.place());
+        let back = self.at.zip(place).is_some_and(|(at, place)| place.is_back(at));
+        let nothing = item.is_none();
+        let entry = |name: &'static str, icon, action: Box<dyn Action>| PopupMenuItem::new(name).icon(tile::lucide(icon)).action(action);
+        menu.action_context(self.keys.clone())
+            .when(back, |menu| menu.item(entry("Go back", "arrow-left", Box::new(Enter))).separator())
+            .when(item.is_some_and(cells::opens), |menu| menu.item(entry("Open", "folder-open", Box::new(Enter))).separator())
+            .item(entry("Cut", "scissors", Box::new(Cut)).disabled(nothing))
+            .item(entry("Copy", "copy", Box::new(Copy)).disabled(nothing))
+            .item(entry("Paste", "clipboard-paste", Box::new(Paste)).disabled(self.clipboard.is_none()))
+            .item(entry("Duplicate", "copy-plus", Box::new(Duplicate)).disabled(nothing))
+            .separator()
+            .item(entry("Delete", "trash-2", Box::new(Remove)).disabled(nothing).danger())
+    }
+
+    /// At the end of the header: whether everything is saved, and the way back.
+    pub(super) fn tools(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let document = self.document();
+        let step = |id: &'static str, name: &'static str, icon, action: &dyn Action, can: bool, back: bool, cx: &mut Context<Self>| {
+            let click = cx.listener(move |this, _: &ClickEvent, window: &mut Window, cx| {
+                this.keys.focus(window, cx);
+                this.step(back, window, cx);
+            });
+            Button::new(id).ghost().small().icon(tile::lucide(icon)).accessibility_label(name).tooltip_with_action(name, action, None).disabled(!can).on_click(click)
+        };
+        let problem = document.and_then(Document::problem).map(|why| {
+            let again = cx.listener(|this, _: &ClickEvent, window: &mut Window, cx| {
+                this.keys.focus(window, cx);
+                if let Some(id) = this.open.as_ref().map(|open| open.id.clone()) {
+                    this.save(&id, window, cx);
+                }
+            });
+            h_flex()
+                .min_w_0()
+                .gap_2()
+                .text_sm()
+                .child(div().min_w_0().truncate().text_color(cx.theme().danger).child(format!("Not saved: {why}")))
+                .child(Button::new("save").outline().small().label("Try again").on_click(again))
+        });
+        h_flex()
+            .ml_auto()
+            .min_w_0()
+            .gap_1()
+            .children(problem)
+            .child(step("undo", "Undo", "undo-2", &Undo, document.is_some_and(Document::can_undo), true, cx))
+            .child(step("redo", "Redo", "redo-2", &Redo, document.is_some_and(Document::can_redo), false, cx))
+    }
+
+    /// What hangs on the mouse while a tile is dragged.
+    pub(super) fn ghost(&mut self, cell: usize, side: f32, round: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.dragging = Some(cell);
+        let content = self.tile_of(cell).map(|tile| tile::key(tile, side, round, &self.pictures, window, cx));
+        let theme = cx.theme();
+        div()
+            .size(px(side))
+            .map(|key| if round { key.rounded_full() } else { key.rounded(tile::corners(side)) })
+            .bg(theme.secondary)
+            .border_1()
+            .border_color(theme.primary)
+            .shadow_lg()
+            // It is drawn outside of everything that says these.
+            .text_color(theme.foreground)
+            .font_family(theme.font_family.clone())
+            .children(content)
+    }
+}
+
+/// See [`Canvas::ghost`].
+pub(super) struct Ghost {
+    pub canvas: Entity<Canvas>,
+    pub cell: usize,
+    pub side: f32,
+    pub round: bool,
+}
+
+impl Render for Ghost {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.canvas.clone().update(cx, |canvas, cx| canvas.ghost(self.cell, self.side, self.round, window, cx))
+    }
+}

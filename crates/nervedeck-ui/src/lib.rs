@@ -15,6 +15,8 @@ use serde_json::Value;
 
 mod arrange;
 mod canvas;
+mod cells;
+mod document;
 mod engine;
 mod frame;
 mod icons;

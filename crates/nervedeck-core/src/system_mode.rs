@@ -188,7 +188,9 @@ mod tests {
     #[test]
     fn the_system_says_its_mode() {
         let (tx, rx) = std::sync::mpsc::channel();
-        super::watch(move |dark| drop(tx.send(dark)));
+        super::watch(move |dark| {
+            let _ = tx.send(dark);
+        });
         let dark = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("no answer");
         println!("the system is {}", if dark { "dark" } else { "light" });
     }

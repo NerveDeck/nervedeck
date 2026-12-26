@@ -77,6 +77,8 @@ if (scenarios[process.argv[2]].real || scenarios[process.argv[2]].mouse) spawn(p
 const t = {
   /// The mouse and the keyboard: poke/src/main.rs.
   poke: (what) => execFileSync(process.env.E2E_POKE, what.split(" ")),
+  /// The same while the scenario goes on; to wait for its end. When it ends it lets go of every button.
+  poking: (what) => new Promise((done) => spawn(process.env.E2E_POKE, what.split(" "), { stdio: "ignore" }).on("exit", done)),
   /// The window a menu is opened over, once it is there.
   async under(...args) {
     const child = spawn("python3", [join(import.meta.dirname, "under.py"), ...args], { stdio: ["ignore", log, log], env: { ...process.env, GDK_BACKEND: "wayland" } });

@@ -8,6 +8,7 @@ use gpui_kit::*;
 use nervedeck_api::Event;
 use serde_json::Value;
 
+use crate::canvas::edit::{self, shortcut, Redo, Undo};
 use crate::profiles::Profiles;
 
 actions!(nervedeck, [ShowProfiles, ShowDevices, ShowPlugins]);
@@ -23,11 +24,10 @@ enum Page {
 const TABS: [(Page, &str); 3] = [(Page::Profiles, "Profiles"), (Page::Devices, "Devices"), (Page::Plugins, "Plugins")];
 
 pub fn init(cx: &mut App) {
-    #[cfg(target_os = "macos")]
-    let [profiles, devices, plugins] = ["cmd-1", "cmd-2", "cmd-3"];
-    #[cfg(not(target_os = "macos"))]
-    let [profiles, devices, plugins] = ["ctrl-1", "ctrl-2", "ctrl-3"];
-    cx.bind_keys([KeyBinding::new(profiles, ShowProfiles, None), KeyBinding::new(devices, ShowDevices, None), KeyBinding::new(plugins, ShowPlugins, None)]);
+    edit::init(cx);
+    // At the top it would be over the buttons there.
+    Theme::global_mut(cx).notification.placement = Anchor::BottomRight;
+    cx.bind_keys([shortcut("cmd-1", "ctrl-1", ShowProfiles, None), shortcut("cmd-2", "ctrl-2", ShowDevices, None), shortcut("cmd-3", "ctrl-3", ShowPlugins, None)]);
 }
 
 pub struct Frame {
@@ -74,6 +74,14 @@ impl Frame {
         }
     }
 
+    /// Undo or redo, wherever the keyboard is on the page: a text field has its own.
+    fn step(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Profiles {
+            let canvas = self.profiles.read(cx).canvas().clone();
+            canvas.update(cx, |canvas, cx| canvas.step(back, window, cx));
+        }
+    }
+
     fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.page = page;
         let canvas = self.profiles.read(cx).canvas().clone();
@@ -113,10 +121,13 @@ impl Render for Frame {
         v_flex()
             .id("nervedeck")
             .size_full()
+            .key_context("NerveDeck")
             .track_focus(&self.focus)
             .on_action(cx.listener(|frame, _: &ShowProfiles, window, cx| frame.go(Page::Profiles, window, cx)))
             .on_action(cx.listener(|frame, _: &ShowDevices, window, cx| frame.go(Page::Devices, window, cx)))
             .on_action(cx.listener(|frame, _: &ShowPlugins, window, cx| frame.go(Page::Plugins, window, cx)))
+            .on_action(cx.listener(|frame, _: &Undo, window, cx| frame.step(true, window, cx)))
+            .on_action(cx.listener(|frame, _: &Redo, window, cx| frame.step(false, window, cx)))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(TitleBar::new().child(h_flex().w_full().pr_2().justify_between().child(tabs).child(settings)))

@@ -7,7 +7,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Siza
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::{DeckIndex, ProfileEntry, Request};
-use nervedeck_core::profile_types::ProfileType;
+use nervedeck_core::profile_types::{self, ProfileType};
 
 use crate::canvas::{Canvas, Open};
 use crate::engine::ask;
@@ -88,7 +88,7 @@ impl Profiles {
             id: profile.id.clone(),
             name: name_of(profile),
             layout_name: SharedString::from(layout_of(&self.types, profile).to_owned()),
-            layout: self.types.iter().find(|t| t.id == profile.layout).cloned(),
+            layout: self.types.iter().find(|t| t.id == profile.layout).cloned().or_else(|| profile_types::get(profile_types::GRID_TYPE)).expect("the grid type exists"),
         });
         self.canvas.update(cx, |canvas, cx| canvas.show(open, window, cx));
     }

@@ -104,16 +104,21 @@ fn profiles_mut(doc: &mut Value) -> &mut Vec<Value> {
     doc["deck_profiles"].as_array_mut().unwrap()
 }
 
-/// Replace the profile with the same id, or append it. Its type and tags are put in order, and one
-/// that doesn't say whether it shows titles gets its type's start.
+/// As a profile is saved: its type and tags in order, and one that doesn't say whether it shows titles
+/// gets its type's start.
+pub fn tidy(profile: &mut Value) {
+    profile["type"] = json!(profile_type(profile));
+    profile["tags"] = json!(clean_tags(&profile["tags"]));
+    if profile["show_labels"].is_null() && crate::profile_types::starts_with_titles(profile_type(profile)) {
+        profile["show_labels"] = json!(true);
+    }
+}
+
+/// Replace the profile with the same id, or append it, tidied.
 pub fn put_profile(doc: &mut Value, mut profile: Value) -> Result<(), String> {
     let id = profile["id"].as_str().filter(|id| !id.is_empty()).ok_or("deck profile needs an id")?.to_owned();
     check_folder_depth(&profile)?;
-    profile["type"] = json!(profile_type(&profile));
-    profile["tags"] = json!(clean_tags(&profile["tags"]));
-    if profile["show_labels"].is_null() && crate::profile_types::starts_with_titles(profile_type(&profile)) {
-        profile["show_labels"] = json!(true);
-    }
+    tidy(&mut profile);
     let list = profiles_mut(doc);
     match list.iter_mut().find(|p| p["id"].as_str() == Some(&id)) {
         Some(p) => *p = profile,
