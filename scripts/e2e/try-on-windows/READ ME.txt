@@ -13,10 +13,13 @@ Please try (Ctrl+Alt+Space opens the menu)
   [ ] A quick flick and click runs the right action; so does 1 to 8
   [ ] Esc, right click and a click far outside close it
   [ ] A folder opens in place, and the middle or the top goes back
+  [ ] In Profiles, put a dial (such as the volume) in the free slot: the wheel turns it, the middle button presses it, its value shows
+  [ ] Make a second radial profile and a key that opens it: it opens in place
+  [ ] With a phone or Stream Deck connected: it keeps its profile when the menu opens
   [ ] Typing still goes to the app underneath, also right after an action that pastes or types
   [ ] Devices > Radial Menu: set Mode to "Hold to open". Hold the shortcut, move, let go
   [ ] Over a full-screen game or video
   [ ] In Task Manager, end "radial.exe" while the menu is open: typing works again at once, and the menu comes back
 
-If something is wrong, keep these two folders: data\logs and data\plugins\com.nervedeck.radial\logs.
+If something is wrong, keep these two folders: data\logs and data\plugins\oa-com-nervedeck-radial\logs.
 To remove it all: quit it from the tray icon and delete this folder.
