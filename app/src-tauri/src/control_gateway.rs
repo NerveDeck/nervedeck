@@ -21,7 +21,6 @@ use nervedeck_link_noise::StaticKey;
 use nervedeck_link_protocol::{Command, Features};
 use log::info;
 use serde::Serialize;
-use tauri::Emitter;
 use tokio::sync::oneshot;
 
 use crate::plugin_host::ControlBus;
@@ -36,16 +35,15 @@ pub fn enabled_in(settings: &serde_json::Value) -> bool {
 }
 
 /// Settings were saved: start or stop the gateway to match (once the services run).
-pub fn apply_settings(app: &tauri::AppHandle, settings: &serde_json::Value) {
+pub fn apply_settings(app: &crate::host::Host, settings: &serde_json::Value) {
     if crate::services_started() {
         set_running(app, enabled_in(settings));
     }
 }
 
 /// Start the gateway on 0.0.0.0, or stop it (closing every connection). Idempotent.
-pub fn set_running(app: &tauri::AppHandle, on: bool) {
-    use tauri::Manager;
-    let state = app.state::<crate::GatewayState>();
+pub fn set_running(app: &crate::host::Host, on: bool) {
+    let state = &app.gateway;
     let mut run = state.run.lock().unwrap();
     if on == run.stop.is_some() {
         return;
@@ -83,8 +81,8 @@ pub fn set_running(app: &tauri::AppHandle, on: bool) {
     }
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
     let app_handle = app.clone();
-    let bus = Arc::clone(&*app.state::<ControlBus>());
-    let clients = Arc::clone(&*app.state::<Arc<WebClients>>());
+    let bus = Arc::clone(&app.bus);
+    let clients = Arc::clone(&app.clients);
     let spawned = std::thread::Builder::new().name("nervedeck-control-gw".into()).spawn(move || {
         // Dropping the runtime when serve returns ends every open connection too.
         if let Some(rt) = crate::service_runtime("nervedeck-control-gw") {
@@ -163,7 +161,7 @@ fn machine_id() -> String {
 
 /// The link's backend: what the host crate asks of this app.
 struct AppBackend {
-    app: tauri::AppHandle,
+    app: crate::host::Host,
     bus: ControlBus,
     clients: Arc<WebClients>,
 }
@@ -195,8 +193,7 @@ impl LinkBackend for AppBackend {
     /// The default route's address first, then any VPN or overlay one: a phone paired at home can
     /// still connect over Tailscale, ZeroTier, Hamachi, … later.
     fn reach_urls(&self) -> Vec<String> {
-        use tauri::Manager;
-        let (port, running) = self.app.try_state::<crate::GatewayState>().map_or((0, false), |gw| gw.status());
+        let (port, running) = self.app.gateway.status();
         if running { crate::reach::ws_urls(port) } else { Vec::new() }
     }
 
@@ -210,8 +207,7 @@ impl LinkBackend for AppBackend {
 
     fn begin_pairing(&self, req: &PairRequest) -> Result<oneshot::Receiver<PairDecision>, String> {
         let rx = self.clients.register_pending(&req.client_id, &req.label, req.peer, req.code.as_deref()).map_err(str::to_owned)?;
-        let _ = self.app.emit_to(
-            tauri::EventTarget::labeled("main"),
+        self.app.to_window(
             "web-client-pending",
             WebClientPending {
                 client_id: req.client_id.clone(),

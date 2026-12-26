@@ -14,11 +14,10 @@ use std::sync::{Arc, Mutex};
 use nervedeck_core::deck_view::{self, AsDeck, Deck, DeckView, Effect, Intent, ProcessedProfile, SliceRuntime, ViewState};
 use log::warn;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager};
+use crate::host::Host;
 
 use crate::plugin_host::StateCache;
-use crate::web_clients::{self, WebClients};
-use crate::ProfileStore;
+use crate::web_clients;
 
 #[derive(Default)]
 pub struct DeckViews {
@@ -253,12 +252,8 @@ impl Live for Cache<'_> {
     }
 }
 
-fn runtime(app: &AppHandle) -> Cache<'_> {
-    Cache(app.state::<StateCache>().inner())
-}
-
-fn views(app: &AppHandle) -> tauri::State<'_, Arc<DeckViews>> {
-    app.state::<Arc<DeckViews>>()
+fn runtime(app: &Host) -> Cache<'_> {
+    Cache(&app.states)
 }
 
 
@@ -320,8 +315,8 @@ fn asset_frames(assets: &[nervedeck_link_protocol::binary::Asset]) -> Vec<Vec<u8
 }
 
 /// The device announced (or did not) `icon_atlas` for its new connection.
-pub fn set_atlas(app: &AppHandle, device: &str, on: bool) {
-    let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
+pub fn set_atlas(app: &Host, device: &str, on: bool) {
+    let views = &app.views;
     let mut inner = views.inner.lock().unwrap();
     if on {
         inner.atlas.insert(device.to_owned());
@@ -331,7 +326,7 @@ pub fn set_atlas(app: &AppHandle, device: &str, on: bool) {
 }
 
 /// Send an event of the deck view; with the images it names as one frame when it has any.
-fn send(app: &AppHandle, device: &str, event: &str, (payload, assets): (Value, Vec<nervedeck_link_protocol::binary::Asset>)) {
+fn send(app: &Host, device: &str, event: &str, (payload, assets): (Value, Vec<nervedeck_link_protocol::binary::Asset>)) {
     // A device a plugin brought gets it as a `device_event` frame, the images inside it.
     if crate::plugin_devices::owner(app, device).is_some() {
         crate::plugin_devices::send_event(app, device, event, payload, assets.into_iter().map(|a| (a.name, a.bytes)).collect());
@@ -339,7 +334,7 @@ fn send(app: &AppHandle, device: &str, event: &str, (payload, assets): (Value, V
     }
     let frame = json!({ "event": event, "payload": payload }).to_string();
     log::debug!("deck view: {event} to {device}: {} B + images {:?}", frame.len(), assets.iter().map(|a| a.name.as_str()).collect::<Vec<_>>());
-    let clients = app.state::<Arc<WebClients>>();
+    let clients = &app.clients;
     match (assets.is_empty(), nervedeck_link_protocol::binary::event_with_assets(&frame, &assets)) {
         (false, Some(bundle)) => clients.send_bytes_to(device, &bundle),
         _ => clients.send_to(device, &frame),
@@ -349,7 +344,7 @@ fn send(app: &AppHandle, device: &str, event: &str, (payload, assets): (Value, V
 /// Send `device` what changed since the view it has: nothing, a tile patch, or the whole view.
 /// An editor's canvas gets the whole view as an event of the config window, its icons drawn in
 /// its own ink.
-fn push(app: &AppHandle, device: &str, entry: &mut Entry, snap: &mut Snap, doc: &Arc<Value>, rt: &dyn Live) {
+fn push(app: &Host, device: &str, entry: &mut Entry, snap: &mut Snap, doc: &Arc<Value>, rt: &dyn Live) {
     if !entry.open {
         return;
     }
@@ -392,9 +387,9 @@ fn preview_json(view: &DeckView, ink: &str) -> Value {
     v
 }
 
-fn emit_preview(app: &AppHandle, device: &str, view: &DeckView, ink: &str) {
+fn emit_preview(app: &Host, device: &str, view: &DeckView, ink: &str) {
     let client = device.strip_prefix("preview:").unwrap_or(device);
-    let _ = app.emit("deck-preview", json!({ "client": client, "view": preview_json(view, ink) }));
+    app.to_window("deck-preview", json!({ "client": client, "view": preview_json(view, ink) }));
 }
 
 /// The ink of a hardware deck: its keys are lit screens, drawn on black whatever this PC's mode is (the
@@ -411,24 +406,24 @@ fn wire_ink(device: &str, dark: Option<bool>) -> (String, String) {
 
 /// `deck_view_open`: the phone shows a `cols` × `rows` grid, in the mode `appearance` names. Answers its
 /// view. The images the view names come as frames before the answer.
-pub fn open(app: &AppHandle, device: &str, params: &Value) -> Result<(Value, Vec<Vec<u8>>), String> {
+pub fn open(app: &Host, device: &str, params: &Value) -> Result<(Value, Vec<Vec<u8>>), String> {
     let dim = |k: &str| deck_view::clamp_dim(params[k].as_u64().unwrap_or(4));
     let dark = crate::appearance::named(params);
     open_assets(app, device, dim("cols"), dim("rows"), Start::Resume, dark).map(|(v, assets)| (v, asset_frames(&assets)))
 }
 
 /// [`open`] for a plugin device: the images as (name, bytes).
-pub fn open_raw(app: &AppHandle, device: &str, cols: usize, rows: usize, start: Start) -> Result<(Value, Vec<(String, Vec<u8>)>), String> {
+pub fn open_raw(app: &Host, device: &str, cols: usize, rows: usize, start: Start) -> Result<(Value, Vec<(String, Vec<u8>)>), String> {
     open_assets(app, device, cols, rows, start, None).map(|(v, a)| (v, a.into_iter().map(|a| (a.name, a.bytes)).collect()))
 }
 
-fn open_assets(app: &AppHandle, device: &str, cols: usize, rows: usize, start: Start, dark: Option<bool>) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
-    let whole = app.state::<ProfileStore>().snapshot();
+fn open_assets(app: &Host, device: &str, cols: usize, rows: usize, start: Start, dark: Option<bool>) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
+    let whole = app.profiles.snapshot();
     let doc = whole.clone();
     let rt = runtime(app);
     let (scope, lock) = Scope::lookup(device);
     let doc = scope.deck(&doc);
-    let views = views(app);
+    let views = &app.views;
     // This device's pick among its own profiles, from the signals' last values (in memory).
     let auto = match &start {
         Start::Resume => pick_for(&doc, &crate::signals::bus(app).snapshot(), None),
@@ -467,21 +462,21 @@ fn open_assets(app: &AppHandle, device: &str, cols: usize, rows: usize, start: S
 }
 
 /// `deck_view_intent`: what the user did. Answers `{ view, refused? }`.
-pub async fn intent(app: &AppHandle, device: &str, params: &Value) -> Result<(Value, Vec<Vec<u8>>), String> {
+pub async fn intent(app: &Host, device: &str, params: &Value) -> Result<(Value, Vec<Vec<u8>>), String> {
     intent_assets(app, device, params).await.map(|(v, assets)| (v, asset_frames(&assets)))
 }
 
 /// [`intent`] for a plugin device: the images as (name, bytes).
-pub async fn intent_raw(app: &AppHandle, device: &str, params: &Value) -> Result<(Value, Vec<(String, Vec<u8>)>), String> {
+pub async fn intent_raw(app: &Host, device: &str, params: &Value) -> Result<(Value, Vec<(String, Vec<u8>)>), String> {
     intent_assets(app, device, params).await.map(|(v, a)| (v, a.into_iter().map(|a| (a.name, a.bytes)).collect()))
 }
 
-async fn intent_assets(app: &AppHandle, device: &str, params: &Value) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
+async fn intent_assets(app: &Host, device: &str, params: &Value) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
     // Not a deck action: the phone turned dark or light. Its view is sent again, the icons re-rendered
     // in the ink for it (their ids change with the ink, so nothing stale is reused).
     match params["intent"].as_str() {
         Some("set_appearance") => {
-            if let Some(entry) = views(app).inner.lock().unwrap().devices.get_mut(device) {
+            if let Some(entry) = app.views.inner.lock().unwrap().devices.get_mut(device) {
                 entry.dark = crate::appearance::named(params);
             }
             return in_its_ink(app, device);
@@ -492,10 +487,10 @@ async fn intent_assets(app: &AppHandle, device: &str, params: &Value) -> Result<
     }
     let intent = Intent::from_params(params)?;
     let lock_change = matches!(intent, Intent::SetLock(_));
-    let doc = app.state::<ProfileStore>().snapshot();
+    let doc = app.profiles.snapshot();
     let rt = runtime(app);
     let (effect, wired, lock) = {
-        let views = views(app);
+        let views = &app.views;
         let mut guard = views.inner.lock().unwrap();
         let inner = &mut *guard;
         let entry = inner.devices.get_mut(device).ok_or("the deck view is not open")?;
@@ -561,9 +556,9 @@ fn resend_if_current(entry: &mut Entry, ink: Option<&(String, String)>) -> Optio
 
 /// The answer to a phone whose mode may have changed: the view it has, rebuilt only when the ink it is due
 /// ([`wire_ink`]) really is another one.
-fn in_its_ink(app: &AppHandle, device: &str) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
+fn in_its_ink(app: &Host, device: &str) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
     {
-        let views = views(app);
+        let views = &app.views;
         let mut guard = views.inner.lock().unwrap();
         let inner = &mut *guard;
         let atlas = inner.atlas.contains(device);
@@ -573,9 +568,9 @@ fn in_its_ink(app: &AppHandle, device: &str) -> Result<(Value, Vec<nervedeck_lin
             return Ok((json!({ "view": wired }), assets));
         }
     }
-    let doc = app.state::<ProfileStore>().snapshot();
+    let doc = app.profiles.snapshot();
     let rt = runtime(app);
-    let views = views(app);
+    let views = &app.views;
     let mut guard = views.inner.lock().unwrap();
     let inner = &mut *guard;
     let atlas = inner.atlas.contains(device);
@@ -591,9 +586,9 @@ fn in_its_ink(app: &AppHandle, device: &str) -> Result<(Value, Vec<nervedeck_lin
 
 /// This PC's mode changed: every open atlas device whose icons are due another ink now gets its view again. A
 /// phone that said its own mode keeps its icons.
-pub fn refresh_ink(app: &AppHandle) {
-    let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
-    let doc = app.state::<ProfileStore>().snapshot();
+pub fn refresh_ink(app: &Host) {
+    let views = &app.views;
+    let doc = app.profiles.snapshot();
     let rt = runtime(app);
     let mut guard = views.inner.lock().unwrap();
     let inner = &mut *guard;
@@ -617,8 +612,8 @@ pub fn refresh_ink(app: &AppHandle) {
 /// A runtime state changed: devices showing that instance get its tile. Called from every state
 /// write (plugin reader threads, actions), so it only queues: a thread of its own takes the
 /// profile and view locks (never while an emitter holds one) and folds a burst into one push.
-pub fn on_state(app: &AppHandle, instance: &str) {
-    let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
+pub fn on_state(app: &Host, instance: &str) {
+    let views = &app.views;
     let tx = views.pushes.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<String>();
         let app = app.clone();
@@ -639,8 +634,8 @@ pub fn on_state(app: &AppHandle, instance: &str) {
     let _ = tx.send(instance.to_owned());
 }
 
-fn push_states(app: &AppHandle, ids: &std::collections::HashSet<String>) {
-    let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
+fn push_states(app: &Host, ids: &std::collections::HashSet<String>) {
+    let views = &app.views;
     // Nothing to do (and no copy of the profiles to make) when no profile holds one of the ids.
     {
         let inner = views.inner.lock().unwrap();
@@ -648,7 +643,7 @@ fn push_states(app: &AppHandle, ids: &std::collections::HashSet<String>) {
             return;
         }
     }
-    let doc = app.state::<ProfileStore>().snapshot();
+    let doc = app.profiles.snapshot();
     let rt = runtime(app);
     let mut guard = views.inner.lock().unwrap();
     let inner = &mut *guard;
@@ -679,8 +674,8 @@ fn on_screen(inner: &Inner, doc: &Value) -> std::collections::HashSet<String> {
 
 /// What some client shows may have changed: the plugins are told what appeared and disappeared.
 /// Returns at once (callers hold the views lock); a burst of changes is worked out once.
-fn visibility_changed(app: &AppHandle) {
-    let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
+fn visibility_changed(app: &Host) {
+    let views = &app.views;
     let tx = views.on_screen.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         let app = app.clone();
@@ -688,10 +683,10 @@ fn visibility_changed(app: &AppHandle) {
             while rx.recv().is_ok() {
                 std::thread::sleep(std::time::Duration::from_millis(30));
                 while rx.try_recv().is_ok() {}
-                let Some(views) = app.try_state::<Arc<DeckViews>>() else { continue };
-                let doc = app.state::<ProfileStore>().snapshot();
+                let views = &app.views;
+                let doc = app.profiles.snapshot();
                 let visible = on_screen(&views.inner.lock().unwrap(), &doc);
-                app.state::<Arc<crate::plugin_host::PluginHost>>().set_visible(visible);
+                app.plugin_host.set_visible(visible);
             }
         });
         if let Err(e) = spawned {
@@ -703,10 +698,8 @@ fn visibility_changed(app: &AppHandle) {
 }
 
 /// The config window is gone, and with it its canvases.
-pub fn close_editors(app: &AppHandle) {
-    if let Some(views) = app.try_state::<Arc<DeckViews>>() {
-        views.inner.lock().unwrap().devices.retain(|_, e| e.preview.is_none());
-    }
+pub fn close_editors(app: &Host) {
+    app.views.inner.lock().unwrap().devices.retain(|_, e| e.preview.is_none());
     visibility_changed(app);
 }
 
@@ -722,9 +715,9 @@ pub enum DeckChange {
 }
 
 /// The deck profiles were saved, or who may see them changed: every open view follows.
-pub fn on_profiles(app: &AppHandle, change: DeckChange) {
-    let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
-    let doc = app.state::<ProfileStore>().snapshot();
+pub fn on_profiles(app: &Host, change: DeckChange) {
+    let views = &app.views;
+    let doc = app.profiles.snapshot();
     let rt = runtime(app);
     // A device's profiles or default may have changed with the deck.
     let clients = web_clients::load_approved();
@@ -774,10 +767,10 @@ pub fn on_profiles(app: &AppHandle, change: DeckChange) {
 /// A signal some rule uses changed: each device re-picks among its own profiles and follows its
 /// pick when it moved (unless locked). A device whose pick did not change is left alone, so a
 /// profile it switched to by hand stays until a pick really changes, and nothing is sent.
-pub fn on_signals(app: &AppHandle) {
-    let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
+pub fn on_signals(app: &Host) {
+    let views = &app.views;
     let signals = crate::signals::bus(app).snapshot();
-    let doc = app.state::<ProfileStore>().snapshot();
+    let doc = app.profiles.snapshot();
     let mut rt: Option<Cache<'_>> = None;
     let mut guard = views.inner.lock().unwrap();
     let inner = &mut *guard;
@@ -798,21 +791,17 @@ pub fn on_signals(app: &AppHandle) {
 }
 
 /// The device's connection closed: it keeps its place for the next one.
-pub fn close(app: &AppHandle, device: &str) {
-    if let Some(views) = app.try_state::<Arc<DeckViews>>() {
-        if let Some(e) = views.inner.lock().unwrap().devices.get_mut(device) {
-            e.open = false;
-            e.sent = None;
-        }
+pub fn close(app: &Host, device: &str) {
+    if let Some(e) = app.views.inner.lock().unwrap().devices.get_mut(device) {
+        e.open = false;
+        e.sent = None;
     }
     visibility_changed(app);
 }
 
 /// The device was removed.
-pub fn forget(app: &AppHandle, device: &str) {
-    if let Some(views) = app.try_state::<Arc<DeckViews>>() {
-        views.inner.lock().unwrap().devices.remove(device);
-    }
+pub fn forget(app: &Host, device: &str) {
+    app.views.inner.lock().unwrap().devices.remove(device);
     visibility_changed(app);
 }
 
@@ -826,15 +815,15 @@ pub fn forget(app: &AppHandle, device: &str) {
 /// slot of it), its icons drawn in `ink`. Answers the view; the same view follows as `deck-preview`
 /// events while the profile or the state of anything in it changes.
 #[tauri::command]
-pub fn deck_preview_open(client: String, profile: String, container: Option<String>, ink: String, app: AppHandle) -> Result<Value, String> {
+pub fn deck_preview_open(client: String, profile: String, container: Option<String>, ink: String, app: Host) -> Result<Value, String> {
     let key = format!("preview:{client}");
-    let doc = app.state::<ProfileStore>().snapshot();
+    let doc = app.profiles.snapshot();
     let rt = runtime(&app);
     let p = deck_view::profile_by_id(&doc, &profile).ok_or("no such profile")?;
     let ink = crate::icon_assets::valid_ink(&ink);
     let scope = Scope { profile_type: nervedeck_core::deck::profile_type(p).to_owned(), profiles: None, default: None };
     let state = ViewState::open_preview(&scope.deck(&doc), &profile, container.as_deref());
-    let views = views(&app);
+    let views = &app.views;
     let mut guard = views.inner.lock().unwrap();
     let inner = &mut *guard;
     let rev = inner.devices.remove(&key).map_or(0, |e| e.rev);
@@ -849,10 +838,8 @@ pub fn deck_preview_open(client: String, profile: String, container: Option<Stri
 
 /// `deck_preview_close`: the canvas is gone.
 #[tauri::command]
-pub fn deck_preview_close(client: String, app: AppHandle) {
-    if let Some(views) = app.try_state::<Arc<DeckViews>>() {
-        views.inner.lock().unwrap().devices.remove(&format!("preview:{client}"));
-    }
+pub fn deck_preview_close(client: String, app: Host) {
+    app.views.inner.lock().unwrap().devices.remove(&format!("preview:{client}"));
     visibility_changed(&app);
 }
 
@@ -860,8 +847,8 @@ pub fn deck_preview_close(client: String, app: AppHandle) {
 /// that owns the layout, as its device would show `profile` (and `container`) now. Null for a
 /// layout no plugin draws.
 #[tauri::command]
-pub async fn deck_preview_art(profile: Value, container: Option<String>, app: AppHandle) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn deck_preview_art(profile: Value, container: Option<String>, app: Host) -> Result<Value, String> {
+    crate::runtime::spawn_blocking(move || {
         let ty = nervedeck_core::profile_types::get(nervedeck_core::deck::profile_type(&profile));
         let Some((plugin, layout)) = ty.and_then(|t| Some((t.plugin.clone()?, t.id.split_once(':')?.1.to_owned()))) else {
             return Ok(Value::Null);

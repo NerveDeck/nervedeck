@@ -13,38 +13,36 @@
 //!   re-picks within its own profiles and is told only when its pick moved). A menu tests its
 //!   rules against the bus's values as it opens ([`snapshot_over`]): an in-memory match, no I/O.
 
-use crate::plugins::PluginManager;
 use nervedeck_events::sources::{WINDOW_APP, WINDOW_TITLE};
 use nervedeck_events::{Bus, Snapshot};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
+use crate::host::Host;
 
 /// Create the bus with the OS sources, and make changes reach the deck and the UI.
-pub fn init(app: &AppHandle) {
+pub fn init(app: &Host) {
     let bus = Bus::new();
     nervedeck_events::sources::install(&bus);
     let handle = app.clone();
     bus.on_change(move |c| {
         // Every device's deck follows the signals its rules use.
-        if handle.state::<Bus>().is_wanted(&c.signal) {
+        if handle.signals.get().is_some_and(|bus| bus.is_wanted(&c.signal)) {
             crate::deck_views::on_signals(&handle);
         }
-        let _ = handle.emit("signal-changed", json!({ "signal": c.signal, "value": c.value }));
+        handle.to_window("signal-changed", json!({ "signal": c.signal, "value": c.value }));
     });
-    app.manage(bus);
+    let _ = app.signals.set(bus);
 }
 
-pub fn bus(app: &AppHandle) -> Bus {
-    app.state::<Bus>().inner().clone()
+pub fn bus(app: &Host) -> Bus {
+    app.signals.get().expect("started with the app").clone()
 }
 
 /// Read the plugin catalog's `signals` into the bus: declare what is new, forget plugins that are
 /// gone. Call after every catalog reload.
-pub fn sync_declarations(app: &AppHandle) {
-    let Some(bus) = app.try_state::<Bus>() else { return };
-    let mgr = app.state::<Arc<PluginManager>>();
+pub fn sync_declarations(app: &Host) {
+    let Some(bus) = app.signals.get() else { return };
+    let mgr = &app.plugins;
     let plugins = mgr.signal_plugins();
     let owners: HashSet<&str> = plugins.iter().map(|(id, _)| id.as_str()).collect();
     for d in bus.declarations() {
@@ -68,20 +66,20 @@ pub fn sync_declarations(app: &AppHandle) {
             }
         }
     }
-    let _ = app.emit("signals-changed", Value::Null);
+    app.to_window("signals-changed", Value::Null);
     update(app);
 }
 
 /// The signals the profiles' rules mention.
-fn used(app: &AppHandle) -> HashSet<String> {
-    let doc = app.state::<crate::ProfileStore>().snapshot();
+fn used(app: &Host) -> HashSet<String> {
+    let doc = app.profiles.snapshot();
     nervedeck_core::auto_open::signals_used(doc["deck_profiles"].as_array().into_iter().flatten()).into_iter().collect()
 }
 
 /// Recompute what is wanted and tell the sources and plugins. Call when profiles change or the
 /// catalog changes.
-pub fn update(app: &AppHandle) {
-    let Some(bus) = app.try_state::<Bus>() else { return };
+pub fn update(app: &Host) {
+    let Some(bus) = app.signals.get() else { return };
     let wanted = used(app);
     let declared: HashMap<String, String> = bus.declarations().into_iter().map(|d| (d.decl.id.clone(), d.owner)).collect();
     // Plugins that own anything used stay up, and each is told what to watch.
@@ -91,14 +89,14 @@ pub fn update(app: &AppHandle) {
             owners.entry(owner.clone()).or_default().push(id.clone());
         }
     }
-    let mgr = app.state::<Arc<PluginManager>>();
+    let mgr = &app.plugins;
     mgr.set_signal_owners(owners.keys().cloned().collect());
     bus.set_wanted(wanted);
 }
 
 /// A plugin's process went away: what it reported no longer holds.
-pub fn on_plugin_gone(app: &AppHandle, plugin: &str) {
-    let Some(bus) = app.try_state::<Bus>() else { return };
+pub fn on_plugin_gone(app: &Host, plugin: &str) {
+    let Some(bus) = app.signals.get() else { return };
     for d in bus.declarations().into_iter().filter(|d| d.owner == plugin) {
         bus.clear(plugin, &d.decl.id);
     }
@@ -106,7 +104,7 @@ pub fn on_plugin_gone(app: &AppHandle, plugin: &str) {
 
 /// The values a menu tests its profiles against as it opens: what the bus holds, with the app it was
 /// opened over (`over`, read before its window took the focus) as the window values. In memory, no I/O.
-pub fn snapshot_over(app: &AppHandle, over: Option<&nervedeck_os::window::Window>) -> Snapshot {
+pub fn snapshot_over(app: &Host, over: Option<&nervedeck_os::window::Window>) -> Snapshot {
     let mut snap = bus(app).snapshot();
     if let Some(w) = over {
         if !w.app_id.is_empty() {
@@ -123,14 +121,14 @@ pub fn snapshot_over(app: &AppHandle, over: Option<&nervedeck_os::window::Window
 
 /// Every signal a rule can use here: the declaration, who reports it and its value now.
 #[tauri::command]
-pub fn list_signals(app: AppHandle) -> Value {
+pub fn list_signals(app: Host) -> Value {
     let bus = bus(&app);
     let values = bus.snapshot();
     let names: HashMap<String, String> = app
-        .state::<Arc<PluginManager>>()
+        .plugins
         .signal_plugins()
         .into_iter()
-        .filter_map(|(id, _)| app.state::<Arc<PluginManager>>().lookup(&id).map(|(m, _)| (id, m.name)))
+        .filter_map(|(id, _)| app.plugins.lookup(&id).map(|(m, _)| (id, m.name)))
         .collect();
     let list: Vec<Value> = bus
         .declarations()
@@ -150,6 +148,6 @@ pub fn list_signals(app: AppHandle) -> Value {
 
 /// A signal's last reported value, for the editor's "current value" (null: none).
 #[tauri::command]
-pub fn read_signal(id: String, app: AppHandle) -> Value {
+pub fn read_signal(id: String, app: Host) -> Value {
     bus(&app).get(&id).unwrap_or(Value::Null)
 }

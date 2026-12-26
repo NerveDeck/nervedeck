@@ -24,7 +24,7 @@ use nervedeck_core::sd_manifest::{action_map, feedback_percent, feedback_text, f
 use nervedeck_core::plugin::Manifest;
 use log::{info, warn};
 use serde_json::{json, Value};
-use tauri::AppHandle;
+use crate::host::Host;
 
 use crate::plugin_host::{Cmd, Effect, Flash};
 use tungstenite::{Message, WebSocket};
@@ -36,13 +36,13 @@ const ROWS: usize = 3;
 /// Where a plugin's effects land: the app's state cache, or (in tests) a channel.
 #[derive(Clone)]
 enum Sink {
-    App(AppHandle),
+    App(Host),
     #[cfg(test)]
     Chan(Sender<(String, Effect)>),
 }
 
 impl Sink {
-    fn app(&self) -> Option<&AppHandle> {
+    fn app(&self) -> Option<&Host> {
         match self {
             Sink::App(app) => Some(app),
             #[cfg(test)]
@@ -119,7 +119,7 @@ fn info_param(manifest: &Manifest, wine: bool) -> Value {
 }
 
 /// Start an plugin: the program, its socket and the frames between it and the host.
-pub fn spawn(app: &AppHandle, id: &str, manifest: &Manifest, dir: &str, data_dir: &Path, gen: u64) -> Result<Child, String> {
+pub fn spawn(app: &Host, id: &str, manifest: &Manifest, dir: &str, data_dir: &Path, gen: u64) -> Result<Child, String> {
     let code = manifest.runtime.executable.clone().ok_or_else(|| format!("plugin '{id}' has no program"))?;
     let lower = code.to_lowercase();
     let is_js = lower.ends_with(".js") || lower.ends_with(".mjs") || lower.ends_with(".cjs");
@@ -236,15 +236,9 @@ enum Ctrl {
 
 /// Open a plugin's settings page in its own window. `action_id` / `instance_id` name the tile it is
 /// for; without them the page opens for the plugin as a whole (a stand-in action, no tile).
-pub fn open_settings(app: &AppHandle, plugin: &str, action_id: Option<&str>, instance_id: Option<&str>) -> Result<(), String> {
+pub fn open_settings(app: &Host, plugin: &str, action_id: Option<&str>, instance_id: Option<&str>) -> Result<(), String> {
     let page = settings_page(app, plugin, action_id, instance_id)?;
-    let url: tauri::Url = page.url.parse().map_err(|e| format!("{e}"))?;
-    tauri::WebviewWindowBuilder::new(app, format!("oa-pi-{}", &page.token[..8]), tauri::WebviewUrl::External(url))
-        .title(format!("{} — settings", page.name))
-        .inner_size(640.0, 760.0)
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    app.shell().open_page(&format!("oa-pi-{}", &page.token[..8]), &format!("{} — settings", page.name), &page.url)
 }
 
 pub struct SettingsPage {
@@ -256,10 +250,9 @@ pub struct SettingsPage {
 /// An action's settings page (Property Inspector), ready to load: the plugin is running and the
 /// page's session is open. The same page of the same context keeps its session, so an editor that
 /// frames it on every selection doesn't pile them up.
-pub fn settings_page(app: &AppHandle, plugin: &str, action_id: Option<&str>, instance_id: Option<&str>) -> Result<SettingsPage, String> {
-    use tauri::Manager;
+pub fn settings_page(app: &Host, plugin: &str, action_id: Option<&str>, instance_id: Option<&str>) -> Result<SettingsPage, String> {
     let (manifest, dir) = app
-        .state::<std::sync::Arc<crate::plugins::PluginManager>>()
+        .plugins
         .lookup(plugin)
         .ok_or_else(|| format!("plugin '{plugin}' not found"))?;
     if !manifest.runtime.is_sd_plugin() {
@@ -276,7 +269,7 @@ pub fn settings_page(app: &AppHandle, plugin: &str, action_id: Option<&str>, ins
         .or_else(|| ids.iter().find(|k| map[**k].pi.is_some()).map(|k| ((*k).clone(), map[*k].clone())))
         .ok_or("this plugin has no actions")?;
     let file = chosen.1.pi.clone().ok_or("this action has no settings page")?;
-    app.state::<std::sync::Arc<crate::plugins::PluginManager>>().ensure_running(plugin)?;
+    app.plugins.ensure_running(plugin)?;
     let data_dir = nervedeck_core::config::plugin_data_dir(plugin).map_err(|e| e.to_string())?;
     let session = PiSession {
         plugin: plugin.into(),
@@ -671,7 +664,7 @@ struct DeviceCall {
 }
 
 impl DeviceCall {
-    fn run(self, app: &tauri::AppHandle, plugin: &str, answer: &Sender<Ctrl>) {
+    fn run(self, app: &crate::host::Host, plugin: &str, answer: &Sender<Ctrl>) {
         let result = match self.event.as_str() {
             "deviceAttach" => crate::plugin_devices::attach(app, plugin, self.params),
             "deviceDetach" => crate::plugin_devices::detach(app, plugin, self.params),
@@ -1109,8 +1102,7 @@ impl Session {
         };
         let call = DeviceCall { event: ev.to_string(), id, params };
         let in_order = self.in_order.get_or_init(|| {
-            use tauri::Manager;
-            let menu = app.state::<Arc<crate::plugins::PluginManager>>().lookup(&plugin).is_some_and(|(m, _)| m.is_on_demand());
+            let menu = app.plugins.lookup(&plugin).is_some_and(|(m, _)| m.is_on_demand());
             menu.then(|| {
                 let (calls, waiting) = channel::<DeviceCall>();
                 let (app, plugin, tx) = (app.clone(), plugin.clone(), tx.clone());

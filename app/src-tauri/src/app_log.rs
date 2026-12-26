@@ -16,8 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
-use tauri_plugin_dialog::DialogExt;
+use crate::host::Host;
 
 /// How many days of log files are kept.
 const KEEP_DAYS: usize = 14;
@@ -31,13 +30,13 @@ static DEBUG: AtomicBool = AtomicBool::new(false);
 static ENV_OVERRIDE: AtomicBool = AtomicBool::new(false);
 static CEILING: OnceLock<log::LevelFilter> = OnceLock::new();
 
-static APP: OnceLock<AppHandle> = OnceLock::new();
+static APP: OnceLock<Host> = OnceLock::new();
 static LAST: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 
 thread_local! { static IN_LOG: Cell<bool> = const { Cell::new(false) }; }
 
 /// Start forwarding once the app exists; earlier records are only in the log file.
-pub fn attach(app: AppHandle) {
+pub fn attach(app: Host) {
     let _ = APP.set(app);
 }
 
@@ -185,7 +184,7 @@ impl log::Log for Forward {
             repeat
         };
         if !repeat {
-            let _ = app.emit("app-log", serde_json::json!({ "level": "error", "message": message }));
+            app.to_window("app-log", serde_json::json!({ "level": "error", "message": message }));
         }
         IN_LOG.with(|f| f.set(false));
     }
@@ -247,7 +246,7 @@ pub fn read_app_log() -> Result<AppLog, String> {
 
 /// Copy today's log to a file the user picks (to send with a bug report). `None` when cancelled.
 #[tauri::command(async)]
-pub fn save_app_log(app: AppHandle) -> Result<Option<String>, String> {
+pub fn save_app_log(app: Host) -> Result<Option<String>, String> {
     crate::blocking(move || {
         log::logger().flush();
         let day = today();
@@ -256,10 +255,9 @@ pub fn save_app_log(app: AppHandle) -> Result<Option<String>, String> {
             return Err("There is no log for today yet.".into());
         }
         let name = format!("{PREFIX}{day}{SUFFIX}");
-        let Some(picked) = app.dialog().file().add_filter("Log", &["log", "txt"]).set_file_name(&name).blocking_save_file() else {
+        let Some(dest) = app.shell().save_file("Log", &["log", "txt"], &name) else {
             return Ok(None);
         };
-        let dest = picked.into_path().map_err(|e| e.to_string())?;
         std::fs::copy(&src, &dest).map_err(|e| format!("couldn't write {}: {e}", dest.display()))?;
         Ok(Some(dest.display().to_string()))
     })

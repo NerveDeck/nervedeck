@@ -18,13 +18,10 @@ use nervedeck_input::{CapturedBinding, InputBackend, InputEvent, PlatformInputBa
 use nervedeck_os::window::{Window, WindowId};
 use nervedeck_protocol::device::on_demand as wire;
 use serde_json::Value;
-use tauri::{AppHandle, Manager};
+use crate::host::Host;
 
-use crate::on_demand::{Host, Opening, Sessions, Trigger, ANSWER};
+use crate::on_demand::{Side, Opening, Sessions, Trigger, ANSWER};
 use crate::plugin_devices::{self, DeviceRecord};
-use crate::plugin_host::PluginHost;
-use crate::plugins::PluginManager;
-use crate::ProfileStore;
 
 /// Openings without a shortcut of ours: a compositor's keybinding (`overlay_socket.rs`) and the control API.
 /// They always mean the same, whatever shortcuts there are.
@@ -57,11 +54,11 @@ impl Over {
 
 /// The app as an opening needs it.
 struct AppSide {
-    app: AppHandle,
+    app: Host,
     input: Arc<PlatformInputBackend>,
 }
 
-impl Host for AppSide {
+impl Side for AppSide {
     type Window = Over;
 
     fn keys(&self, on: bool) {
@@ -75,7 +72,7 @@ impl Host for AppSide {
     fn send(&self, device: &str, event: &str, payload: Value) {
         if event == wire::SUMMON {
             if let Some(plugin) = plugin_devices::owner(&self.app, device) {
-                self.app.state::<Arc<PluginHost>>().allow_foreground(&plugin);
+                self.app.plugin_host.allow_foreground(&plugin);
             }
         }
         plugin_devices::send_event(&self.app, device, event, payload, Vec::new());
@@ -96,7 +93,7 @@ impl Host for AppSide {
         log::warn!("The menu of '{plugin}' does not answer: restarting the plugin");
         let app = self.app.clone();
         spawn("menu-restart", move || {
-            if let Err(e) = app.state::<Arc<PluginManager>>().restart_plugin(&plugin) {
+            if let Err(e) = app.plugins.restart_plugin(&plugin) {
                 log::warn!("'{plugin}' did not start again: {e}");
             }
         });
@@ -148,8 +145,8 @@ pub struct Menu {
     choices: Sender<Choice>,
 }
 
-fn menu(app: &AppHandle) -> Option<Arc<Menu>> {
-    app.try_state::<Arc<Menu>>().map(|m| Arc::clone(&m))
+fn menu(app: &Host) -> Option<Arc<Menu>> {
+    app.menu.get().map(|m| Arc::clone(&m))
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
@@ -159,7 +156,7 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
 }
 
 /// Called once, when the app may act for the user.
-pub fn start(app: &AppHandle) {
+pub fn start(app: &Host) {
     // Unbounded, so a release is never dropped.
     let (events, from_input) = crossbeam_channel::unbounded();
     let (changed, on_change) = channel::<()>();
@@ -173,7 +170,7 @@ pub fn start(app: &AppHandle) {
         changed,
         choices,
     });
-    app.manage(Arc::clone(&menu));
+    let _ = app.menu.set(Arc::clone(&menu));
 
     let (keys, handle) = (Arc::clone(&menu), app.clone());
     spawn("menu-keys", move || {
@@ -264,9 +261,9 @@ fn shortcuts(devices: &[DeviceRecord], doc: &Value) -> Vec<Armed> {
 
 impl Menu {
     /// Watch for the shortcuts there are now, and for nothing when there is no menu to open.
-    fn apply(&self, app: &AppHandle) {
+    fn apply(&self, app: &Host) {
         let devices = plugin_devices::on_demand_ready(app);
-        let now = shortcuts(&devices, &app.state::<ProfileStore>().snapshot());
+        let now = shortcuts(&devices, &app.profiles.snapshot());
         // Held until the hooks follow, so two calls can't leave them on an older state.
         let mut armed = self.armed.lock().unwrap();
         if *armed != now {
@@ -288,8 +285,8 @@ impl Menu {
         }
     }
 
-    fn summon(&self, app: &AppHandle, trigger: Trigger, device: &str, profile: Option<String>) {
-        let has_one = plugin_devices::record(device).is_some_and(|d| deck_of(&d, &app.state::<ProfileStore>().snapshot()).default_id().is_some());
+    fn summon(&self, app: &Host, trigger: Trigger, device: &str, profile: Option<String>) {
+        let has_one = plugin_devices::record(device).is_some_and(|d| deck_of(&d, &app.profiles.snapshot()).default_id().is_some());
         if !has_one {
             log::info!("The shortcut was pressed, but '{device}' has no profile to open");
             return;
@@ -300,12 +297,12 @@ impl Menu {
     }
 
     /// The device that opens `profile`, or any.
-    fn device_for(&self, app: &AppHandle, profile: Option<&str>) -> Result<String, String> {
+    fn device_for(&self, app: &Host, profile: Option<&str>) -> Result<String, String> {
         let devices = plugin_devices::on_demand_ready(app);
         if devices.is_empty() {
             return Err("there is no menu to open: install the Radial Menu from Plugins, or switch it on in Devices".into());
         }
-        let doc = app.state::<ProfileStore>().snapshot();
+        let doc = app.profiles.snapshot();
         devices
             .iter()
             .find(|d| profile.is_none_or(|id| deck_of(d, &doc).by_id(id).is_some()))
@@ -315,7 +312,7 @@ impl Menu {
 }
 
 /// The menus, their shortcuts or the profiles they may show changed. Returns at once.
-pub fn update(app: &AppHandle) {
+pub fn update(app: &Host) {
     if let Some(menu) = menu(app) {
         let _ = menu.changed.send(());
     }
@@ -323,7 +320,7 @@ pub fn update(app: &AppHandle) {
 
 /// A command from outside (a compositor's keybinding): `toggle`, `down` and `up` (held), or `close`.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn external(app: &AppHandle, verb: &str, profile: Option<String>) {
+pub fn external(app: &Host, verb: &str, profile: Option<String>) {
     let Some(menu) = menu(app) else {
         log::info!("Menu command {verb:?} ignored: {NOT_READY}");
         return;
@@ -345,7 +342,7 @@ pub fn external(app: &AppHandle, verb: &str, profile: Option<String>) {
 
 /// The control API's `open_overlay`: `profile` (it must be one a menu may show), or the one whose rule
 /// matches. False when a menu is open already.
-pub fn open(app: &AppHandle, profile: Option<String>) -> Result<bool, String> {
+pub fn open(app: &Host, profile: Option<String>) -> Result<bool, String> {
     let menu = menu(app).ok_or(NOT_READY)?;
     let device = menu.device_for(app, profile.as_deref())?;
     if menu.sessions.is_active() {
@@ -356,7 +353,7 @@ pub fn open(app: &AppHandle, profile: Option<String>) -> Result<bool, String> {
 }
 
 /// Close whatever is open.
-pub fn close(app: &AppHandle) {
+pub fn close(app: &Host) {
     if let Some(menu) = menu(app) {
         menu.sessions.dismiss();
     }
@@ -365,41 +362,41 @@ pub fn close(app: &AppHandle) {
 // ── What the plugin says ────────────────────────────────────────────────────
 
 /// The plugin of `device` opens the view of `session`; [`view_made`] follows.
-pub fn view_open(app: &AppHandle, device: &str, session: u64) -> Result<Opening<Over>, String> {
+pub fn view_open(app: &Host, device: &str, session: u64) -> Result<Opening<Over>, String> {
     menu(app).ok_or(NOT_READY)?.sessions.open(device, session)
 }
 
-pub fn view_made(app: &AppHandle, device: &str, session: u64, profile: &str) -> Result<(), String> {
+pub fn view_made(app: &Host, device: &str, session: u64, profile: &str) -> Result<(), String> {
     menu(app).ok_or(NOT_READY)?.sessions.opened(device, session, profile)
 }
 
 /// The plugin has closed `session`, or its view could not be made.
-pub fn view_closed(app: &AppHandle, device: &str, session: u64) {
+pub fn view_closed(app: &Host, device: &str, session: u64) {
     if let Some(menu) = menu(app) {
         menu.sessions.closed(device, session);
     }
 }
 
-pub fn is_open(app: &AppHandle, device: &str) -> bool {
+pub fn is_open(app: &Host, device: &str) -> bool {
     menu(app).is_some_and(|m| m.sessions.is_open(device))
 }
 
 /// `device` was switched off: its plugin closes what is open.
-pub fn switched_off(app: &AppHandle, device: &str) {
+pub fn switched_off(app: &Host, device: &str) {
     if let Some(menu) = menu(app) {
         menu.sessions.dismiss_device(device);
     }
 }
 
 /// `device` is gone, and with it what was open.
-pub fn gone(app: &AppHandle, device: &str) {
+pub fn gone(app: &Host, device: &str) {
     if let Some(menu) = menu(app) {
         menu.sessions.gone(device);
     }
 }
 
 /// Run what was chosen on `device`, in its turn. Returns at once.
-pub fn choose(app: &AppHandle, device: &str, slice: Value, trigger: &'static str, value: Option<f64>) -> Result<(), String> {
+pub fn choose(app: &Host, device: &str, slice: Value, trigger: &'static str, value: Option<f64>) -> Result<(), String> {
     let menu = menu(app).ok_or(NOT_READY)?;
     // A dial is turned and pressed with the menu open.
     let closes = slice["kind"]["type"] != "dial";
@@ -411,7 +408,7 @@ pub fn choose(app: &AppHandle, device: &str, slice: Value, trigger: &'static str
 
 /// Record the next keys or buttons pressed together. Blocks for up to `timeout`; None when nothing was
 /// pressed, no inputs when it was cancelled.
-pub fn record(app: &AppHandle, timeout: Duration) -> Result<Option<CapturedBinding>, String> {
+pub fn record(app: &Host, timeout: Duration) -> Result<Option<CapturedBinding>, String> {
     let menu = menu(app).ok_or(NOT_READY)?;
     menu.recording.fetch_add(1, Ordering::SeqCst);
     menu.apply(app);
@@ -422,7 +419,7 @@ pub fn record(app: &AppHandle, timeout: Duration) -> Result<Option<CapturedBindi
     if running { Ok(pressed) } else { Err("the keyboard can't be watched: allow it under Settings → Permissions".into()) }
 }
 
-pub fn cancel_recording(app: &AppHandle) {
+pub fn cancel_recording(app: &Host) {
     if let Some(menu) = menu(app) {
         menu.input.cancel_capture();
     }

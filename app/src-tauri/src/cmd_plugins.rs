@@ -10,8 +10,8 @@ use super::*;
 
 /// Return the full plugin catalog (`{ plugins: [...] }`) for the UI.
 #[tauri::command]
-pub fn get_plugins(app: AppHandle) -> Result<String, String> {
-    let mut catalog = app.state::<Arc<PluginManager>>().catalog_value();
+pub fn get_plugins(app: Host) -> Result<String, String> {
+    let mut catalog = app.plugins.catalog_value();
     settle_icons(&mut catalog);
     Ok(catalog.to_string())
 }
@@ -51,15 +51,14 @@ pub fn list_plugins() -> Result<String, String> {
 
 /// Install a plugin package from a path chosen by the user. Reloads the catalog + starts the plugin.
 #[tauri::command(async)]
-pub fn install_plugin(bundle_path: String, app: AppHandle) -> Result<String, String> {
+pub fn install_plugin(bundle_path: String, app: Host) -> Result<String, String> {
     crate::blocking(move || {
-        let mgr = app.state::<Arc<PluginManager>>();
+        let mgr = &app.plugins;
         // Reinstalling over an existing plugin must stop its running process first,
         // else Windows keeps the old exe/dir locked and the replace fails.
-        let mgr_kill = Arc::clone(&mgr);
         let cat =
             nervedeck_core::plugin::install_plugin_bundle(std::path::Path::new(&bundle_path), |id| {
-                mgr_kill.kill_and_remove(id);
+                mgr.kill_and_remove(id);
             })
             .map_err(|e| e.to_string())?;
         mgr.reload();
@@ -74,18 +73,11 @@ pub fn install_plugin(bundle_path: String, app: AppHandle) -> Result<String, Str
 /// Open a native file picker for a plugin package and install the chosen file.
 /// Returns the installed catalog JSON, or an empty string if the user cancels.
 #[tauri::command(async)]
-pub fn pick_and_install_plugin(app: AppHandle) -> Result<String, String> {
+pub fn pick_and_install_plugin(app: Host) -> Result<String, String> {
     crate::blocking(move || {
-        use tauri_plugin_dialog::DialogExt;
-        let picked = app
-            .dialog()
-            .file()
-            .add_filter("Plugin package", &["ndplugin", "streamDeckPlugin", "zip"])
-            .blocking_pick_file();
-        let Some(path) = picked else {
+        let Some(path) = app.shell().pick_file("Plugin package", &["ndplugin", "streamDeckPlugin", "zip"]) else {
             return Ok(String::new());
         };
-        let path = path.into_path().map_err(|e| e.to_string())?;
         install_plugin(path.to_string_lossy().into_owned(), app)
     })
 }
@@ -93,16 +85,13 @@ pub fn pick_and_install_plugin(app: AppHandle) -> Result<String, String> {
 /// Open a native folder picker and register the chosen `.sdPlugin` folder as an "unpacked" plugin
 /// (dev mode, used in place). Returns the catalog JSON, or an empty string if the user cancels.
 #[tauri::command(async)]
-pub fn pick_and_load_unpacked(app: AppHandle) -> Result<String, String> {
+pub fn pick_and_load_unpacked(app: Host) -> Result<String, String> {
     crate::blocking(move || {
-        use tauri_plugin_dialog::DialogExt;
-        let picked = app.dialog().file().blocking_pick_folder();
-        let Some(path) = picked else {
+        let Some(path) = app.shell().pick_folder() else {
             return Ok(String::new());
         };
-        let path = path.into_path().map_err(|e| e.to_string())?;
         let cat = nervedeck_core::plugin::load_unpacked_plugin(&path).map_err(|e| e.to_string())?;
-        let mgr = app.state::<Arc<PluginManager>>();
+        let mgr = &app.plugins;
         mgr.kill_and_remove(&cat.manifest.id);
         mgr.reload();
         crate::cmd_profiles::apply_carried_tile_settings(&app);
@@ -115,12 +104,11 @@ pub fn pick_and_load_unpacked(app: AppHandle) -> Result<String, String> {
 
 /// Remove an installed plugin and reload the catalog.
 #[tauri::command(async)]
-pub fn remove_plugin(id: String, app: AppHandle) -> Result<(), String> {
+pub fn remove_plugin(id: String, app: Host) -> Result<(), String> {
     crate::blocking(move || {
-        let mgr = app.state::<Arc<PluginManager>>();
-        let mgr_kill = Arc::clone(&mgr);
+        let mgr = &app.plugins;
         nervedeck_core::plugin::remove_plugin(&id, |id| {
-            mgr_kill.kill_and_remove(id);
+            mgr.kill_and_remove(id);
         })
         .map_err(|e| e.to_string())?;
         mgr.reload();
@@ -132,8 +120,8 @@ pub fn remove_plugin(id: String, app: AppHandle) -> Result<(), String> {
 /// Return a map of `{ pluginId: "running" | "stopped" }` for every
 /// plugin. Used by the Plugins drawer to show live process status.
 #[tauri::command]
-pub fn get_plugin_statuses(app: AppHandle) -> Result<serde_json::Value, String> {
-    let statuses = app.state::<Arc<PluginManager>>().plugin_statuses();
+pub fn get_plugin_statuses(app: Host) -> Result<serde_json::Value, String> {
+    let statuses = app.plugins.plugin_statuses();
     Ok(serde_json::json!(statuses))
 }
 
@@ -141,8 +129,8 @@ pub fn get_plugin_statuses(app: AppHandle) -> Result<serde_json::Value, String> 
 /// Missing log files are treated as empty so newly installed plugins can still
 /// open their details view before the runtime writes anything.
 #[tauri::command]
-pub fn get_plugin_log(plugin_id: String, app: AppHandle) -> Result<String, String> {
-    if app.state::<Arc<PluginManager>>().lookup(&plugin_id).is_none() {
+pub fn get_plugin_log(plugin_id: String, app: Host) -> Result<String, String> {
+    if app.plugins.lookup(&plugin_id).is_none() {
         return Err(format!("plugin '{plugin_id}' not found"));
     }
     let path = config::plugin_data_dir(&plugin_id)
@@ -158,8 +146,8 @@ pub fn get_plugin_log(plugin_id: String, app: AppHandle) -> Result<String, Strin
 /// Return the plugin's `readme.md` content when present.
 /// Missing readmes resolve to an empty string so plugins can add them over time.
 #[tauri::command]
-pub fn get_plugin_readme(plugin_id: String, app: AppHandle) -> Result<String, String> {
-    let mgr = app.state::<Arc<PluginManager>>();
+pub fn get_plugin_readme(plugin_id: String, app: Host) -> Result<String, String> {
+    let mgr = &app.plugins;
     let Some((_, dir)) = mgr.lookup(&plugin_id) else {
         return Err(format!("plugin '{plugin_id}' not found"));
     };
@@ -173,17 +161,17 @@ pub fn get_plugin_readme(plugin_id: String, app: AppHandle) -> Result<String, St
 
 /// Kill and immediately respawn a plugin process.
 #[tauri::command(async)]
-pub fn restart_plugin_process(id: String, app: AppHandle) -> Result<(), String> {
+pub fn restart_plugin_process(id: String, app: Host) -> Result<(), String> {
     crate::blocking(move || {
-        app.state::<Arc<PluginManager>>().restart_plugin(&id)
+        app.plugins.restart_plugin(&id)
     })
 }
 
 /// Kill a plugin process without restarting it.
 #[tauri::command(async)]
-pub fn stop_plugin_process(id: String, app: AppHandle) -> Result<(), String> {
+pub fn stop_plugin_process(id: String, app: Host) -> Result<(), String> {
     crate::blocking(move || {
-        app.state::<Arc<PluginManager>>().stop_plugin(&id);
+        app.plugins.stop_plugin(&id);
         Ok(())
     })
 }
@@ -208,14 +196,14 @@ pub(crate) async fn http_get(url: &str, limit: usize) -> Result<Vec<u8>, String>
 /// Open an plugin's settings page in its own window. Without `action_id` / `instance_id` it
 /// opens for the plugin as a whole (a stand-in action); with them, for that action or placed tile.
 #[tauri::command(async)]
-pub fn plugin_open_settings(plugin_id: String, action_id: Option<String>, instance_id: Option<String>, app: AppHandle) -> Result<(), String> {
+pub fn plugin_open_settings(plugin_id: String, action_id: Option<String>, instance_id: Option<String>, app: Host) -> Result<(), String> {
     crate::plugin_runtime::open_settings(&app, &plugin_id, action_id.as_deref(), instance_id.as_deref())
 }
 
 /// The address of an action's settings page, for the editor to show in a frame. Async: starting the
 /// plugin must not stall the window.
 #[tauri::command]
-pub async fn plugin_settings_url(plugin_id: String, action_id: Option<String>, instance_id: Option<String>, app: AppHandle) -> Result<String, String> {
+pub async fn plugin_settings_url(plugin_id: String, action_id: Option<String>, instance_id: Option<String>, app: Host) -> Result<String, String> {
     crate::plugin_runtime::settings_page(&app, &plugin_id, action_id.as_deref(), instance_id.as_deref()).map(|p| p.url)
 }
 
@@ -291,7 +279,7 @@ pub async fn fetch_registry_readme(url: String) -> Result<String, String> {
 /// Install or update a plugin from the registry by UUID. The address and checksum come from the
 /// registry here, never from the window. Returns the new catalog entry, like `install_plugin`.
 #[tauri::command]
-pub async fn install_registry_plugin(uuid: String, app: AppHandle) -> Result<String, String> {
+pub async fn install_registry_plugin(uuid: String, app: Host) -> Result<String, String> {
     let entries = registry_entries().await?;
     let entry = entries.iter().find(|e| e["uuid"].as_str() == Some(&uuid)).ok_or_else(|| format!("'{uuid}' is not in the plugin registry"))?;
     let (url, sha) = registry_download(entry, std::env::consts::OS)?;
@@ -311,12 +299,12 @@ fn verify_sha256(bytes: &[u8], expected: &str) -> Result<(), String> {
 
 /// Install a downloaded package through a temporary file, in a folder only this user can open: the
 /// checksum was checked on the bytes, so nobody else may get to replace the file before it is read.
-async fn install_downloaded(bytes: Vec<u8>, app: AppHandle) -> Result<String, String> {
+async fn install_downloaded(bytes: Vec<u8>, app: Host) -> Result<String, String> {
     let dir = tempfile::Builder::new().prefix("nervedeck-download-").tempdir().map_err(|e| format!("failed to save download: {e}"))?;
     let path = dir.path().join("plugin.zip");
     std::fs::write(&path, &bytes).map_err(|e| format!("failed to save download: {e}"))?;
     let bundle = path.to_string_lossy().into_owned();
-    tauri::async_runtime::spawn_blocking(move || install_plugin(bundle, app))
+    crate::runtime::spawn_blocking(move || install_plugin(bundle, app))
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r)
@@ -477,7 +465,7 @@ async fn latest_release_asset(owner: &str, repo: &str, uuid: &str) -> Result<Str
 /// Install a community plugin by UUID. The address comes from the catalogue here, never
 /// from the window. Returns the new catalog entry, like `install_plugin`.
 #[tauri::command]
-pub async fn install_openaction_plugin(uuid: String, app: AppHandle) -> Result<String, String> {
+pub async fn install_openaction_plugin(uuid: String, app: Host) -> Result<String, String> {
     let catalogue = openaction_catalogue().await?;
     let entry = catalogue.get(&uuid).ok_or_else(|| format!("'{uuid}' is not in the OpenAction catalogue"))?;
     let url = match entry["download_url"].as_str().filter(|u| u.starts_with("https://")) {

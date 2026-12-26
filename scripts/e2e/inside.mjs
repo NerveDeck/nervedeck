@@ -83,6 +83,7 @@ const t = {
   E2E, home: process.env.NERVEDECK_HOME, sleep, until, phone,
   menu: device("radial"), deck: device("deck"), dial: device("dial"),
   mode: (m) => writeFileSync(`${E2E}/mode`, m),
+  open: () => execFileSync(app, []),
   /// `nervedeck-app --overlay…`, as a compositor's keybinding runs it.
   overlay: (...args) => execFileSync(app, args.length ? args : ["--overlay"]),
   mcp(tool, args = {}) {

@@ -1,7 +1,7 @@
 // The scenarios of run.mjs: what is in the app's folder before it starts (`setup`, outside the sandbox)
 // and what happens (`steps`, inside it, with the tools of inside.mjs).
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,6 +61,21 @@ export const scenarios = {
       const [device] = t.json("plugin-devices.json");
       assert.ok(device.enabled, "installing it was the choice");
       assert.deepEqual(device.keybind.inputs, ["k:17", "k:18", "k:32"]);
+    },
+  },
+
+  /// Starting the app a second time opens the window of the one that runs, and its page gets its data.
+  window: {
+    async steps(t) {
+      await t.menu.next("attach");
+      // A debug build takes its page from here (`devUrl`).
+      spawn("python3", ["-m", "http.server", "3000", "-d", join(import.meta.dirname, "../../app/dist")], { stdio: "ignore" });
+      t.open();
+      await t.sleep(4000);
+      t.picture("window");
+      const colours = Number(execFileSync("python3", ["-c", `from PIL import Image; print(len(Image.open("${t.E2E}/window.png").convert("RGB").getcolors(1 << 24)))`], { encoding: "utf8" }));
+      assert.ok(colours > 1000, `an empty window: ${colours} colours`);
+      assert.ok(!/ (ERROR|WARN) +ui/.test(t.log()), "the page complained");
     },
   },
 

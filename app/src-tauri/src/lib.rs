@@ -1,4 +1,5 @@
-//! NerveDeck — Tauri v2 backend.
+//! NerveDeck's engine. Tauri shows its window and is named only in `shell.rs`, `macos_window.rs` and
+//! `linux_window.rs`.
 //!
 //! The backend does a handful of narrow jobs:
 //!   1. Action executor   — `execute_slice` runs one or more actions from a
@@ -11,9 +12,12 @@
 //!      websocket, and holds an in-memory (never on disk) runtime-state cache
 //!      that plugins own and report into.
 //!
-//! Profiles JSON is now also held in memory (ProfileStore) so `execute_slice`
+//! Profiles JSON is now also held in memory (ProfileDoc) so `execute_slice`
 //! can look up any slice without the UI having to compile or route actions.
 
+mod host;
+mod runtime;
+mod shell;
 mod appearance;
 mod app_log;
 mod companion_hub;
@@ -71,21 +75,17 @@ mod cmd_plugins;
 mod cmd_profiles;
 mod cmd_system;
 
+pub use shell::run;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nervedeck_core::{config, execute, get_system_volume};
-use tauri::{
-    http::{header::CONTENT_TYPE, Request, Response, StatusCode},
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager,
-};
 
-use crate::plugins::{safe_join_plugin_path, PluginManager};
-use crate::web_clients::{ApprovalOutcome, WebClients};
-use crate::plugin_host::{ControlBus, Context, PluginHost, StateCache};
+use crate::host::Host;
+use crate::web_clients::ApprovalOutcome;
+use crate::plugin_host::Context;
 pub(crate) use crate::cmd_actions::*;
 pub(crate) use crate::cmd_system::*;
 
@@ -100,32 +100,8 @@ fn next_request_id() -> String {
 
 // ── Threads and async runtimes ──────────────────────────────────────────────
 
-/// Worker threads of Tauri's shared runtime. Tokio's default is one per CPU thread, and
-/// the backend's async work (IPC replies, downloads) is light; the blocking commands hand
-/// their worker over (see [`blocking`]), so a few are enough.
-const TAURI_WORKERS: usize = 4;
 /// Worker threads of each local server's runtime (LAN gateway, companion hub, control API).
 const SERVICE_WORKERS: usize = 2;
-
-/// Give Tauri a small runtime instead of its default one-worker-per-CPU (32 threads on a
-/// 32-thread CPU, idle almost always). Must run before anything touches
-/// `tauri::async_runtime`.
-fn install_async_runtime() {
-    let workers = std::thread::available_parallelism().map_or(TAURI_WORKERS, |n| n.get().min(TAURI_WORKERS));
-    match tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(workers)
-        .thread_name("nervedeck-async")
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => {
-            // Lives as long as the process, as Tauri's own default runtime would.
-            let rt: &'static tokio::runtime::Runtime = Box::leak(Box::new(rt));
-            tauri::async_runtime::set(rt.handle().clone());
-        }
-        Err(e) => log::warn!("Could not build the async runtime, using Tauri's default: {e}"),
-    }
-}
 
 /// A runtime for one local server, on its own threads so a slow client can't stall the UI's
 /// IPC (and the other way round). `None` (logged) when the OS refuses the threads.
@@ -219,8 +195,7 @@ fn init_logging() {
 /// In-memory copy of the deck profiles document — populated at startup and refreshed on
 /// every `save_profiles`. The backend reads slices from this store at dispatch
 /// time so the UI only needs to send `(menu_id, slice_id)`.
-pub type ProfileStore = Arc<ProfileDoc>;
-
+///
 /// The deck profiles document as one shared snapshot. A reader takes the `Arc` (a pointer copy) and
 /// reads it as long as it likes, however many saves happen meanwhile; a save replaces the `Arc`, never
 /// edits the document in place. So an intent, a state push or a connect no longer copy the whole deck.
@@ -238,225 +213,6 @@ impl ProfileDoc {
     /// Make `doc` the document; the one it replaces.
     pub fn replace(&self, doc: serde_json::Value) -> Arc<serde_json::Value> {
         std::mem::replace(&mut *self.current.lock().unwrap(), Arc::new(doc))
-    }
-}
-
-fn percent_decode(input: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'%' if i + 2 < bytes.len() => {
-                let hi = (bytes[i + 1] as char).to_digit(16)? as u8;
-                let lo = (bytes[i + 2] as char).to_digit(16)? as u8;
-                out.push((hi << 4) | lo);
-                i += 3;
-            }
-            b'+' => {
-                out.push(b' ');
-                i += 1;
-            }
-            b => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
-fn guess_content_type(path: &std::path::Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| ext.to_ascii_lowercase())
-    {
-        Some(ext) => match ext.as_str() {
-            "html" | "htm" => "text/html; charset=utf-8",
-            "js" | "mjs" => "text/javascript; charset=utf-8",
-            "css" => "text/css; charset=utf-8",
-            "json" => "application/json; charset=utf-8",
-            "svg" => "image/svg+xml",
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "gif" => "image/gif",
-            "webp" => "image/webp",
-            "ico" => "image/x-icon",
-            "woff" => "font/woff",
-            "woff2" => "font/woff2",
-            "ttf" => "font/ttf",
-            "otf" => "font/otf",
-            "txt" => "text/plain; charset=utf-8",
-            _ => "application/octet-stream",
-        },
-        None => "application/octet-stream",
-    }
-}
-
-fn text_response(status: StatusCode, body: &str) -> Response<Vec<u8>> {
-    Response::builder()
-        .status(status)
-        .header(CONTENT_TYPE, "text/plain; charset=utf-8")
-        .body(body.as_bytes().to_vec())
-        .unwrap()
-}
-
-fn handle_plugin_asset_request(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    let Some(raw_path) = request.uri().path().strip_prefix('/') else {
-        return text_response(StatusCode::BAD_REQUEST, "missing plugin asset path");
-    };
-    let Some(decoded_path) = percent_decode(raw_path) else {
-        return text_response(StatusCode::BAD_REQUEST, "invalid percent-encoding");
-    };
-    let mut parts = decoded_path.splitn(2, '/');
-    let Some(plugin_id) = parts.next().filter(|s| !s.is_empty()) else {
-        return text_response(StatusCode::BAD_REQUEST, "missing plugin id");
-    };
-    let Some(relative_path) = parts.next().filter(|s| !s.is_empty()) else {
-        return text_response(StatusCode::BAD_REQUEST, "missing plugin-relative path");
-    };
-
-    let mgr = app.state::<Arc<PluginManager>>();
-    let Some((_, plugin_dir)) = mgr.lookup(plugin_id) else {
-        return text_response(StatusCode::NOT_FOUND, "plugin not found");
-    };
-    let Some(asset_path) = safe_join_plugin_path(&plugin_dir, relative_path) else {
-        return text_response(StatusCode::BAD_REQUEST, "invalid plugin asset path");
-    };
-    file_response(&asset_path)
-}
-
-fn file_response(path: &std::path::Path) -> Response<Vec<u8>> {
-    if !path.is_file() {
-        return text_response(StatusCode::NOT_FOUND, "asset not found");
-    }
-    match std::fs::read(path) {
-        Ok(bytes) => Response::builder()
-            .status(StatusCode::OK)
-            .header(CONTENT_TYPE, guess_content_type(path))
-            .body(bytes)
-            .unwrap(),
-        Err(e) => text_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("failed to read asset: {e}"),
-        ),
-    }
-}
-
-// ── Config window ───────────────────────────────────────────────────────────
-
-/// The config window's design size, which is also its minimum: sidebar, canvas, item settings and
-/// right panel fit it without reflowing (LAYOUT in components/shell.jsx).
-const MAIN_W: f64 = 1280.0;
-const MAIN_H: f64 = 800.0;
-/// A bigger window shows the same content larger, up to this zoom; past it, it shows more.
-const MAIN_MAX_ZOOM: f64 = 1.5;
-
-/// The page zoom for a window of `w` × `h` logical px. Below 1 only where the window can't have
-/// its design size (a small screen, a tiling window manager).
-fn main_zoom(w: f64, h: f64) -> f64 {
-    (w / MAIN_W).min(h / MAIN_H).min(MAIN_MAX_ZOOM)
-}
-
-/// Zoom the config window's page to the window's size.
-fn scale_to_window(win: &tauri::WebviewWindow) {
-    let (Ok(size), Ok(scale)) = (win.inner_size(), win.scale_factor()) else { return };
-    if size.width == 0 || size.height == 0 {
-        return; // minimised
-    }
-    let size = size.to_logical::<f64>(scale);
-    let _ = win.set_zoom(main_zoom(size.width, size.height));
-}
-
-/// The config window, created on first open. Closing it destroys the webview
-/// (freeing its memory); only the backend and tray stay resident.
-pub(crate) fn ensure_main_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-    if let Some(win) = app.get_webview_window("main") {
-        return Some(win);
-    }
-    let win = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
-        .title("NerveDeck")
-        .inner_size(MAIN_W, MAIN_H)
-        .min_inner_size(MAIN_W, MAIN_H)
-        .resizable(true)
-        .center()
-        .visible(false)
-        .disable_drag_drop_handler();
-    // Window buttons always come from the OS. macOS: the traffic lights sit
-    // over a transparent window with the Sidebar material behind the web
-    // sidebar, matching tauri.macos.conf.json (which creates the first
-    // instance). Windows/Linux: the system title bar.
-    #[cfg(target_os = "macos")]
-    let win = win
-        .decorations(true)
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(20.0, 22.0))
-        .transparent(true)
-        .effects(
-            tauri::window::EffectsBuilder::new()
-                .effect(tauri::window::Effect::Sidebar)
-                .state(tauri::window::EffectState::FollowsWindowActiveState)
-                .build(),
-        );
-    #[cfg(not(target_os = "macos"))]
-    let win = win.decorations(true);
-    let win = win
-        .build()
-        .map_err(|e| log::warn!("Failed to create config window: {e}"))
-        .ok()?;
-    fit_to_monitor(&win);
-    scale_to_window(&win);
-    let app_c = app.clone();
-    let win_c = win.clone();
-    win.on_window_event(move |ev| match ev {
-        tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } => scale_to_window(&win_c),
-        tauri::WindowEvent::Destroyed => {
-            deck_views::close_editors(&app_c);
-            #[cfg(target_os = "macos")]
-            macos_window::set_dock_visible(&app_c, false);
-        }
-        _ => {}
-    });
-    Some(win)
-}
-
-/// On a screen too small for the design size (its work area), shrink the window and its minimum in
-/// proportion, then re-center; the page zooms out to match.
-fn fit_to_monitor(win: &tauri::WebviewWindow) {
-    let Ok(Some(m)) = win.current_monitor() else { return };
-    let area = m.work_area().size.to_logical::<f64>(m.scale_factor());
-    if area.width <= 0.0 || area.height <= 0.0 {
-        return;
-    }
-    // 95%: room for the system's title bar and borders.
-    let k = main_zoom(area.width * 0.95, area.height * 0.95);
-    if k >= 1.0 {
-        return;
-    }
-    let size = tauri::LogicalSize::new(MAIN_W * k, MAIN_H * k);
-    let _ = win.set_min_size(Some(size));
-    let _ = win.set_size(size);
-    let _ = win.center();
-}
-
-/// Show and focus the config window (on macOS the Dock icon comes with it).
-pub(crate) fn show_main_window(app: &AppHandle) {
-    #[cfg(target_os = "macos")]
-    macos_window::show_main_window(app);
-    #[cfg(not(target_os = "macos"))]
-    if let Some(win) = ensure_main_window(app) {
-        let _ = win.unminimize();
-        let _ = win.show();
-        // Windows refuses to foreground a window from a background process
-        // (the relaunch is handled here, not by the user's click); a brief
-        // always-on-top toggle reliably raises it.
-        let _ = win.set_always_on_top(true);
-        let _ = win.set_always_on_top(false);
-        let _ = win.set_focus();
-        #[cfg(target_os = "linux")]
-        linux_window::raise_main_window(app);
     }
 }
 
@@ -486,7 +242,7 @@ pub(crate) fn services_started() -> bool {
     SERVICES_STARTED.load(Ordering::SeqCst)
 }
 
-pub(crate) fn start_services(app: &AppHandle) {
+pub(crate) fn start_services(app: &Host) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
         SERVICES_STARTED.store(true, Ordering::SeqCst);
@@ -495,14 +251,14 @@ pub(crate) fn start_services(app: &AppHandle) {
         // ── Companion hub (loopback only; see companion_hub.rs) ─────────
         if let Ok(dir) = config::config_dir() {
             let side = Arc::new(plugin_host::HubSide(app.clone()));
-            if let Some(hub) = companion_hub::start(side, &dir, env!("CARGO_PKG_VERSION")) {
-                app.manage(hub);
+            if let Some(hub) = companion_hub::start(side, &dir, &app.version) {
+                let _ = app.hub.set(hub);
             }
             // ── External control API (off unless controlApi.enabled) ─────
             let settings = config::settings_json();
             let backend = Arc::new(control_api::AppBackend(app.clone()));
-            if let Some(api) = control_api::start(backend, &dir, env!("CARGO_PKG_VERSION"), &settings) {
-                app.manage(api);
+            if let Some(api) = control_api::start(backend, &dir, &app.version, &settings) {
+                let _ = app.control_api.set(api);
             }
         }
         // ── Control gateway (LAN, for the phone app; off when Settings turns it off) ──
@@ -512,310 +268,64 @@ pub(crate) fn start_services(app: &AppHandle) {
     });
 }
 
-// ── App entry point ───────────────────────────────────────────────────────────
+// ── Start ───────────────────────────────────────────────────────────────────
 
-pub fn run() {
+/// First thing, before any window toolkit: the data folder, memory limits, the log.
+pub(crate) fn first() {
     // A test folder that can't be used must not fall back to anything: stop before touching data.
     if let Err(e) = config::config_dir() {
         eprintln!("NerveDeck can't use its data folder: {e:#}");
         std::process::exit(2);
     }
-    // The id names the "already running" check and the web view's folder.
-    let mut context = tauri::generate_context!();
-    context.config_mut().identifier.push_str(&config::instance_suffix());
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     limit_malloc_arenas();
-    #[cfg(target_os = "linux")]
-    linux_window::prepare_environment();
-    init_logging();
-    install_panic_hook();
-    install_async_runtime();
+}
 
-    // Runtime slice states live ONLY in memory — plugins own them and report
-    // them on (re)connect, so an on-disk copy would just go stale. Start empty.
-    let initial_states: StateCache = std::sync::Mutex::new(std::collections::HashMap::new());
+/// Read the user's data and get everything ready that a window shows. Nothing acts for the user yet.
+pub(crate) fn prepare(app: &Host) {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    std::thread::spawn(cmd_system::repair_autostart);
 
-    // Shared websocket plugin registry.
-    let ws_state = Arc::new(PluginHost::default());
-    // Plugin process manager (running children + loaded catalog).
-    let plugin_mgr = Arc::new(PluginManager::default());
-    // In-memory profile store — pre-loaded from disk at startup, refreshed on save.
-    let profile_store: ProfileStore = Arc::new(ProfileDoc::default());
-    // Control gateway event bus: every backend event is also broadcast here so
-    // connected external WS clients receive the same events as the Tauri UI.
-    let (bus_tx, _) = tokio::sync::broadcast::channel::<String>(256);
-    let control_bus: ControlBus = Arc::new(bus_tx);
-    let web_clients = Arc::new(WebClients::default());
+    // Seed the shipped defaults on first run (byte copy, no parsing).
+    if let Err(e) = config::ensure_defaults() {
+        log::warn!("Failed to seed default config: {e}");
+    }
 
-    tauri::Builder::default()
-        // tao's own Raw Input keyboard/mouse registration (for device events
-        // we never use) stops our low-level keyboard hook from being called
-        // while one of our windows is focused.
-        .device_event_filter(tauri::DeviceEventFilter::Always)
-        .on_window_event(|_window, _event| {
-            // Linux: a closed window must also end its WebKit web process.
-            #[cfg(target_os = "linux")]
-            linux_window::on_window_event(_window, _event);
-        })
-        .register_uri_scheme_protocol("nervedeck-plugin", |ctx, request| {
-            handle_plugin_asset_request(ctx.app_handle(), &request)
-        })
-        // Custom icons by URL, so the webviews load (and cache) them instead of base64 text.
-        .register_uri_scheme_protocol("nervedeck-icon", |_ctx, request| {
-            let decoded = request.uri().path().strip_prefix('/').and_then(percent_decode);
-            // `/~/<id>.png`: a processed icon (icon_assets), content-addressed so it never changes.
-            let processed = decoded.as_deref().and_then(|v| v.strip_prefix("~/")).map(|id| {
-                icon_assets::png_for(id.trim_end_matches(".png")).map(|png| ((*png).clone(), "image/png")).ok_or(404u16)
-            });
-            let immutable = processed.is_some();
-            let result = processed.unwrap_or_else(|| decoded.as_deref().ok_or(400u16).and_then(|v| cmd_icons::icon_response(v, request.uri().query())));
-            let mut response = match result {
-                Ok((bytes, mime)) => Response::builder()
-                    .status(StatusCode::OK)
-                    .header(CONTENT_TYPE, mime)
-                    // A processed icon's id is its content; a file icon can be replaced in place
-                    // (an app icon re-extracted): revalidate.
-                    .header(tauri::http::header::CACHE_CONTROL, if immutable { "public, max-age=31536000, immutable" } else { "no-cache" })
-                    .body(bytes)
-                    .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "response")),
-                Err(code) => text_response(StatusCode::from_u16(code).unwrap_or(StatusCode::NOT_FOUND), "icon not found"),
-            };
-            // The page reads an icon's border pixels (iconBackdrop.js), so it must be CORS-readable.
-            response
-                .headers_mut()
-                .insert(tauri::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, tauri::http::HeaderValue::from_static("*"));
-            response
-        })
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            // A second instance tried to launch — bring the existing config window
-            // to the front instead of opening a duplicate. A second login entry
-            // (--autostart) must not pop the window.
-            if args.iter().any(|a| a == "--autostart" || a.starts_with("--overlay")) {
-                return;
-            }
-            show_main_window(app);
-        }))
-        .manage(initial_states)
-        .manage(Arc::clone(&ws_state))
-        .manage(Arc::clone(&plugin_mgr))
-        .manage(Arc::new(companion_state::CompanionStates::default()))
-        .manage(Arc::clone(&profile_store))
-        .manage(Arc::clone(&control_bus))
-        .manage(Arc::clone(&web_clients))
-        .manage(Arc::new(deck_views::DeckViews::default()))
-        .manage(Arc::new(plugin_devices::PluginDevices::default()))
-        .manage(GatewayState::default())
-        .setup(move |app| {
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            std::thread::spawn(cmd_system::repair_autostart);
+    app_log::attach(app.clone());
+    appearance::start(app);
+    app.plugins.init(app.clone());
+    signals::init(app);
 
-            // Seed the shipped defaults on first run (byte copy, no parsing).
-            if let Err(e) = config::ensure_defaults() {
-                log::warn!("Failed to seed default config: {e}");
-            }
+    // Before anything reads the profiles or the devices.
+    move_old_overlay();
 
-            app_log::attach(app.handle().clone());
-            appearance::start(app.handle());
-            plugin_mgr.init(app.handle().clone());
-            signals::init(app.handle());
-
-            // Before anything reads the profiles or the devices.
-            move_old_overlay();
-
-            // Load profiles into the in-memory store immediately (before any
-            // webview loads) so execute_slice has data from the very first open.
-            if let Ok(text) = config::read_profiles() {
-                if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&text) {
-                    // Icons from the icon-pack era become Lucide names / custom files.
-                    if cmd_icons::migrate_icons_in(&mut v) {
-                        if let Err(e) = config::write_profiles(&v.to_string()) {
-                            log::warn!("Failed to save migrated icons: {e}");
-                        }
-                    }
-                    app.state::<ProfileStore>().replace(v);
+    // Load profiles into the in-memory store immediately (before any
+    // webview loads) so execute_slice has data from the very first open.
+    if let Ok(text) = config::read_profiles() {
+        if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&text) {
+            // Icons from the icon-pack era become Lucide names / custom files.
+            if cmd_icons::migrate_icons_in(&mut v) {
+                if let Err(e) = config::write_profiles(&v.to_string()) {
+                    log::warn!("Failed to save migrated icons: {e}");
                 }
             }
+            app.profiles.replace(v);
+        }
+    }
 
-            // Load the plugin catalog before the webviews render so `get_plugins`
-            // is populated on first render, then start every plugin that has
-            // placed instances (the rest start lazily on first use). The built-in
-            // OS tools plugin is installed from the app's own copy first.
-            plugin_mgr.reload();
+    // Load the plugin catalog before the window renders, so `get_plugins`
+    // is populated on first render, then start every plugin that has
+    // placed instances (the rest start lazily on first use).
+    app.plugins.reload();
 
-            // When launched with --autostart (Windows login startup entry), or
-            // when the user has enabled "Start minimized" in Settings, start in
-            // tray-only mode — don't show the config window until the user
-            // explicitly opens it from the tray.
-            let settings = config::settings_json();
-            let start_minimized = settings["start_minimized"].as_bool().unwrap_or(false);
-            // Settings → "Don't let built-in actions read the selection or clipboard".
-            nervedeck_core::placeholders::set_private(settings["private_context"].as_bool().unwrap_or(false));
-            let started_by_login = std::env::args().any(|a| a == "--autostart");
-            // Linux: without the AppIndicator library there's no tray to come back
-            // from, so never start hidden (a relaunch shows the window too).
-            #[cfg(target_os = "linux")]
-            let has_tray = linux_window::tray_available();
-            #[cfg(not(target_os = "linux"))]
-            let has_tray = true;
-            let start_hidden = has_tray && (started_by_login || start_minimized);
-            // Hidden start: the config window isn't created until it's opened.
-            if start_hidden {
-                #[cfg(target_os = "macos")]
-                macos_window::set_dock_visible(app.handle(), false);
-            } else {
-                show_main_window(app.handle());
-            }
+    // Settings → "Don't let built-in actions read the selection or clipboard".
+    nervedeck_core::placeholders::set_private(config::settings_json()["private_context"].as_bool().unwrap_or(false));
+}
 
-            // System-tray menu: Show Config | Quit
-            let show_item = MenuItem::with_id(app, "show", "Show Config", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-
-            if has_tray {
-                TrayIconBuilder::new()
-                    .icon(app.default_window_icon().unwrap().clone())
-                    .menu(&menu)
-                    // Left-click opens the config window; the menu is on right-click.
-                    .show_menu_on_left_click(false)
-                    .tooltip("NerveDeck")
-                    .on_tray_icon_event(|tray, ev| {
-                        // Left-click on tray icon → show config window
-                        if let TrayIconEvent::Click {
-                            button: MouseButton::Left,
-                            button_state: MouseButtonState::Up,
-                            ..
-                        } = ev
-                        {
-                            show_main_window(tray.app_handle());
-                        }
-                    })
-                    .on_menu_event(|app, ev| match ev.id.as_ref() {
-                        "show" => show_main_window(app),
-                        "quit" => app.exit(0),
-                        _ => {}
-                    })
-                    .build(app)?;
-            }
-
-            terms::refresh_services(app.handle());
-            updates::init(app.handle());
-
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
-            cmd_config::get_settings,
-            cmd_config::get_profiles,
-            cmd_config::save_settings,
-            cmd_config::save_profiles,
-            cmd_config::get_profile_types,
-            cmd_config::get_deck_index,
-            cmd_config::get_deck_profile,
-            cmd_config::save_deck_profile,
-            cmd_config::save_deck_index,
-            cmd_config::delete_deck_profile,
-            cmd_config::load_notifications,
-            cmd_profiles::export_profiles,
-            cmd_profiles::import_profiles,
-            cmd_config::save_notifications,
-            cmd_actions::report_instance_error,
-            cmd_actions::clear_error,
-            cmd_actions::get_states,
-            deck_views::deck_preview_open,
-            deck_views::deck_preview_close,
-            deck_views::deck_preview_art,
-            icon_assets::resolve_icons,
-            cmd_system::foreground_app_name,
-            cmd_system::check_match_pattern,
-            cmd_system::capture_binding,
-            cmd_system::cancel_capture_binding,
-            cmd_system::get_platform,
-            cmd_system::get_input_permissions,
-            cmd_system::request_input_permissions,
-            cmd_system::open_permission_settings,
-            cmd_plugins::get_plugins,
-            cmd_plugins::list_plugins,
-            cmd_plugins::install_plugin,
-            cmd_plugins::pick_and_install_plugin,
-            cmd_plugins::pick_and_load_unpacked,
-            cmd_plugins::plugin_open_settings,
-            cmd_plugins::plugin_settings_url,
-            cmd_plugins::fetch_plugin_registry,
-            cmd_plugins::fetch_registry_readme,
-            cmd_plugins::install_registry_plugin,
-            cmd_plugins::fetch_openaction_catalogue,
-            cmd_plugins::install_openaction_plugin,
-            cmd_plugins::remove_plugin,
-            cmd_plugins::get_plugin_statuses,
-            companion_state::get_plugin_companions,
-            cmd_plugins::get_plugin_log,
-            cmd_plugins::get_plugin_readme,
-            cmd_plugins::restart_plugin_process,
-            cmd_plugins::stop_plugin_process,
-            signals::list_signals,
-            signals::read_signal,
-            cmd_icons::list_installed_apps,
-            cmd_icons::get_icons_for_refs,
-            cmd_icons::list_icons,
-            cmd_icon_packs::list_icon_packs,
-            cmd_icon_packs::install_icon_pack,
-            cmd_icon_packs::remove_icon_pack,
-            cmd_icons::pick_and_import_icon,
-            cmd_icons::import_base64_icon,
-            cmd_icons::import_url_icon,
-            cmd_icons::pick_shortcut_file,
-            cmd_icons::extract_app_icon,
-            cmd_icons::fetch_url_favicon,
-            cmd_icons::resolve_shortcut,
-            cmd_system::get_autostart,
-            cmd_system::get_mcp_setup,
-            cmd_system::set_autostart,
-            terms::get_terms_status,
-            terms::start_after_terms,
-            cmd_system::open_logs_folder,
-            cmd_system::open_external,
-            app_log::log_ui,
-            app_log::read_app_log,
-            app_log::save_app_log,
-            cmd_system::get_diagnostics,
-            cmd_system::get_gateway_info,
-            cmd_system::list_web_clients,
-            cmd_system::approve_web_client,
-            cmd_system::deny_web_client,
-            cmd_system::revoke_web_client,
-            cmd_system::set_web_client_deck,
-            cmd_system::list_plugin_devices,
-            cmd_system::set_plugin_device_enabled,
-            cmd_system::set_plugin_device_background,
-            cmd_system::get_plugin_device_background,
-            cmd_system::rename_plugin_device,
-            cmd_system::set_plugin_device_deck,
-            cmd_system::forget_plugin_device,
-            cmd_system::rename_web_client,
-            cmd_system::set_device_background,
-            cmd_system::get_device_background,
-            updates::get_update_status,
-            updates::check_for_update,
-            updates::apply_update,
-            updates::move_to_applications,
-        ])
-        .build(context)
-        .expect("error while building tauri application")
-        .run(|_app, _event| {
-            // Closing the last window must not quit: NerveDeck lives in the tray. Tray "Quit" passes a code.
-            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &_event {
-                api.prevent_exit();
-            }
-            // A downloaded macOS update is applied on quit.
-            if let tauri::RunEvent::Exit = _event {
-                updates::on_exit(_app);
-            }
-            // Dock icon clicked while the config window is hidden.
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event {
-                show_main_window(_app);
-            }
-        });
+/// The window and the tray are there: act for the user, if they accepted the terms, and look for updates.
+pub(crate) fn begin(app: &Host) {
+    terms::refresh_services(app);
+    updates::init(app);
 }
 
 #[cfg(test)]

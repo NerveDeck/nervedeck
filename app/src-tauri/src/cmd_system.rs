@@ -4,9 +4,9 @@
 use super::*;
 
 #[tauri::command]
-pub fn get_gateway_info(app: AppHandle) -> serde_json::Value {
+pub fn get_gateway_info(app: Host) -> serde_json::Value {
     let name = hostname();
-    let (port, enabled) = app.try_state::<GatewayState>().map_or((0, false), |gw| gw.status());
+    let (port, enabled) = app.gateway.status();
     // Every address the phone may use, the default route's first, then any other network this PC
     // is on (a VPN or overlay such as Tailscale, ZeroTier, Hamachi). `url` stays the first, for the
     // address line under the QR; `other_urls` are shown under it.
@@ -26,7 +26,7 @@ pub fn set_web_client_deck(
     client_id: String,
     profiles: Option<Vec<String>>,
     default_profile: Option<String>,
-    app: AppHandle,
+    app: Host,
 ) -> Result<(), String> {
     if !crate::web_clients::set_deck_scope(&client_id, profiles, default_profile) {
         return Err(format!("no such device '{client_id}'"));
@@ -39,13 +39,13 @@ pub fn set_web_client_deck(
 
 /// Every known hardware device, plugged in or not: `{ devices: [...] }`.
 #[tauri::command]
-pub fn list_plugin_devices(app: AppHandle) -> serde_json::Value {
+pub fn list_plugin_devices(app: Host) -> serde_json::Value {
     crate::plugin_devices::list_json(&app)
 }
 
 /// Switch a hardware device on or off (new ones are off).
 #[tauri::command]
-pub fn set_plugin_device_enabled(device: String, enabled: bool, app: AppHandle) -> Result<(), String> {
+pub fn set_plugin_device_enabled(device: String, enabled: bool, app: Host) -> Result<(), String> {
     if crate::plugin_devices::set_enabled(&app, &device, enabled) { Ok(()) } else { Err(format!("no such device '{device}'")) }
 }
 
@@ -56,7 +56,7 @@ pub fn rename_plugin_device(device: String, name: String) -> Result<(), String> 
 
 /// The profiles a hardware device may use (null = all of its type) and its default.
 #[tauri::command]
-pub fn set_plugin_device_deck(device: String, profiles: Option<Vec<String>>, default_profile: Option<String>, app: AppHandle) -> Result<(), String> {
+pub fn set_plugin_device_deck(device: String, profiles: Option<Vec<String>>, default_profile: Option<String>, app: Host) -> Result<(), String> {
     if !crate::plugin_devices::set_deck_scope(&device, profiles, default_profile) {
         return Err(format!("no such device '{device}'"));
     }
@@ -68,7 +68,7 @@ pub fn set_plugin_device_deck(device: String, profiles: Option<Vec<String>>, def
 /// A hardware device's own background: `which` is `full` (its whole display) or `strip` (its display
 /// strip alone); `data` the picked image (base64), or None to take it away.
 #[tauri::command]
-pub fn set_plugin_device_background(device: String, which: String, data: Option<String>, app: AppHandle) -> Result<(), String> {
+pub fn set_plugin_device_background(device: String, which: String, data: Option<String>, app: Host) -> Result<(), String> {
     let which = crate::device_backgrounds::Which::parse(&which).ok_or("which must be full or strip")?;
     crate::device_backgrounds::set(&app, &device, which, data)
 }
@@ -81,7 +81,7 @@ pub fn get_plugin_device_background(device: String, which: String) -> Option<Str
 
 /// Forget a hardware device and its settings (only while it is unplugged).
 #[tauri::command]
-pub fn forget_plugin_device(device: String, app: AppHandle) -> Result<(), String> {
+pub fn forget_plugin_device(device: String, app: Host) -> Result<(), String> {
     if crate::plugin_devices::forget(&app, &device) { Ok(()) } else { Err("the device is plugged in, or unknown".into()) }
 }
 
@@ -111,7 +111,7 @@ pub fn read_phone_background(hash: &str) -> Option<Vec<u8>> {
 /// Devices → a phone → Background. `data`: a JPEG (base64; the config window crops and resizes
 /// it), or None for no picture. Sent to the phone at once (its `theme` event).
 #[tauri::command]
-pub fn set_device_background(client_id: String, data: Option<String>, app: AppHandle) -> Result<(), String> {
+pub fn set_device_background(client_id: String, data: Option<String>, app: Host) -> Result<(), String> {
     use base64::Engine as _;
     use sha2::{Digest, Sha256};
     let hash = match data {
@@ -128,7 +128,7 @@ pub fn set_device_background(client_id: String, data: Option<String>, app: AppHa
         }
         None => None,
     };
-    let clients = app.state::<Arc<WebClients>>();
+    let clients = &app.clients;
     let old = clients.set_background(&client_id, hash).ok_or_else(|| format!("no such device '{client_id}'"))?;
     // Drop the old image when no other phone uses it.
     if let Some(old) = old.filter(|h| valid_hash(h)) {
@@ -153,8 +153,8 @@ pub fn get_device_background(client_id: String) -> Option<String> {
 
 /// Devices → a phone → its name.
 #[tauri::command]
-pub fn rename_web_client(client_id: String, label: String, app: AppHandle) -> Result<(), String> {
-    if app.state::<Arc<WebClients>>().rename(&client_id, &label) {
+pub fn rename_web_client(client_id: String, label: String, app: Host) -> Result<(), String> {
+    if app.clients.rename(&client_id, &label) {
         Ok(())
     } else {
         Err(format!("no such device '{client_id}'"))
@@ -162,14 +162,14 @@ pub fn rename_web_client(client_id: String, label: String, app: AppHandle) -> Re
 }
 
 #[tauri::command]
-pub fn list_web_clients(app: AppHandle) -> serde_json::Value {
-    app.state::<Arc<WebClients>>().list_json()
+pub fn list_web_clients(app: Host) -> serde_json::Value {
+    app.clients.list_json()
 }
 
 /// A new phone gets Deck only; its other modes are turned on on its Devices page.
 #[tauri::command]
-pub fn approve_web_client(client_id: String, app: AppHandle) -> Result<(), String> {
-    let clients = app.state::<Arc<WebClients>>();
+pub fn approve_web_client(client_id: String, app: Host) -> Result<(), String> {
+    let clients = &app.clients;
     if clients.resolve_pending(&client_id, ApprovalOutcome::Approve) {
         Ok(())
     } else {
@@ -178,8 +178,8 @@ pub fn approve_web_client(client_id: String, app: AppHandle) -> Result<(), Strin
 }
 
 #[tauri::command]
-pub fn deny_web_client(client_id: String, app: AppHandle) -> Result<(), String> {
-    let clients = app.state::<Arc<WebClients>>();
+pub fn deny_web_client(client_id: String, app: Host) -> Result<(), String> {
+    let clients = &app.clients;
     if clients.resolve_pending(&client_id, ApprovalOutcome::Deny("denied by user".into())) {
         Ok(())
     } else {
@@ -188,8 +188,8 @@ pub fn deny_web_client(client_id: String, app: AppHandle) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub fn revoke_web_client(client_id: String, app: AppHandle) -> Result<(), String> {
-    let clients = app.state::<Arc<WebClients>>();
+pub fn revoke_web_client(client_id: String, app: Host) -> Result<(), String> {
+    let clients = &app.clients;
     if clients.revoke(&client_id) {
         crate::deck_views::forget(&app, &client_id);
         Ok(())
@@ -230,7 +230,7 @@ pub fn get_input_permissions() -> nervedeck_input::InputPermissions {
 /// polkit for the password and grants device access). Async: the Linux
 /// prompt blocks until the user answers.
 #[tauri::command(async)]
-pub fn request_input_permissions(app: AppHandle) -> Result<nervedeck_input::InputPermissions, String> {
+pub fn request_input_permissions(app: Host) -> Result<nervedeck_input::InputPermissions, String> {
     crate::blocking(move || {
         nervedeck_input::request_input_permissions()?;
         crate::menu::update(&app); // the shortcuts may work now
@@ -248,7 +248,7 @@ pub fn open_permission_settings(kind: String) {
 /// Record the next key / button / HID combo for a menu's shortcut. Returns
 /// the binding as JSON; errors on timeout or a lone-Esc cancel.
 #[tauri::command(async)]
-pub fn capture_binding(app: AppHandle) -> Result<String, String> {
+pub fn capture_binding(app: Host) -> Result<String, String> {
     crate::blocking(move || {
         // evdev is read passively: without access to /dev/input the capture
         // would just time out, so say why up front.
@@ -271,7 +271,7 @@ pub fn capture_binding(app: AppHandle) -> Result<String, String> {
 
 /// Stop a running `capture_binding` (the config window's Clear button); it then reports "cancelled".
 #[tauri::command]
-pub fn cancel_capture_binding(app: AppHandle) {
+pub fn cancel_capture_binding(app: Host) {
     crate::menu::cancel_recording(&app);
 }
 
@@ -551,8 +551,8 @@ pub fn hostname() -> String {
 
 /// Find a slice anywhere in a deck profile's tree (folders included).
 /// `profile_id: None` searches every deck profile.
-pub fn find_deck_slice(app: &AppHandle, profile_id: Option<&str>, slice_id: &str) -> Option<serde_json::Value> {
-    let profiles = app.state::<ProfileStore>().snapshot();
+pub fn find_deck_slice(app: &Host, profile_id: Option<&str>, slice_id: &str) -> Option<serde_json::Value> {
+    let profiles = app.profiles.snapshot();
     profiles["deck_profiles"]
         .as_array()?
         .iter()
@@ -568,7 +568,7 @@ pub async fn dispatch_command(
     cmd: nervedeck_link_protocol::Command,
     p: serde_json::Value,
     client_id: &str,
-    app: AppHandle,
+    app: Host,
 ) -> Result<serde_json::Value, String> {
     macro_rules! ok_null {
         ($e:expr) => {
@@ -594,7 +594,7 @@ pub async fn dispatch_command(
         // What the phone is (its screen in dp), for Devices to draw it true to shape.
         C::SetDeviceInfo => {
             if let Some(screen) = crate::web_clients::Screen::new(p["width"].as_f64().unwrap_or(0.0), p["height"].as_f64().unwrap_or(0.0)) {
-                app.state::<Arc<WebClients>>().set_screen(&client_id, screen);
+                app.clients.set_screen(&client_id, screen);
             }
             Ok(serde_json::Value::Null)
         }
@@ -645,9 +645,9 @@ pub fn lan_ipv4() -> Option<String> {
 /// What an AI assistant's MCP config needs to start `nervedeck-app mcp` (`mcp.rs`), and whether the
 /// control API it talks to is on.
 #[tauri::command]
-pub fn get_mcp_setup(app: AppHandle) -> serde_json::Value {
+pub fn get_mcp_setup(app: Host) -> serde_json::Value {
     let command = mcp_command();
-    let running = app.try_state::<Arc<crate::control_api::ControlApi>>().is_some_and(|a| a.enabled());
+    let running = app.control_api.get().is_some_and(|a| a.enabled());
     let config = serde_json::json!({ "mcpServers": { "nervedeck": { "command": command, "args": ["mcp"] } } });
     let quoted = if command.contains(' ') { format!("\"{command}\"") } else { command.clone() };
     serde_json::json!({

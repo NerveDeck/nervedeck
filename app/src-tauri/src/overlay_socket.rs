@@ -49,7 +49,7 @@ pub fn forward_from_args() -> Option<i32> {
 }
 
 /// Server side: accept commands for the lifetime of the app.
-pub fn start(app: tauri::AppHandle) {
+pub fn start(app: crate::host::Host) {
     let path = socket_path();
     if let Some(dir) = path.parent() {
         use std::os::unix::fs::DirBuilderExt;

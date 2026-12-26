@@ -14,12 +14,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use nervedeck_core::plugin::{self, Manifest, PluginCatalog, MIN_PROTOCOL, PROTOCOL};
 use log::{info, warn};
-use tauri::{AppHandle, Manager};
+use crate::host::Host;
 
 use crate::plugin_host::{self, PluginHost};
 
@@ -46,7 +46,7 @@ struct Running {
 /// Tauri-managed plugin state: the catalog + running plugin processes.
 #[derive(Default)]
 pub struct PluginManager {
-    app: OnceLock<AppHandle>,
+    app: OnceLock<Host>,
     /// Loaded catalog (manifest + actions per plugin), refreshed on change.
     catalog: Mutex<Vec<PluginCatalog>>,
     /// plugin id → running process.
@@ -72,13 +72,13 @@ pub struct PluginManager {
 
 impl PluginManager {
     /// Give the manager the app handle. Call once in `setup` before any spawn.
-    pub fn init(&self, app: AppHandle) {
+    pub fn init(&self, app: Host) {
         let _ = self.app.set(app);
         #[cfg(windows)]
         let _ = self.job.set(job::Job::new());
     }
 
-    fn app(&self) -> &AppHandle {
+    fn app(&self) -> &Host {
         self.app.get().expect("PluginManager::init not called")
     }
 
@@ -276,7 +276,7 @@ impl PluginManager {
                 let id = id.to_string();
                 std::thread::spawn(move || {
                     std::thread::sleep(delay);
-                    let mgr = app.state::<Arc<PluginManager>>();
+                    let mgr = &app.plugins;
                     if !mgr.is_running(&id) && mgr.lookup(&id).is_some() {
                         if let Err(e) = mgr.ensure_running(&id) {
                             warn!("Restart of plugin '{id}' failed: {e}");
@@ -345,7 +345,7 @@ impl PluginManager {
         let Some(mut proc) = self.running.lock().unwrap().remove(id) else {
             return;
         };
-        self.app().state::<Arc<PluginHost>>().send(id, plugin_host::Cmd::Shutdown);
+        self.app().plugin_host.send(id, plugin_host::Cmd::Shutdown);
         let deadline = Instant::now() + SHUTDOWN_GRACE;
         while Instant::now() < deadline && matches!(proc.child.try_wait(), Ok(None)) {
             std::thread::sleep(Duration::from_millis(50));

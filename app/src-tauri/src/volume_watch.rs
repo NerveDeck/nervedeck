@@ -4,20 +4,19 @@
 //! NerveDeck itself set. Nothing runs otherwise (`nervedeck_core::volume_watch` for the per-OS
 //! source).
 
-use crate::web_clients::WebClients;
-use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Manager};
+use std::sync::Mutex;
+use crate::host::Host;
 
 static WATCH: Mutex<Option<nervedeck_core::volume_watch::VolumeWatch>> = Mutex::new(None);
 
-fn wanted(app: &AppHandle) -> bool {
-    let connected = app.try_state::<Arc<WebClients>>().is_some_and(|c| c.live_count() > 0);
+fn wanted(app: &Host) -> bool {
+    let connected = app.clients.live_count() > 0;
     connected && !crate::cmd_actions::volume_dial_ids(app).is_empty()
 }
 
 /// Start or stop the watch to match the current clients and profiles. Call it when a
 /// remote deck connects or disconnects and when profiles change.
-pub fn update(app: &AppHandle) {
+pub fn update(app: &Host) {
     let want = wanted(app);
     let mut slot = WATCH.lock().unwrap();
     if !want {

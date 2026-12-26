@@ -14,7 +14,7 @@ pub fn dispatch_action(
     inputs: &serde_json::Value,
     instance_id: &str,
     trigger: &str,
-    app: &AppHandle,
+    app: &Host,
 ) {
     dispatch_action_ex(action_type, inputs, instance_id, trigger, None, app)
 }
@@ -31,7 +31,7 @@ pub fn dispatch_action_ex(
     instance_id: &str,
     trigger: &str,
     child_id: Option<&str>,
-    app: &AppHandle,
+    app: &Host,
 ) {
     let _ = dispatch_inner(action_type, inputs, instance_id, trigger, child_id, app);
 }
@@ -50,7 +50,7 @@ pub fn dispatch_action_and_wait(
     inputs: &serde_json::Value,
     instance_id: &str,
     trigger: &str,
-    app: &AppHandle,
+    app: &Host,
 ) -> bool {
     match dispatch_inner(action_type, inputs, instance_id, trigger, None, app) {
         Dispatched::Plugin => true,
@@ -103,7 +103,7 @@ fn wait_for_opened_window(before: Option<(String, Option<String>)>, stem: Option
 
 /// Run a workflow (`multi`) in array order, each step awaited. A failed step
 /// records its error on its `cid` and the run continues. Blocks the caller.
-pub fn run_multi(steps: Vec<SliceCall>, app: &AppHandle) {
+pub fn run_multi(steps: Vec<SliceCall>, app: &Host) {
     let count = steps.len();
     for (i, s) in steps.into_iter().enumerate() {
         let has_next = i + 1 < count;
@@ -137,9 +137,9 @@ fn dispatch_inner(
     instance_id: &str,
     trigger: &str,
     _child_id: Option<&str>,
-    app: &AppHandle,
+    app: &Host,
 ) -> Dispatched {
-    let mgr = app.state::<Arc<PluginManager>>();
+    let mgr = &app.plugins;
     // Try native compilation first (nervedeck-actions are no longer in the plugin catalog).
     if let Some(action_def) = native_compiler::compile_native_dial(action_type, trigger, inputs)
         .or_else(|| native_compiler::compile_native(action_type, inputs))
@@ -178,7 +178,7 @@ fn dispatch_inner(
         plugin_host::report_error(app, instance_id, e);
         return Dispatched::Plugin;
     }
-    let ws = app.state::<Arc<PluginHost>>();
+    let ws = &app.plugin_host;
     let request_id = next_request_id();
     // Windows: let the plugin bring a window to the front (Focus App, Switch to Window).
     ws.allow_foreground(&plugin_id);
@@ -188,11 +188,11 @@ fn dispatch_inner(
         log::debug!("Dispatched action '{action_type}' to plugin '{plugin_id}'");
     } else {
         // Queued until the plugin registers; give a just-spawned one a moment.
-        let (ws, app) = (Arc::clone(&ws), app.clone());
+        let app = app.clone();
         let (instance_id, action_type) = (instance_id.to_owned(), action_type.to_owned());
         std::thread::spawn(move || {
             std::thread::sleep(plugin_host::REGISTER_GRACE);
-            if ws.expire_queued(&plugin_id, &request_id) {
+            if app.plugin_host.expire_queued(&plugin_id, &request_id) {
                 log::error!("Plugin '{plugin_id}' never registered; press of '{action_type}' dropped");
                 plugin_host::report_error(&app, &instance_id, "plugin offline".into());
             }
@@ -248,7 +248,7 @@ pub(crate) fn slice_calls(slice: &serde_json::Value, trigger: &str, value: Optio
 }
 
 /// Unified deck action dispatch: a deck client sends the root profile id (as
-/// `menu_id`) and the pressed slice's id, which may sit inside a folder. The backend looks up the slice in the ProfileStore,
+/// `menu_id`) and the pressed slice's id, which may sit inside a folder. The backend looks up the slice in the ProfileDoc,
 /// determines its kind, and dispatches to the appropriate executor(s).
 ///
 /// `trigger` is `"press"` (`keyDown` then `keyUp`), `"down"`, `"up"`, or `"left"` / `"right"`
@@ -259,7 +259,7 @@ pub fn execute_slice_impl(
     trigger: String,
     // A dial's tick count (`left` / `right`).
     value: Option<f64>,
-    app: AppHandle,
+    app: Host,
 ) -> Result<(), String> {
     let slice = find_deck_slice(&app, Some(&menu_id), &slice_id)
         .ok_or_else(|| format!("slice '{slice_id}' not found in deck profile '{menu_id}'"))?;
@@ -267,7 +267,7 @@ pub fn execute_slice_impl(
 }
 
 /// Run a slice that is in hand (a deck slice found by id, or one item of a dial slot).
-pub fn run_slice(slice: &serde_json::Value, trigger: &str, value: Option<f64>, app: &AppHandle) -> Result<(), String> {
+pub fn run_slice(slice: &serde_json::Value, trigger: &str, value: Option<f64>, app: &Host) -> Result<(), String> {
     let app = app.clone();
     let trigger = trigger.to_owned();
     let kind_type = slice["kind"]["type"].as_str().unwrap_or("");
@@ -305,7 +305,7 @@ pub fn run_slice(slice: &serde_json::Value, trigger: &str, value: Option<f64>, a
 pub fn report_instance_error(
     instance_id: String,
     message: String,
-    app: AppHandle,
+    app: Host,
 ) -> Result<(), String> {
     plugin_host::report_error(&app, &instance_id, message);
     Ok(())
@@ -317,7 +317,7 @@ pub fn report_instance_error(
 /// deck when a normal click lands on an errored slice: the click clears the
 /// error (so the next click executes) instead of running the action.
 #[tauri::command]
-pub fn clear_error(instance_id: String, app: AppHandle) -> Result<(), String> {
+pub fn clear_error(instance_id: String, app: Host) -> Result<(), String> {
     plugin_host::clear_error(&app, &instance_id);
     Ok(())
 }
@@ -326,10 +326,10 @@ pub fn clear_error(instance_id: String, app: AppHandle) -> Result<(), String> {
 /// after every profile change. `None` until it first ran.
 static VOLUME_IDS: Mutex<Option<Arc<Vec<String>>>> = Mutex::new(None);
 
-pub fn push_plugin_instances_from_profiles(app: &AppHandle) {
-    let profiles = app.state::<ProfileStore>().snapshot();
-    let mgr = app.state::<Arc<PluginManager>>();
-    let ws = app.state::<Arc<PluginHost>>();
+pub fn push_plugin_instances_from_profiles(app: &Host) {
+    let profiles = app.profiles.snapshot();
+    let mgr = &app.plugins;
+    let ws = &app.plugin_host;
 
     let mut by_plugin: HashMap<String, Vec<Context>> = HashMap::new();
 
@@ -453,17 +453,17 @@ fn collect_volume_slice_ids(profiles: &serde_json::Value) -> Vec<String> {
 }
 
 /// The volume sliders of every profile (cached between profile changes).
-pub(crate) fn volume_dial_ids(app: &AppHandle) -> Arc<Vec<String>> {
+pub(crate) fn volume_dial_ids(app: &Host) -> Arc<Vec<String>> {
     if let Some(ids) = VOLUME_IDS.lock().unwrap().as_ref() {
         return Arc::clone(ids);
     }
-    Arc::new(collect_volume_slice_ids(&app.state::<ProfileStore>().snapshot()))
+    Arc::new(collect_volume_slice_ids(&app.profiles.snapshot()))
 }
 
 /// After a volume slider moved: read the level the OS actually applied and push
 /// it to every volume slider, so every deck, menu and phone
 /// all follow, whichever of them was dragged.
-pub fn push_volume_state(app: &AppHandle) {
+pub fn push_volume_state(app: &Host) {
     match get_system_volume() {
         Ok(pct) => push_volume_level(app, pct),
         Err(e) => log::warn!("get_system_volume after adjust failed: {e}"),
@@ -471,7 +471,7 @@ pub fn push_volume_state(app: &AppHandle) {
 }
 
 /// Show `pct` on every volume slider (also `volume_watch`, for a change made outside NerveDeck).
-pub fn push_volume_level(app: &AppHandle, pct: f64) {
+pub fn push_volume_level(app: &Host, pct: f64) {
     let state = format!("{pct:.0}");
     for id in volume_dial_ids(app).iter() {
         plugin_host::set_state(app, id, state.clone());
@@ -484,7 +484,7 @@ pub fn push_volume_level(app: &AppHandle, pct: f64) {
 /// The built-in volume sliders and dials are in it like any plugin's state: the level is put in the
 /// cache when profiles load or change and on every volume change (`push_volume_state`).
 #[tauri::command]
-pub fn get_states(ids: Option<Vec<String>>, app: AppHandle) -> Result<String, String> {
+pub fn get_states(ids: Option<Vec<String>>, app: Host) -> Result<String, String> {
     let wanted = ids.map(|ids| ids.into_iter().collect::<std::collections::HashSet<_>>());
     serde_json::to_string(&states_snapshot(&app, wanted.as_ref())).map_err(|e| e.to_string())
 }
@@ -492,12 +492,12 @@ pub fn get_states(ids: Option<Vec<String>>, app: AppHandle) -> Result<String, St
 /// The runtime states of `ids` (all of them when `None`; a dynamic ring's children
 /// `<item>::<child>` come with their item), from the one state cache.
 pub fn states_snapshot(
-    app: &AppHandle,
+    app: &Host,
     ids: Option<&std::collections::HashSet<String>>,
 ) -> HashMap<String, plugin_host::SliceRuntime> {
     let wanted = |id: &str| ids.is_none_or(|set| set.contains(id) || id.split_once("::").is_some_and(|(item, _)| set.contains(item)));
     let snapshot: HashMap<String, plugin_host::SliceRuntime> = {
-        let cache = app.state::<StateCache>();
+        let cache = &app.states;
         let guard = cache.lock().unwrap();
         guard.iter().filter(|(id, _)| wanted(id)).map(|(id, r)| (id.clone(), r.clone())).collect()
     };

@@ -7,7 +7,7 @@
 use std::sync::Mutex;
 
 use serde_json::Value;
-use tauri::AppHandle;
+use crate::host::Host;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Mode {
@@ -58,20 +58,20 @@ const fn ink_on(dark: bool) -> &'static str {
 }
 
 /// Read the setting and follow the system. Call it in the app's setup, on the main thread.
-pub fn start(app: &AppHandle) {
+pub fn start(app: &Host) {
     change(app, |m| m.chosen = named(&nervedeck_core::config::settings_json()));
     let app = app.clone();
     nervedeck_core::system_mode::watch(move |dark| change(&app, |m| m.system = dark));
 }
 
 /// The settings were saved.
-pub fn apply_settings(app: &AppHandle, settings: &Value) {
+pub fn apply_settings(app: &Host, settings: &Value) {
     change(app, |m| m.chosen = named(settings));
 }
 
 /// Change the mode; when it is the other one now, every phone is told, and one that said no mode of its own
 /// gets its icons in the new ink.
-fn change(app: &AppHandle, set: impl FnOnce(&mut Mode)) {
+fn change(app: &Host, set: impl FnOnce(&mut Mode)) {
     let turned = {
         let mut mode = MODE.lock().unwrap_or_else(|e| e.into_inner());
         let before = mode.dark();

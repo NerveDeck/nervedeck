@@ -19,7 +19,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-use tauri::AppHandle;
+use crate::host::Host;
 
 use crate::cmd_icons::{image_ext, sniff_icon_ext};
 
@@ -270,12 +270,10 @@ pub fn list_icon_packs() -> Vec<Value> {
 /// Open a file picker for an icon pack ZIP and install it. Returns the pack's id, or "" if the
 /// user cancels.
 #[tauri::command(async)]
-pub fn install_icon_pack(app: AppHandle) -> Result<String, String> {
+pub fn install_icon_pack(app: Host) -> Result<String, String> {
     crate::blocking(move || {
-        use tauri_plugin_dialog::DialogExt;
-        let picked = app.dialog().file().add_filter("Icon pack", &["zip", "streamDeckIconPack", "nervedeckIconPack"]).blocking_pick_file();
-        let Some(path) = picked else { return Ok(String::new()) };
-        let src = path.into_path().map_err(|e| e.to_string())?;
+        let picked = app.shell().pick_file("Icon pack", &["zip", "streamDeckIconPack", "nervedeckIconPack"]);
+        let Some(src) = picked else { return Ok(String::new()) };
         install_into(&src, &packs_root()?, |id| crate::icon_assets::forget_prefix(&format!("packs/{id}/")))
     })
 }

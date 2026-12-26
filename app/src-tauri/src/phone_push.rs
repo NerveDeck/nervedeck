@@ -12,13 +12,13 @@
 //! Deck views push their icon images with their events (`deck_views`).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 use nervedeck_link_protocol::binary;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager};
+use crate::host::Host;
 
-use crate::web_clients::{self, WebClients};
+use crate::web_clients;
 
 /// Devices in push mode and what each keeps (this connection).
 fn devices() -> &'static Mutex<HashMap<String, HashSet<String>>> {
@@ -36,7 +36,7 @@ pub fn have_of(device: &str) -> HashSet<String> {
 }
 
 /// A connection of `device` opened in push mode: send it its state.
-pub fn session_opened(app: &AppHandle, device: &str, have: Vec<String>) {
+pub fn session_opened(app: &Host, device: &str, have: Vec<String>) {
     devices().lock().unwrap().insert(device.to_owned(), have.into_iter().collect());
     look(app, device);
     power_info(app, device);
@@ -47,12 +47,12 @@ pub fn session_closed(device: &str) {
 }
 
 fn spawn(f: impl std::future::Future<Output = ()> + Send + 'static) {
-    tauri::async_runtime::spawn(f);
+    crate::runtime::spawn(f);
 }
 
-fn send_event(app: &AppHandle, device: &str, event: &str, payload: Value) {
+fn send_event(app: &Host, device: &str, event: &str, payload: Value) {
     let frame = json!({ "event": event, "payload": payload }).to_string();
-    app.state::<Arc<WebClients>>().send_to(device, &frame);
+    app.clients.send_to(device, &frame);
 }
 
 /// The `theme` event. Always one of the two looks every phone has built in, never one that follows the
@@ -64,10 +64,10 @@ fn look_of(dark: bool, background: Option<&str>) -> Value {
 }
 
 /// Tell `device` its look.
-pub fn look(app: &AppHandle, device: &str) {
+pub fn look(app: &Host, device: &str) {
     let background = web_clients::load_approved().into_iter().find(|c| c.id == device).and_then(|c| c.background);
     let frame = look_of(crate::appearance::is_dark(), background.as_deref()).to_string();
-    let clients = app.state::<Arc<WebClients>>();
+    let clients = &app.clients;
     if !is_push(device) {
         clients.send_to(device, &frame);
         return;
@@ -86,15 +86,15 @@ pub fn look(app: &AppHandle, device: &str) {
 }
 
 /// Tell every connected phone its look: this PC's mode changed.
-pub fn look_all(app: &AppHandle) {
-    let Some(clients) = app.try_state::<Arc<WebClients>>() else { return };
+pub fn look_all(app: &Host) {
+    let clients = &app.clients;
     for device in clients.connected() {
         look(app, &device);
     }
 }
 
 /// This PC's adapters, for the phone's Wake-on-LAN.
-pub fn power_info(app: &AppHandle, device: &str) {
+pub fn power_info(app: &Host, device: &str) {
     let (app, device) = (app.clone(), device.to_owned());
     spawn(async move {
         let adapters = tokio::task::spawn_blocking(crate::wake::adapters).await.unwrap_or_default();

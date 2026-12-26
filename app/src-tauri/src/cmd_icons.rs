@@ -426,18 +426,11 @@ pub async fn import_url_icon(url: String) -> Result<String, String> {
 /// Open a file picker for an icon and add it to the custom icons. Returns
 /// the new icon value, or "" if the user cancels.
 #[tauri::command(async)]
-pub fn pick_and_import_icon(app: AppHandle) -> Result<String, String> {
+pub fn pick_and_import_icon(app: Host) -> Result<String, String> {
     crate::blocking(move || {
-        use tauri_plugin_dialog::DialogExt;
-        let picked = app
-            .dialog()
-            .file()
-            .add_filter("Icons", IMPORT_EXTS)
-            .blocking_pick_file();
-        let Some(path) = picked else {
+        let Some(src) = app.shell().pick_file("Icons", IMPORT_EXTS) else {
             return Ok(String::new());
         };
-        let src = path.into_path().map_err(|e| e.to_string())?;
         let file = src
             .file_name()
             .ok_or_else(|| "selected path has no file name".to_string())?
@@ -526,18 +519,11 @@ pub fn migrate_icons_in(value: &mut serde_json::Value) -> bool {
 /// empty string if the user cancels — the caller then calls `resolve_shortcut`
 /// to parse it and adopt an icon.
 #[tauri::command(async)]
-pub fn pick_shortcut_file(app: AppHandle) -> Result<String, String> {
+pub fn pick_shortcut_file(app: Host) -> Result<String, String> {
     crate::blocking(move || {
-        use tauri_plugin_dialog::DialogExt;
-        let picked = app
-            .dialog()
-            .file()
-            .add_filter("Shortcut", &["lnk", "url"])
-            .blocking_pick_file();
-        let Some(path) = picked else {
+        let Some(src) = app.shell().pick_file("Shortcut", &["lnk", "url"]) else {
             return Ok(String::new());
         };
-        let src = path.into_path().map_err(|e| e.to_string())?;
         Ok(src.to_string_lossy().into_owned())
     })
 }

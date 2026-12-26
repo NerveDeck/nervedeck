@@ -3,7 +3,7 @@
 //! (`app/src/legal`). NerveDeck is free software (AGPL): there is no account, trial
 //! or activation.
 
-use tauri::AppHandle;
+use crate::host::Host;
 
 pub const TERMS_VERSION: &str = "2026-12-19";
 
@@ -13,7 +13,7 @@ fn status_json() -> serde_json::Value {
 }
 
 /// Start the services if the terms are accepted. Safe to call as often as needed.
-pub fn refresh_services(app: &AppHandle) -> serde_json::Value {
+pub fn refresh_services(app: &Host) -> serde_json::Value {
     let st = status_json();
     if st["terms_ok"] == true {
         crate::start_services(app);
@@ -28,6 +28,6 @@ pub fn get_terms_status() -> serde_json::Value {
 
 /// Called once the terms step has saved the acceptance.
 #[tauri::command]
-pub fn start_after_terms(app: AppHandle) -> serde_json::Value {
+pub fn start_after_terms(app: Host) -> serde_json::Value {
     refresh_services(&app)
 }

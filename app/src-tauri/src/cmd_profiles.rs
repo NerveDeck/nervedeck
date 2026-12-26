@@ -5,17 +5,14 @@
 //! app lacks so the window can install them from the registry.
 
 use crate::cmd_config::edit_deck_doc;
-use crate::ProfileStore;
 use crate::plugins::PluginManager;
 use nervedeck_core::profile_io::{self, Existing, ImportReport, PluginRef};
-use std::sync::Arc;
 use nervedeck_core::deck;
-use tauri::{AppHandle, Manager};
-use tauri_plugin_dialog::DialogExt;
+use crate::host::Host;
 
 /// Every profile, full trees, in the sidebar's order.
-fn all_profiles(app: &AppHandle) -> Vec<serde_json::Value> {
-    app.state::<ProfileStore>().snapshot()["deck_profiles"].as_array().cloned().unwrap_or_default()
+fn all_profiles(app: &Host) -> Vec<serde_json::Value> {
+    app.profiles.snapshot()["deck_profiles"].as_array().cloned().unwrap_or_default()
 }
 
 /// The plugin a tile runs, if it is one.
@@ -27,8 +24,8 @@ fn sd_plugin_of(mgr: &PluginManager, tile: &serde_json::Value) -> Option<String>
 
 /// Export: put each Stream Deck tile's settings in the tile (`kind.inputs.sd_settings`), so they
 /// travel with the profile. Plugin-wide (global) settings stay behind: they hold accounts and tokens.
-fn attach_tile_settings(app: &AppHandle, profiles: &mut [serde_json::Value]) {
-    let mgr = app.state::<Arc<PluginManager>>();
+fn attach_tile_settings(app: &Host, profiles: &mut [serde_json::Value]) {
+    let mgr = &app.plugins;
     for p in profiles {
         profile_io::for_each_tile(p, &mut |tile| {
             let Some(plugin) = sd_plugin_of(&mgr, tile) else { return };
@@ -45,8 +42,8 @@ fn attach_tile_settings(app: &AppHandle, profiles: &mut [serde_json::Value]) {
 /// take them out of the saved profile. A tile whose plugin isn't installed keeps them in the
 /// profile, so they are not lost: [`apply_carried_tile_settings`] hands them over once it is
 /// installed. Returns how many tiles handed theirs over.
-fn take_tile_settings(app: &AppHandle, profiles: &mut [serde_json::Value]) -> usize {
-    let mgr = app.state::<Arc<PluginManager>>();
+fn take_tile_settings(app: &Host, profiles: &mut [serde_json::Value]) -> usize {
+    let mgr = &app.plugins;
     let mut moved = 0;
     for p in profiles {
         profile_io::for_each_tile(p, &mut |tile| {
@@ -66,7 +63,7 @@ fn take_tile_settings(app: &AppHandle, profiles: &mut [serde_json::Value]) -> us
 /// After a plugin is installed: tiles of imported profiles that still carry settings (their
 /// plugin wasn't installed when they were imported) hand them to it now, and the profiles that
 /// changed are saved without them.
-pub fn apply_carried_tile_settings(app: &AppHandle) {
+pub fn apply_carried_tile_settings(app: &Host) {
     let mut deck = all_profiles(app);
     if take_tile_settings(app, &mut deck) > 0 {
         let saved = edit_deck_doc(app, |doc| deck.into_iter().try_for_each(|p| deck::put_profile(doc, p)));
@@ -88,8 +85,8 @@ fn ships_with_app(id: &str) -> bool {
 
 /// The installable plugins `profiles` use: named on items, or owning an action
 /// they run. Built-in actions and bundled plugins are left out (every app has them).
-fn plugins_used(app: &AppHandle, profiles: &[serde_json::Value]) -> Vec<PluginRef> {
-    let mgr = app.state::<Arc<PluginManager>>();
+fn plugins_used(app: &Host, profiles: &[serde_json::Value]) -> Vec<PluginRef> {
+    let mgr = &app.plugins;
     let (mut ids, actions) = profile_io::referenced_actions(profiles);
     for action in actions {
         if crate::native_compiler::compile_native(&action, &serde_json::json!({})).is_some() {
@@ -121,7 +118,7 @@ fn file_name(name: &str) -> String {
 /// Save profiles to a file the user picks: just `profile_id` (Share), or
 /// all of them (Backup). The path written, or `None` when cancelled.
 #[tauri::command(async)]
-pub fn export_profiles(profile_id: Option<String>, app: AppHandle) -> Result<Option<String>, String> {
+pub fn export_profiles(profile_id: Option<String>, app: Host) -> Result<Option<String>, String> {
     crate::blocking(move || {
         let mut profiles = all_profiles(&app);
         let name = match &profile_id {
@@ -140,11 +137,9 @@ pub fn export_profiles(profile_id: Option<String>, app: AppHandle) -> Result<Opt
             file["images"] = serde_json::Value::Object(images);
         }
         let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
-        let Some(picked) = app.dialog().file().add_filter("NerveDeck profiles", &["json"]).set_file_name(&name).blocking_save_file()
-        else {
+        let Some(path) = app.shell().save_file("NerveDeck profiles", &["json"], &name) else {
             return Ok(None);
         };
-        let path = picked.into_path().map_err(|e| e.to_string())?;
         std::fs::write(&path, text).map_err(|e| format!("couldn't write {}: {e}", path.display()))?;
         log::info!("Exported profiles to {}", path.display());
         Ok(Some(path.display().to_string()))
@@ -155,19 +150,18 @@ pub fn export_profiles(profile_id: Option<String>, app: AppHandle) -> Result<Opt
 /// `plugins` are only those not installed here.
 /// `None` when cancelled.
 #[tauri::command(async)]
-pub fn import_profiles(app: AppHandle) -> Result<Option<ImportReport>, String> {
+pub fn import_profiles(app: Host) -> Result<Option<ImportReport>, String> {
     crate::blocking(move || {
-        let Some(picked) = app.dialog().file().add_filter("NerveDeck profiles", &["json"]).blocking_pick_file() else {
+        let Some(path) = app.shell().pick_file("NerveDeck profiles", &["json"]) else {
             return Ok(None);
         };
-        let path = picked.into_path().map_err(|e| e.to_string())?;
         let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
         if meta.len() > 32 << 20 {
             return Err("that file is too large to be a profiles export".into());
         }
         let text = std::fs::read_to_string(&path).map_err(|e| format!("couldn't read {}: {e}", path.display()))?;
         let mut report = add_profiles(&app, &text)?;
-        let mgr = app.state::<Arc<PluginManager>>();
+        let mgr = &app.plugins;
         // Files from before SHIPS_WITH_APP may still list the built-ins; never install those.
         report.plugins.retain(|p| !ships_with_app(&p.id) && mgr.lookup(&p.id).is_none());
         log::info!("Imported {} profiles from {}", report.imported.len(), path.display());
@@ -289,10 +283,10 @@ fn import_embedded_images(text: &str) -> String {
 }
 
 /// Add an export file's profiles next to the existing ones (profile_io's rules).
-fn add_profiles(app: &AppHandle, text: &str) -> Result<ImportReport, String> {
+fn add_profiles(app: &Host, text: &str) -> Result<ImportReport, String> {
     let text = &import_embedded_images(text);
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
-    let index = deck::deck_index(&app.state::<ProfileStore>().snapshot());
+    let index = deck::deck_index(&app.profiles.snapshot());
     let devices = crate::plugin_devices::load();
     let existing = Existing::from_index(&index, devices.iter().filter_map(|d| d.keybind.as_ref()));
     let (mut profiles, report) = profile_io::prepare_import(text, &existing, stamp).map_err(|e| format!("{e:#}"))?;

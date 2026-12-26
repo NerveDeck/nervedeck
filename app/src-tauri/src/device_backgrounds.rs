@@ -16,7 +16,7 @@ use image::{imageops, DynamicImage, ImageFormat};
 use nervedeck_core::profile_types;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tauri::AppHandle;
+use crate::host::Host;
 
 use crate::plugin_devices::{self, DeviceRecord};
 
@@ -96,7 +96,7 @@ fn field(r: &DeviceRecord, which: Which) -> Option<&String> {
 
 /// Set (or clear, with None) a device's own background from an image the user picked (base64, any
 /// format the host reads). Stored cut down to the device's size; the plugin gets it at once.
-pub fn set(app: &AppHandle, id: &str, which: Which, data: Option<String>) -> Result<(), String> {
+pub fn set(app: &Host, id: &str, which: Which, data: Option<String>) -> Result<(), String> {
     let record = plugin_devices::record(id).ok_or_else(|| format!("no such device '{id}'"))?;
     let hash = match data {
         Some(b64) => {
@@ -142,9 +142,9 @@ pub fn get(id: &str, which: Which) -> Option<String> {
 
 /// Send device `id`'s plugin its backgrounds (the `background` event). Nothing for a device that is
 /// not plugged in or has no screen.
-pub fn push(app: &AppHandle, id: &str) {
+pub fn push(app: &Host, id: &str) {
     let (app, id) = (app.clone(), id.to_owned());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::runtime::spawn_blocking(move || {
         let Some(r) = plugin_devices::record(&id) else { return };
         if plugin_devices::owner(&app, &id).is_none() {
             return;

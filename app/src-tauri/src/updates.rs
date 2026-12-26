@@ -18,7 +18,7 @@
 use serde::Serialize;
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use crate::host::Host;
 
 /// `owner/repo` whose GitHub releases are the updates.
 const REPO: &str = match option_env!("NERVEDECK_RELEASES_REPO") {
@@ -73,14 +73,14 @@ pub struct UpdateState {
     installer: Mutex<Option<win::Installer>>,
 }
 
-fn set<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce(&mut Status)) {
-    let st = app.state::<UpdateState>();
+fn set(app: &Host, f: impl FnOnce(&mut Status)) {
+    let st = &app.updates;
     let snapshot = {
         let mut s = st.status.lock().unwrap();
         f(&mut s);
         s.clone()
     };
-    let _ = app.emit("update-status", snapshot);
+    app.to_window("update-status", snapshot);
 }
 
 /// `1.2.10` > `1.2.9`; pre-release suffixes are ignored.
@@ -94,14 +94,13 @@ fn auto_install() -> bool {
     nervedeck_core::config::settings_json()["updates"]["auto"].as_bool().unwrap_or(true)
 }
 
-pub fn init<R: Runtime>(app: &AppHandle<R>) {
-    app.manage(UpdateState::default());
+pub fn init(app: &Host) {
     #[cfg(target_os = "macos")]
     let move_to_applications = mac::needs_move();
     #[cfg(not(target_os = "macos"))]
     let move_to_applications = false;
     set(app, |s| {
-        s.current = app.package_info().version.to_string();
+        s.current = app.version.clone();
         s.supported = nervedeck_core::config::is_installed_app();
         s.move_to_applications = move_to_applications;
     });
@@ -109,7 +108,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
         return; // dev and test builds never check
     }
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    crate::runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK).await;
         loop {
             check(&app).await;
@@ -118,8 +117,8 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-async fn check<R: Runtime>(app: &AppHandle<R>) {
-    let busy = matches!(app.state::<UpdateState>().status.lock().unwrap().phase, Phase::Checking | Phase::Downloading | Phase::Ready);
+async fn check(app: &Host) {
+    let busy = matches!(app.updates.status.lock().unwrap().phase, Phase::Checking | Phase::Downloading | Phase::Ready);
     if busy {
         return;
     }
@@ -138,18 +137,18 @@ async fn check<R: Runtime>(app: &AppHandle<R>) {
 }
 
 #[cfg(target_os = "macos")]
-async fn check_os<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+async fn check_os(app: &Host) -> Result<(), String> {
     mac::check(app).await
 }
 
 #[cfg(target_os = "windows")]
-async fn check_os<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+async fn check_os(app: &Host) -> Result<(), String> {
     win::check(app).await
 }
 
 #[cfg(target_os = "linux")]
-async fn check_os<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    let current = app.package_info().version.to_string();
+async fn check_os(app: &Host) -> Result<(), String> {
+    let current = app.version.clone();
     let Some(release) = latest_release().await?.filter(|r| newer(&r.version, &current)) else {
         set(app, |s| s.phase = Phase::UpToDate);
         return Ok(());
@@ -169,7 +168,7 @@ async fn check_os<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         s.action = Some(action);
         s.url = Some(release.page.clone());
     });
-    *app.state::<UpdateState>().package.lock().unwrap() = package;
+    *app.updates.package.lock().unwrap() = package;
     Ok(())
 }
 
@@ -282,13 +281,13 @@ fn install_command() -> String {
 // ── Commands ──────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn get_update_status(app: AppHandle) -> Status {
-    app.state::<UpdateState>().status.lock().unwrap().clone()
+pub fn get_update_status(app: Host) -> Status {
+    app.updates.status.lock().unwrap().clone()
 }
 
 #[tauri::command]
-pub async fn check_for_update(app: AppHandle) -> Result<Status, String> {
-    if !app.state::<UpdateState>().status.lock().unwrap().supported {
+pub async fn check_for_update(app: Host) -> Result<Status, String> {
+    if !app.updates.status.lock().unwrap().supported {
         return Err("This build doesn't check for updates.".into());
     }
     check(&app).await;
@@ -299,7 +298,7 @@ pub async fn check_for_update(app: AppHandle) -> Result<Status, String> {
 /// installer, run it once the app has quit. Linux: install the package and restart. Otherwise open
 /// the download link.
 #[tauri::command]
-pub async fn apply_update(app: AppHandle) -> Result<(), String> {
+pub async fn apply_update(app: Host) -> Result<(), String> {
     let status = get_update_status(app.clone());
     match status.action {
         #[cfg(target_os = "macos")]
@@ -330,7 +329,7 @@ pub async fn apply_update(app: AppHandle) -> Result<(), String> {
 
 /// macOS: copy the running app into /Applications and relaunch from there.
 #[tauri::command]
-pub fn move_to_applications(app: AppHandle) -> Result<(), String> {
+pub fn move_to_applications(app: Host) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     return mac::move_to_applications(&app);
     #[cfg(not(target_os = "macos"))]
@@ -341,7 +340,7 @@ pub fn move_to_applications(app: AppHandle) -> Result<(), String> {
 }
 
 /// Called on quit: a downloaded macOS update is applied so the next launch is new.
-pub fn on_exit<R: Runtime>(app: &AppHandle<R>) {
+pub fn on_exit(app: &Host) {
     #[cfg(target_os = "macos")]
     mac::install_on_exit(app);
     #[cfg(not(target_os = "macos"))]
@@ -350,10 +349,10 @@ pub fn on_exit<R: Runtime>(app: &AppHandle<R>) {
 
 #[cfg(target_os = "windows")]
 mod win {
-    use super::{download, latest_release, newer, release_sha256, set, sha256_ok, Phase, UpdateState};
+    use super::{download, latest_release, newer, release_sha256, set, sha256_ok, Phase};
     use std::os::windows::process::CommandExt;
     use std::time::Duration;
-    use tauri::{AppHandle, Manager, Runtime};
+    use crate::host::Host;
 
     /// A verified-to-be-listed installer: downloaded and checked only when the user applies it.
     #[derive(Clone, Debug)]
@@ -368,8 +367,8 @@ mod win {
         name.starts_with("NerveDeck_") && name.ends_with("_x64-setup.exe") && !name.contains(['/', '\\'])
     }
 
-    pub async fn check<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-        let current = app.package_info().version.to_string();
+    pub async fn check(app: &Host) -> Result<(), String> {
+        let current = app.version.clone();
         let Some(release) = latest_release().await?.filter(|r| newer(&r.version, &current)) else {
             set(app, |s| s.phase = Phase::UpToDate);
             return Ok(());
@@ -386,17 +385,17 @@ mod win {
             s.action = Some(action);
             s.url = Some(release.page.clone());
         });
-        *app.state::<UpdateState>().installer.lock().unwrap() = installer;
+        *app.updates.installer.lock().unwrap() = installer;
         Ok(())
     }
 
     /// Download, verify, then quit and let the installer replace the running files: a detached
     /// `cmd` waits a moment for this process to exit, runs the installer silently (per-user, so no
     /// prompt) and starts the app again from the same folder.
-    pub async fn install_and_restart<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    pub async fn install_and_restart(app: &Host) -> Result<(), String> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        let installer = app.state::<UpdateState>().installer.lock().unwrap().clone().ok_or("No update is available.")?;
+        let installer = app.updates.installer.lock().unwrap().clone().ok_or("No update is available.")?;
         set(app, |s| s.phase = Phase::Downloading);
         let bytes = download(&installer.url, Duration::from_secs(600)).await?;
         if !sha256_ok(&bytes, &installer.sha256) {
@@ -418,18 +417,18 @@ mod win {
             .map_err(|e| format!("Couldn't start the installer: {e}"))?;
         // The folder is left for the installer to read; the temp folder is cleaned by the OS.
         let _ = dir.keep();
-        app.exit(0);
+        app.shell().quit();
         Ok(())
     }
 }
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{download, set, sha256_ok, Phase, Release, UpdateState};
+    use super::{download, set, sha256_ok, Phase, Release};
     use std::process::{Command, Stdio};
     use std::sync::OnceLock;
     use std::time::Duration;
-    use tauri::{AppHandle, Manager, Runtime};
+    use crate::host::Host;
 
     #[derive(Clone, Debug)]
     pub struct Package {
@@ -499,8 +498,8 @@ esac
     }
 
     /// Download, verify, install through the package manager (one polkit prompt), restart.
-    pub async fn install_and_restart<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-        let pkg = app.state::<UpdateState>().package.lock().unwrap().clone().ok_or("No update is available.")?;
+    pub async fn install_and_restart(app: &Host) -> Result<(), String> {
+        let pkg = app.updates.package.lock().unwrap().clone().ok_or("No update is available.")?;
         set(app, |s| s.phase = Phase::Downloading);
         let bytes = download(&pkg.url, Duration::from_secs(600)).await?;
         if !sha256_ok(&bytes, &pkg.sha256) {
@@ -514,7 +513,7 @@ esac
         std::fs::write(&file, &bytes).map_err(|e| format!("Couldn't save the update: {e}"))?;
         let path = file.to_string_lossy().into_owned();
         let kind = pkg.kind;
-        let status = tauri::async_runtime::spawn_blocking({
+        let status = crate::runtime::spawn_blocking({
             let path = path.clone();
             move || Command::new("pkexec").args(["/bin/sh", "-c", INSTALL_SCRIPT, "nervedeck-update", kind, &path]).status()
         })
@@ -532,7 +531,7 @@ esac
         match status.code() {
             Some(0) => {
                 drop(dir);
-                app.restart();
+                app.shell().restart();
             }
             // pkexec: 126 dismissed / not authorized, 127 no polkit agent.
             Some(126) => Err("cancelled".into()),
@@ -544,10 +543,10 @@ esac
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use super::{auto_install, download, install_command, latest_release, newer, release_sha256, set, sha256_ok, Phase, UpdateState};
+    use super::{auto_install, download, install_command, latest_release, newer, release_sha256, set, sha256_ok, Phase};
     use std::path::{Path, PathBuf};
     use std::time::Duration;
-    use tauri::{AppHandle, Manager, Runtime};
+    use crate::host::Host;
 
     pub struct Pending {
         pub url: String,
@@ -576,8 +575,8 @@ mod mac {
         name.starts_with("NerveDeck_") && name.ends_with("_universal.app.tar.gz")
     }
 
-    pub async fn check<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-        let current = app.package_info().version.to_string();
+    pub async fn check(app: &Host) -> Result<(), String> {
+        let current = app.version.clone();
         let Some(release) = latest_release().await?.filter(|r| newer(&r.version, &current)) else {
             set(app, |s| s.phase = Phase::UpToDate);
             return Ok(());
@@ -602,7 +601,7 @@ mod mac {
             s.url = Some(release.page.clone());
         });
         let auto = auto_install() && !needs_move();
-        *app.state::<UpdateState>().pending.lock().unwrap() = Some(Pending { url, sha256, staged: None });
+        *app.updates.pending.lock().unwrap() = Some(Pending { url, sha256, staged: None });
         if auto {
             stage(app).await?;
         }
@@ -616,9 +615,9 @@ mod mac {
     }
 
     /// Download, check the checksum and unpack next to the running bundle.
-    async fn stage<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    async fn stage(app: &Host) -> Result<(), String> {
         let (url, sha256) = {
-            let p = app.state::<UpdateState>();
+            let p = &app.updates;
             let guard = p.pending.lock().unwrap();
             match guard.as_ref() {
                 Some(Pending { staged: Some(_), .. }) => return Ok(()),
@@ -632,7 +631,7 @@ mod mac {
             set(app, |s| s.phase = Phase::Available);
             return Err("The download is damaged (checksum mismatch). Try again later.".into());
         }
-        let staged = tauri::async_runtime::spawn_blocking(move || unpack(&bytes)).await.map_err(|e| e.to_string())?;
+        let staged = crate::runtime::spawn_blocking(move || unpack(&bytes)).await.map_err(|e| e.to_string())?;
         let staged = match staged {
             Ok(s) => s,
             Err(e) => {
@@ -640,7 +639,7 @@ mod mac {
                 return Err(e);
             }
         };
-        if let Some(p) = app.state::<UpdateState>().pending.lock().unwrap().as_mut() {
+        if let Some(p) = app.updates.pending.lock().unwrap().as_mut() {
             p.staged = Some(staged);
         }
         set(app, |s| s.phase = Phase::Ready);
@@ -688,21 +687,21 @@ mod mac {
         Ok(())
     }
 
-    pub async fn install_and_restart<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    pub async fn install_and_restart(app: &Host) -> Result<(), String> {
         if needs_move() {
             return Err("Move NerveDeck to the Applications folder first, then update.".into());
         }
         stage(app).await?;
-        let pending = app.state::<UpdateState>().pending.lock().unwrap().take();
+        let pending = app.updates.pending.lock().unwrap().take();
         let Some(Pending { staged: Some(staged), .. }) = pending else {
             return Err("The update wasn't downloaded.".into());
         };
         swap(&staged)?;
-        app.restart();
+        app.shell().restart();
     }
 
-    pub fn install_on_exit<R: Runtime>(app: &AppHandle<R>) {
-        let Some(state) = app.try_state::<UpdateState>() else { return };
+    pub fn install_on_exit(app: &Host) {
+        let state = &app.updates;
         let pending = state.pending.lock().unwrap().take();
         if let Some(Pending { staged: Some(staged), .. }) = pending {
             if let Err(e) = swap(&staged) {
@@ -712,7 +711,7 @@ mod mac {
     }
 
     /// Copy the bundle to /Applications (replacing an older copy) and relaunch from there.
-    pub fn move_to_applications<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    pub fn move_to_applications(app: &Host) -> Result<(), String> {
         let src = bundle().ok_or("Couldn't find the running app.")?;
         let dest = PathBuf::from("/Applications").join(src.file_name().ok_or("bad bundle path")?);
         if dest == src {
@@ -727,7 +726,7 @@ mod mac {
             return Err(format!("Copying to {} failed.", dest.display()));
         }
         std::process::Command::new("/usr/bin/open").arg("-n").arg(&dest).spawn().map_err(|e| e.to_string())?;
-        app.exit(0);
+        app.shell().quit();
         Ok(())
     }
 }

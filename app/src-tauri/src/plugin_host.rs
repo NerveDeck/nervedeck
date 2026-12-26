@@ -19,10 +19,9 @@ use std::time::{Duration, Instant};
 
 use log::{info, warn};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use crate::host::Host;
 use tokio::sync::broadcast;
 
-use crate::plugins::PluginManager;
 
 /// Broadcast channel carrying backend→UI events as JSON `{ "event", "payload" }`
 /// for the LAN control gateway.
@@ -51,44 +50,41 @@ fn is_gateway_event(event: &str) -> bool {
     nervedeck_link_protocol::events::spec(event).is_some_and(|e| e.bus)
 }
 
-/// Emit a Tauri event to all webviews and, if it is a gateway event, fan it
-/// out to connected control-gateway clients via the ControlBus.
-pub fn bus_emit<S: serde::Serialize>(app: &AppHandle, event: &str, payload: S) {
-    let _ = app.emit(event, &payload);
+/// Send an event to the window and, if it is one of the phone link's, to the connected phones.
+pub fn bus_emit<S: serde::Serialize>(app: &Host, event: &str, payload: S) {
+    app.to_window(event, &payload);
     if !is_gateway_event(event) {
         return;
     }
-    if let Some(bus) = app.try_state::<ControlBus>() {
-        if let Ok(json) = serde_json::to_string(&serde_json::json!({
-            "event":   event,
-            "payload": payload,
-        })) {
-            let _ = bus.send(json);
-        }
+    if let Ok(json) = serde_json::to_string(&serde_json::json!({
+        "event":   event,
+        "payload": payload,
+    })) {
+        let _ = app.bus.send(json);
     }
 }
 
 /// Show a notification in the config window (`plugin-notice`). `action` is an
 /// optional button the UI renders, e.g. `"run_setup"`.
-pub fn notify(app: &AppHandle, level: &str, plugin: &str, message: String, action: Option<&str>) {
-    let _ = app.emit(
+pub fn notify(app: &Host, level: &str, plugin: &str, message: String, action: Option<&str>) {
+    app.to_window(
         "plugin-notice",
         serde_json::json!({ "level": level, "plugin": plugin, "message": message, "action": action }),
     );
 }
 
 /// Publish a host event to the Control API clients that subscribed to it.
-pub fn emit_plugin_event<P: Serialize>(app: &AppHandle, event: &str, payload: P) {
+pub fn emit_plugin_event<P: Serialize>(app: &Host, event: &str, payload: P) {
     let Ok(payload) = serde_json::to_value(payload) else { return };
     // Control API clients subscribe to the same host events.
-    if let Some(api) = app.try_state::<Arc<crate::control_api::ControlApi>>() {
+    if let Some(api) = app.control_api.get() {
         api.publish(event, &payload);
     }
 }
 
 /// The companion hub's way to the plugins. The hub is kept for the extension that will let a
 /// Stream Deck plugin take companions; until then no plugin accepts one and nothing is sent.
-pub struct HubSide(pub AppHandle);
+pub struct HubSide(pub Host);
 
 impl crate::companion_hub::PluginSide for HubSide {
     fn accepts(&self, _plugin: &str) -> bool {
@@ -285,9 +281,9 @@ pub struct SliceStatePayload {
 
 /// Mutate one instance's cache entry, then emit the resulting `slice-state`.
 /// Every state/error write goes through here.
-fn mutate_and_emit(app: &AppHandle, instance_id: &str, f: impl FnOnce(&mut SliceRuntime)) {
-    let payload = if let Some(cache) = app.try_state::<StateCache>() {
-        let mut guard = cache.lock().unwrap();
+fn mutate_and_emit(app: &Host, instance_id: &str, f: impl FnOnce(&mut SliceRuntime)) {
+    let payload = {
+        let mut guard = app.states.lock().unwrap();
         let entry = guard.entry(instance_id.to_string()).or_default();
         f(entry);
         SliceStatePayload {
@@ -296,14 +292,6 @@ fn mutate_and_emit(app: &AppHandle, instance_id: &str, f: impl FnOnce(&mut Slice
             error: entry.error.clone(),
             label: entry.label.clone(),
             icon: entry.icon.clone(),
-        }
-    } else {
-        SliceStatePayload {
-            instance_id: instance_id.to_string(),
-            state: None,
-            error: None,
-            label: None,
-            icon: None,
         }
     };
     bus_emit(app, "slice-state", payload);
@@ -331,7 +319,7 @@ pub enum Effect {
 const FLASH_FOR: Duration = Duration::from_millis(1500);
 
 /// Show `flash` on `instance_id`, then take it away. A newer one restarts the time.
-fn flash(app: &AppHandle, instance_id: &str, flash: Flash) {
+fn flash(app: &Host, instance_id: &str, flash: Flash) {
     static LATEST: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -348,7 +336,7 @@ fn flash(app: &AppHandle, instance_id: &str, flash: Flash) {
 }
 
 /// Apply a plugin's `effect` on `instance_id` to the state cache and tell the screens.
-pub fn apply(app: &AppHandle, instance_id: &str, effect: Effect) {
+pub fn apply(app: &Host, instance_id: &str, effect: Effect) {
     match effect {
         Effect::Title(t) => mutate_and_emit(app, instance_id, move |r| r.label = t),
         Effect::Image(i) => mutate_and_emit(app, instance_id, move |r| r.icon = i.map(Into::into)),
@@ -370,8 +358,8 @@ pub fn apply(app: &AppHandle, instance_id: &str, effect: Effect) {
 
 /// The plugin went away: drop the label/icon it pushed so its tiles fall back
 /// to their configured look instead of freezing on stale live content.
-fn clear_overrides(app: &AppHandle, instances: &[Context]) {
-    let Some(cache) = app.try_state::<StateCache>() else { return };
+fn clear_overrides(app: &Host, instances: &[Context]) {
+    let cache = &app.states;
     let stale: Vec<String> = {
         let guard = cache.lock().unwrap();
         instances
@@ -391,8 +379,8 @@ fn clear_overrides(app: &AppHandle, instances: &[Context]) {
 /// Forget the runtime state of instances no profile places any more (deleted items,
 /// removed profiles), so the cache doesn't keep their pushed images for the app's lifetime.
 /// A dynamic ring's children (`<item>::<child>`) live as long as their item.
-pub fn prune_states(app: &AppHandle, placed: &HashSet<String>) {
-    let Some(cache) = app.try_state::<StateCache>() else { return };
+pub fn prune_states(app: &Host, placed: &HashSet<String>) {
+    let cache = &app.states;
     let mut guard = cache.lock().unwrap();
     let before = guard.len();
     guard.retain(|id, _| placed.contains(id) || id.split_once("::").is_some_and(|(item, _)| placed.contains(item)));
@@ -402,14 +390,14 @@ pub fn prune_states(app: &AppHandle, placed: &HashSet<String>) {
 }
 
 /// A failure occurred for an instance: set `error` (leave `state`).
-pub fn report_error(app: &AppHandle, instance_id: &str, message: String) {
+pub fn report_error(app: &Host, instance_id: &str, message: String) {
     mutate_and_emit(app, instance_id, move |r| {
         r.error = Some(message);
     });
 }
 
 /// Clear an instance's error, leaving `state`.
-pub fn clear_error(app: &AppHandle, instance_id: &str) {
+pub fn clear_error(app: &Host, instance_id: &str) {
     mutate_and_emit(app, instance_id, |r| {
         r.error = None;
     });
@@ -417,7 +405,7 @@ pub fn clear_error(app: &AppHandle, instance_id: &str) {
 
 /// Set an instance's state and clear its error — for native actions with no
 /// plugin of their own (the built-in volume slider).
-pub fn set_state(app: &AppHandle, instance_id: &str, state: String) {
+pub fn set_state(app: &Host, instance_id: &str, state: String) {
     mutate_and_emit(app, instance_id, move |r| {
         r.state = Some(state);
         r.error = None;
@@ -425,8 +413,8 @@ pub fn set_state(app: &AppHandle, instance_id: &str, state: String) {
 }
 
 /// Show `message` as the error on every placed instance of `plugin`.
-pub fn report_error_on_all(app: &AppHandle, plugin: &str, message: &str) {
-    let host = app.state::<Arc<PluginHost>>();
+pub fn report_error_on_all(app: &Host, plugin: &str, message: &str) {
+    let host = &app.plugin_host;
     for inst in host.instances_for(plugin) {
         report_error(app, &inst.id, message.to_string());
     }
@@ -437,15 +425,15 @@ pub fn report_error_on_all(app: &AppHandle, plugin: &str, message: &str) {
 
 /// A freshly spawned plugin process: remember its pid and append its stdout and stderr (only
 /// logs, the contract runs over the WebSocket) to the plugin's `log.txt`.
-pub fn attach(app: &AppHandle, plugin: &str, gen: u64, child: &mut Child, data_dir: &Path) {
-    app.state::<Arc<PluginHost>>().pids.lock().unwrap().insert(plugin.to_string(), child.id());
+pub fn attach(app: &Host, plugin: &str, gen: u64, child: &mut Child, data_dir: &Path) {
+    app.plugin_host.pids.lock().unwrap().insert(plugin.to_string(), child.id());
     let log_path = data_dir.join("log.txt");
     if let Some(stderr) = child.stderr.take() {
         let (path, app, id) = (log_path.clone(), app.clone(), plugin.to_string());
         spawn_named(format!("plugin-{plugin}-err"), SMALL_STACK, move || {
             pump_log(stderr, &path, |line| {
                 if let Some(library) = missing_library(line) {
-                    app.state::<Arc<PluginManager>>().on_missing_library(&id, gen, library);
+                    app.plugins.on_missing_library(&id, gen, library);
                 }
             })
         });
@@ -456,22 +444,22 @@ pub fn attach(app: &AppHandle, plugin: &str, gen: u64, child: &mut Child, data_d
 }
 
 /// The plugin registered over the socket: it is connected from now on.
-pub fn registered(app: &AppHandle, plugin: &str, gen: u64, tx: &Sender<Cmd>) {
-    app.state::<Arc<PluginHost>>().on_ready(plugin, gen, tx);
+pub fn registered(app: &Host, plugin: &str, gen: u64, tx: &Sender<Cmd>) {
+    app.plugin_host.on_ready(plugin, gen, tx);
     bus_emit(app, "plugin-connected", serde_json::json!({ "plugin": plugin }));
     crate::companion_state::plugin_started(app, plugin);
 }
 
 /// The plugin's connection ended (the socket closed, or it never registered): drop what it
 /// pushed and let the manager restart it, with backoff, unless it was stopped on purpose.
-pub fn connection_ended(app: &AppHandle, plugin: &str, gen: u64) {
-    let host = app.state::<Arc<PluginHost>>();
+pub fn connection_ended(app: &Host, plugin: &str, gen: u64) {
+    let host = &app.plugin_host;
     if host.on_disconnect(plugin, gen) {
         info!("Plugin '{plugin}' disconnected");
         clear_overrides(app, &host.instances_for(plugin));
         crate::signals::on_plugin_gone(app, plugin);
     }
-    app.state::<Arc<PluginManager>>().on_exit(plugin, gen);
+    app.plugins.on_exit(plugin, gen);
 }
 
 /// Stack for a plugin's log threads: they only move lines.
@@ -525,13 +513,13 @@ pub fn wake_reaper() {
 ///   - unpacked plugins changed on disk: every 1 s, only while the developer option is on and
 ///     an unpacked plugin exists;
 ///   - plugins idle with no placed instances: when the earliest one's idle time is up.
-pub fn start_reaper(app: AppHandle) {
+pub fn start_reaper(app: Host) {
     spawn_named("plugin-host-reaper".into(), READER_STACK, move || {
         const UNPACKED_EVERY: Duration = Duration::from_secs(1);
         let mut next_unpacked = Instant::now();
         loop {
-            let host = app.state::<Arc<PluginHost>>();
-            let mgr = app.state::<Arc<PluginManager>>();
+            let host = &app.plugin_host;
+            let mgr = &app.plugins;
             let watching = mgr.watching_unpacked();
             if watching && Instant::now() >= next_unpacked {
                 mgr.check_unpacked();

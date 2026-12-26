@@ -297,7 +297,7 @@ async fn write_msg<W: AsyncWrite + Unpin>(w: &mut W, m: &ServerMsg) -> std::io::
 
 // ── The app's backend ───────────────────────────────────────────────────────
 
-pub struct AppBackend(pub tauri::AppHandle);
+pub struct AppBackend(pub crate::host::Host);
 
 impl ControlBackend for AppBackend {
     fn open_overlay(&self, profile_id: Option<String>) -> Result<bool, String> {
@@ -313,8 +313,7 @@ impl ControlBackend for AppBackend {
         crate::cmd_actions::execute_slice_impl(item.profile_id, item.item_id, trigger.to_owned(), ticks.map(f64::abs), self.0.clone())
     }
     fn profiles(&self) -> Vec<ProfileSummary> {
-        use tauri::Manager;
-        let doc = self.0.state::<crate::ProfileStore>().snapshot();
+        let doc = self.0.profiles.snapshot();
         // What a menu opens when no rule matches.
         let default = crate::menu::default_profile(&doc);
         nervedeck_core::deck::deck_index(&doc)["profiles"]
@@ -333,12 +332,10 @@ impl ControlBackend for AppBackend {
             .collect()
     }
     fn plugins(&self) -> Vec<PluginSummary> {
-        use tauri::Manager;
-        self.0.state::<Arc<crate::plugins::PluginManager>>().summaries()
+        self.0.plugins.summaries()
     }
     fn items(&self, profile_id: &str) -> Result<Vec<ItemSummary>, String> {
-        use tauri::Manager;
-        let doc = self.0.state::<crate::ProfileStore>().snapshot();
+        let doc = self.0.profiles.snapshot();
         let profile = nervedeck_core::deck_view::profile_by_id(&doc, profile_id).ok_or_else(|| format!("no profile with id \"{profile_id}\""))?;
         let mut out = Vec::new();
         item_summaries(&profile["slices"], None, &mut out);
@@ -455,10 +452,9 @@ pub fn enabled_in(settings: &Value) -> bool {
 
 /// Settings changed: turn a running API on or off, or start it the first time it is turned on.
 /// Only once the services run (terms accepted); until then `start_services` reads it.
-pub fn apply_settings(app: &tauri::AppHandle, settings: &Value) {
-    use tauri::Manager;
+pub fn apply_settings(app: &crate::host::Host, settings: &Value) {
     let on = enabled_in(settings);
-    if let Some(api) = app.try_state::<Arc<ControlApi>>() {
+    if let Some(api) = app.control_api.get() {
         api.set_enabled(on);
         return;
     }
@@ -467,8 +463,8 @@ pub fn apply_settings(app: &tauri::AppHandle, settings: &Value) {
     }
     let Ok(dir) = nervedeck_core::config::config_dir() else { return };
     let backend = Arc::new(AppBackend(app.clone()));
-    if let Some(api) = start(backend, &dir, env!("CARGO_PKG_VERSION"), settings) {
-        app.manage(api);
+    if let Some(api) = start(backend, &dir, &app.version, settings) {
+        let _ = app.control_api.set(api);
     }
 }
 

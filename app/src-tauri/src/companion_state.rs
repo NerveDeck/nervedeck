@@ -10,14 +10,13 @@
 //! backoff (the browser extension waits up to 30 s) isn't reported missing in the meantime.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use crate::host::Host;
 
 use crate::plugin_host::bus_emit;
-use crate::plugins::PluginManager;
 
 /// How long after a plugin starts its companions get to connect before they count as missing.
 pub const GRACE: Duration = Duration::from_secs(40);
@@ -97,8 +96,8 @@ impl CompanionStates {
 }
 
 /// The companion ids a plugin needs: its manifest's, else the registry's list for it.
-pub fn declared(app: &AppHandle, plugin: &str) -> Vec<String> {
-    let mgr = app.state::<Arc<PluginManager>>();
+pub fn declared(app: &Host, plugin: &str) -> Vec<String> {
+    let mgr = &app.plugins;
     let Some((manifest, _)) = mgr.lookup(plugin) else { return vec![] };
     let own: Vec<String> = manifest.companions.iter().map(|c| c.id.clone()).collect();
     if !own.is_empty() {
@@ -108,10 +107,10 @@ pub fn declared(app: &AppHandle, plugin: &str) -> Vec<String> {
 }
 
 /// `{ plugin id → [Entry] }` for every running plugin that needs a companion.
-pub fn snapshot(app: &AppHandle) -> HashMap<String, Vec<Entry>> {
-    let Some(states) = app.try_state::<Arc<CompanionStates>>() else { return HashMap::new() };
-    let mgr = app.state::<Arc<PluginManager>>();
-    let hub = app.try_state::<Arc<crate::companion_hub::Hub>>();
+pub fn snapshot(app: &Host) -> HashMap<String, Vec<Entry>> {
+    let states = &app.companions;
+    let mgr = &app.plugins;
+    let hub = app.hub.get();
     let now = Instant::now();
     let mut out = HashMap::new();
     for id in mgr.ids() {
@@ -131,18 +130,16 @@ pub fn snapshot(app: &AppHandle) -> HashMap<String, Vec<Entry>> {
 }
 
 /// Tell the windows the companion state changed.
-pub fn changed(app: &AppHandle) {
+pub fn changed(app: &Host) {
     bus_emit(app, EVENT, snapshot(app));
 }
 
 /// A plugin is ready: start its grace period, and say so again when it ends.
-pub fn plugin_started(app: &AppHandle, plugin: &str) {
+pub fn plugin_started(app: &Host, plugin: &str) {
     if declared(app, plugin).is_empty() {
         return;
     }
-    if let Some(states) = app.try_state::<Arc<CompanionStates>>() {
-        states.started(plugin);
-    }
+    app.companions.started(plugin);
     changed(app);
     let app = app.clone();
     std::thread::spawn(move || {
@@ -152,7 +149,7 @@ pub fn plugin_started(app: &AppHandle, plugin: &str) {
 }
 
 #[tauri::command]
-pub fn get_plugin_companions(app: AppHandle) -> HashMap<String, Vec<Entry>> {
+pub fn get_plugin_companions(app: Host) -> HashMap<String, Vec<Entry>> {
     snapshot(&app)
 }
 

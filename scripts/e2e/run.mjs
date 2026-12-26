@@ -51,6 +51,11 @@ for (const [cwd, ...build] of builds) {
   if (status !== 0) throw new Error(`the build failed\n${stderr}`);
 }
 
+if (names.includes("window")) {
+  const { status, stderr } = spawnSync("npm", ["run", "build:ui"], { cwd: join(ROOT, "app"), encoding: "utf8" });
+  if (status !== 0) throw new Error(`the page's build failed\n${stderr}`);
+}
+
 /// A plugin as if it had been loaded from a folder: `code` is what it runs, `Devices` or `Actions` what it has.
 function plugin(dir, uuid, name, has, code = "fake-plugin.cjs") {
   const to = join(dir, "plugins", uuid);

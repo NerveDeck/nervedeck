@@ -2,7 +2,7 @@
 //! (extension `devicesOnDemand`; the messages are in `nervedeck_protocol::device::on_demand`).
 //!
 //! This is the opening itself, from the shortcut to the last released key, without the app: what it needs
-//! of it is [`Host`]. `menu.rs` connects the two.
+//! of it is [`Side`]. `menu.rs` connects the two.
 //!
 //! - **The keys are always released.** [`Sessions::end`] is the one way an opening ends, whoever ends it
 //!   (the plugin, Esc, the shortcut, a crash, no answer), and letting go of the keys is the first thing
@@ -26,7 +26,7 @@ const OVER: &str = "this opening is over";
 
 /// What an opening needs of the app. All but `restart` are called while the state is locked, so that
 /// what is told is in order: they must not wait for anything, nor ask the [`Sessions`] back.
-pub trait Host {
+pub trait Side {
     /// What an opening was made over: the window its choice has to run in.
     type Window: Clone;
     /// Pass the menu's keys on and hide them from the app in front; false lets go of them.
@@ -60,7 +60,7 @@ struct Session<W> {
     over: W,
     /// The plugin has asked for its view.
     open: bool,
-    /// It got the view, and [`Host::shown`] was told.
+    /// It got the view, and [`Side::shown`] was told.
     shown: bool,
     /// The keys are ours.
     keys: bool,
@@ -90,12 +90,12 @@ pub struct Opening<W> {
     pub over: W,
 }
 
-pub struct Sessions<H: Host> {
+pub struct Sessions<H: Side> {
     pub host: H,
     state: Mutex<State<H::Window>>,
 }
 
-impl<H: Host> Sessions<H> {
+impl<H: Side> Sessions<H> {
     pub fn new(host: H) -> Self {
         Sessions { host, state: Mutex::new(State { last: 0, now: None, leaving: None }) }
     }
@@ -283,7 +283,7 @@ mod tests {
         restarted: RefCell<Vec<String>>,
     }
 
-    impl Host for Fake {
+    impl Side for Fake {
         type Window = &'static str;
         fn keys(&self, on: bool) {
             assert_ne!(self.keys.replace(on), on, "taken or let go twice");
