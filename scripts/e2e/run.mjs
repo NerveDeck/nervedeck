@@ -27,6 +27,14 @@ const BIN = {
   poke: join(ROOT, "target/poke/debug/poke"), radial: join(PLUGINS, "target/debug/radial"),
 };
 const LIMIT_S = 50;
+/// A D-Bus without this PC's services. With them the app's start waits for the desktop portal, which has no
+/// desktop to talk to here: 2 s as a rule, and more than 13 s now and then.
+const BUS = `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy>
+</busconfig>`;
 
 const args = process.argv.slice(2);
 const keep = args.includes("--keep");
@@ -34,10 +42,6 @@ let names = args.filter((a) => !a.startsWith("--"));
 for (const n of names) if (!scenarios[n]) throw new Error(`no scenario '${n}'; there are ${Object.keys(scenarios).join(", ")}`);
 if (!names.length) {
   names = Object.keys(scenarios).filter((n) => !scenarios[n].real || existsSync(join(PLUGINS, "radial")));
-  // They fail and nobody knows yet whether it is the menu or the test: run them by name.
-  const open = names.filter((n) => scenarios[n].unfinished);
-  names = names.filter((n) => !scenarios[n].unfinished);
-  if (open.length) console.log(`left out, unfinished: ${open.join(", ")}`);
 }
 const tool = (name) => ["--manifest-path", join(HERE, name, "Cargo.toml"), "--target-dir", join(ROOT, "target", name)];
 const builds = [[ROOT, "-p", "nervedeck-app"], [ROOT, ...tool("fake-phone")]];
@@ -84,6 +88,7 @@ function run(name) {
   setup?.({ dir, home, write, plugins, plugin: (...a) => plugins.push(plugin(home, ...a)), phone: BIN.phone });
   write("plugin-registry.json", plugins);
   writeFileSync(join(dir, "mode"), "stay");
+  writeFileSync(join(dir, "bus.conf"), BUS);
 
   const own = [HERE, dirname(BIN.app), dirname(BIN.phone), dir];
   const env = {
@@ -106,7 +111,7 @@ function run(name) {
   const started = Date.now();
   const desktop = openSync(join(dir, "desktop.log"), "w");
   return new Promise((done) => {
-    const child = spawn("timeout", ["-k", "3", String(LIMIT_S), "bwrap", ...box, "dbus-run-session", "--", ...kwin], { stdio: ["ignore", desktop, desktop] });
+    const child = spawn("timeout", ["-k", "3", String(LIMIT_S), "bwrap", ...box, "dbus-run-session", `--config-file=${join(dir, "bus.conf")}`, "--", ...kwin], { stdio: ["ignore", desktop, desktop] });
     child.on("exit", () => {
       if (keep && real) console.log(`       pictures: ${dir}/*.png`);
       const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : "");

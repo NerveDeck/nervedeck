@@ -1,5 +1,6 @@
 // The scenarios of run.mjs with the real menu: what is seen on the screen and what reaches the app under it.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 
 const key = (id, label, icon, command) => ({ id, label, icon, kind: { type: "key", plugin: "nervedeck-actions", action_type: "run", inputs: { command } } });
@@ -10,6 +11,11 @@ const attached = (t) => t.until("the menu", () => existsSync(`${t.home}/plugin-d
 /// Slot `i` of a ring around (x, y), in poke's words.
 const slot = (i, x, y, distance = 112) => `${Math.round(x + distance * Math.sin((i * Math.PI) / 4))} ${Math.round(y - distance * Math.cos((i * Math.PI) / 4))}`;
 const FOLDER = 2, LINK = 3, DIAL = 4;
+/// What the editor puts first in every folder.
+const BACK = { id: "f-back", label: "Back", icon: "arrow-left", show_title: true, kind: { type: "back" } };
+
+/// As a profile names a plugin's action (`full_id` in nervedeck-core's sd_manifest.rs).
+const actionId = (plugin, action) => `${plugin}-${action}-${createHash("sha1").update(`${plugin}:${action}`).digest("hex").slice(0, 8)}`;
 
 /// Two rings: keys, a folder, a link to the other one and a dial (fake-dial.cjs).
 const rings = ({ dir, write, plugin }) => {
@@ -18,9 +24,9 @@ const rings = ({ dir, write, plugin }) => {
     id: "ring", name: "Ring", type: "radial", show_labels: true,
     slices: [
       writes(dir, "r0", "zero"), writes(dir, "r1", "one", "scissors"),
-      { id: "f", label: "Files", icon: "folder", kind: { type: "folder", slices: [writes(dir, "in1", "inner", "file"), writes(dir, "in2", "second", "image")] } },
+      { id: "f", label: "Files", icon: "folder", kind: { type: "folder", slices: [BACK, writes(dir, "in1", "inner", "file"), writes(dir, "in2", "second", "image")] } },
       { id: "l", label: "Other", icon: "arrow-right", kind: { type: "link", profile_id: "other" } },
-      { id: "d", label: "Level", icon: "volume-2", kind: { type: "dial", plugin: "oa-com-example-dial", action_type: "level", inputs: {}, min: 0, max: 100, unit: "%" } },
+      { id: "d", label: "Level", icon: "volume-2", kind: { type: "dial", plugin: "oa-com-example-dial", action_type: actionId("oa-com-example-dial", "level"), inputs: {}, min: 0, max: 100, unit: "%" } },
     ],
   }, { id: "other", name: "Other", type: "radial", show_labels: true, slices: [writes(dir, "o0", "other")] }]);
 };
@@ -36,19 +42,36 @@ async function open(t, x, y, ...how) {
 /// A page takes a moment to draw what is new in it, which nobody is told of.
 const drawn = (t) => t.sleep(250);
 
-/// The menu is gone: a click lands in the window below (and only then).
+/// The menu is gone by itself: the first click lands in the window below. (Not one more: it would close a menu
+/// that was still there, and hide that.)
 async function gone(t, under, x, y) {
-  await t.until("the menu's end", () => {
-    const before = under.count("press");
-    t.poke(`click ${x} ${y}`);
-    return under.count("press") > before;
-  }, 2000);
+  await t.sleep(400);
+  const before = under.count("press");
+  t.poke(`click ${x} ${y}`);
+  await t.until("the click in the window below, with the menu gone", () => under.count("press") > before, 1000);
 }
+
+/// The first opening, held and let go of without a movement, chooses nothing. The ring is where a pointer that is
+/// wrongly said to have moved would run a key: XWayland starts with it in the middle of the screen.
+const still = (x, y) => ({
+  real: true,
+  setup: rings,
+  async steps(t) {
+    const under = await t.under();
+    await attached(t);
+    await open(t, x, y, "--overlay-down");
+    await drawn(t);
+    t.picture("still");
+    t.overlay("--overlay-up");
+    await gone(t, under, x, y);
+    assert.deepEqual(ran(t), []);
+  },
+});
 
 export const real = {
   /// The ring comes up at the pointer; a click on a slot runs it, in the app that was in front all along.
   radial: {
-    real: true, unfinished: true,
+    real: true,
     setup: rings,
     async steps(t) {
       const under = await t.under();
@@ -77,7 +100,10 @@ export const real = {
       t.poke(`move ${slot(1, 500, 400)} press right`);
       await gone(t, under, 500, 400);
       await open(t, 500, 400);
+      const presses = under.count("press");
       t.poke("press left");
+      await t.sleep(200);
+      assert.equal(under.count("press"), presses, "the click in the middle was the menu's");
       await gone(t, under, 500, 400);
       assert.deepEqual(ran(t), ["one", "zero"], "nothing else ran");
     },
@@ -85,7 +111,7 @@ export const real = {
 
   /// Folders open in place, a link goes to the other ring, and a dial turns without closing.
   radial_inside: {
-    real: true, unfinished: true,
+    real: true,
     setup: rings,
     async steps(t) {
       const under = await t.under();
@@ -111,13 +137,13 @@ export const real = {
       t.poke(`move ${slot(DIAL, 600, 500)}`);
       await drawn(t);
       t.poke("wheel 3");
-      await t.until("the dial's new level", () => t.dial.all().at(-1).level === 65);
+      await t.until("the dial's new level", () => t.dial.all().at(-1)?.level === 65);
       await drawn(t);
       t.picture("dial");
       t.poke("wheel -1");
-      await t.until("one back", () => t.dial.all().at(-1).level === 60);
+      await t.until("one back", () => t.dial.all().at(-1)?.level === 60);
       t.poke("press middle");
-      await t.until("its press", () => t.dial.all().at(-1).what === "dialUp");
+      await t.until("its press", () => t.dial.all().at(-1)?.what === "dialUp");
       assert.equal(t.dial.all().at(-1).level, 50);
       assert.equal(under.count("wheel") + under.count("press"), 0, "the wheel was the menu's");
 
@@ -133,7 +159,7 @@ export const real = {
 
   /// Hold the shortcut, point, let go.
   radial_hold: {
-    real: true, unfinished: true,
+    real: true,
     setup: rings,
     async steps(t) {
       const under = await t.under();
@@ -165,9 +191,13 @@ export const real = {
     },
   },
 
+  /// In the open, and in a corner, where the ring is beside the pointer.
+  radial_still: still(500, 650),
+  radial_still_corner: still(5, 995),
+
   /// Two screens: it opens on the one with the pointer, and all of it stays on that screen in a corner.
   radial_screens: {
-    real: true, unfinished: true, screens: 2,
+    real: true, screens: 2,
     setup: rings,
     async steps(t) {
       await t.under();
@@ -224,7 +254,7 @@ export const real = {
 
   /// The plugin dies with the menu open: the screen is free, and it is there again for the next time.
   radial_killed: {
-    real: true, unfinished: true,
+    real: true,
     setup: rings,
     async steps(t) {
       const under = await t.under();

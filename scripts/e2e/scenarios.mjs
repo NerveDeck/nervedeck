@@ -23,7 +23,8 @@ const JPEG_HASH = createHash("sha256").update(JPEG).digest("hex");
 async function opens(t) {
   t.mode("stay");
   t.overlay();
-  assert.equal((await t.menu.next("deck_view_open")).ok, true);
+  const open = await t.menu.next("deck_view_open");
+  assert.equal(open.ok, true, `refused: ${open.error}`);
   t.overlay("--overlay-close");
   await t.menu.next("deck_view_close");
 }
@@ -194,6 +195,7 @@ export const scenarios = {
       write("deck_profiles.json", [{ id: "hw", name: "Hardware", type, show_labels: true, slices: [writes(dir, "h0", "deck")] }]);
     },
     async steps(t) {
+      await t.menu.next("attach");
       assert.equal((await t.deck.next("deck_view_open")).view.profile, "hw");
       await t.until("the deck's key", () => ran(t).at(-1) === "deck");
       const background = await t.until("its background", () => t.deck.all().find((e) => e.what === "background"));
