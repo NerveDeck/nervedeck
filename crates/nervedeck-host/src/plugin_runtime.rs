@@ -209,15 +209,24 @@ struct PiSession {
 }
 
 static PI_SESSIONS: OnceLock<Mutex<HashMap<String, PiSession>>> = OnceLock::new();
-static CTRL: OnceLock<Mutex<HashMap<String, Sender<Ctrl>>>> = OnceLock::new();
+static CTRL: OnceLock<Mutex<HashMap<String, (u64, Sender<Ctrl>)>>> = OnceLock::new();
 static PI_IDS: AtomicU64 = AtomicU64::new(1);
 
 fn pi_sessions() -> &'static Mutex<HashMap<String, PiSession>> {
     PI_SESSIONS.get_or_init(Default::default)
 }
 
-fn ctrl() -> &'static Mutex<HashMap<String, Sender<Ctrl>>> {
+/// The running plugins' sessions, each with the process (`gen`) it belongs to.
+fn ctrl() -> &'static Mutex<HashMap<String, (u64, Sender<Ctrl>)>> {
     CTRL.get_or_init(Default::default)
+}
+
+/// Process `gen` of `plugin` went away. A newer one that has taken its place stays.
+fn forget_session(plugin: &str, gen: u64) {
+    let mut sessions = ctrl().lock().unwrap();
+    if sessions.get(plugin).is_some_and(|(g, _)| *g == gen) {
+        sessions.remove(plugin);
+    }
 }
 
 /// Settings-page traffic handed to a plugin's session.
@@ -308,7 +317,7 @@ pub fn tile_settings(plugin: &str, instance_id: &str) -> Option<Value> {
 
 /// Give a tile settings (an imported profile's). A running plugin hears about them at once.
 pub fn set_tile_settings(plugin: &str, instance_id: &str, value: Value) {
-    if let Some(tx) = ctrl().lock().unwrap().get(plugin) {
+    if let Some((_, tx)) = ctrl().lock().unwrap().get(plugin) {
         if tx.send(Ctrl::Settings { context: instance_id.to_string(), value: value.clone() }).is_ok() {
             return;
         }
@@ -524,14 +533,14 @@ fn serve(stream: TcpStream) {
         crate::plugin_host::registered(app, &plugin, gen, &bridge.host_tx);
     }
     let (ctrl_tx, ctrl_rx) = channel();
-    ctrl().lock().unwrap().insert(plugin.clone(), ctrl_tx.clone());
+    ctrl().lock().unwrap().insert(plugin.clone(), (gen, ctrl_tx.clone()));
     let device_tx = ctrl_tx.clone();
     if !bridge.monitor.is_empty() {
         watch_apps(ctrl_tx);
     }
     let sink = bridge.sink.clone();
     Session::new(bridge, ctrl_rx, device_tx).run(ws);
-    ctrl().lock().unwrap().remove(&plugin);
+    forget_session(&plugin, gen);
     if let Some(app) = sink.app() {
         crate::plugin_host::connection_ended(app, &plugin, gen);
     }
@@ -548,7 +557,7 @@ fn serve_pi(mut ws: WebSocket<TcpStream>, tok: &str) {
     // The plugin may still be starting.
     let mut tx = None;
     for _ in 0..200 {
-        if let Some(t) = ctrl().lock().unwrap().get(&plugin).cloned() {
+        if let Some((_, t)) = ctrl().lock().unwrap().get(&plugin).cloned() {
             tx = Some(t);
             break;
         }
@@ -1128,13 +1137,14 @@ mod tests {
     use crate::plugin_host::Context;
 
     /// A bridge for plugin `tok`; the test drives it with `Cmd`s and reads the plugin's effects.
+    /// The plugin is named after its token: the running sessions are kept by plugin, and the tests run side by side.
     fn bridge(tok: &str, controller: &str) -> (Sender<Cmd>, Receiver<(String, Effect)>) {
         let (host_tx, host_rx) = channel();
         let (fx_tx, fx_rx) = channel();
         let actions = HashMap::from([("a-1".to_string(), ActionInfo { uuid: "x.act".into(), controller: controller.into(), states: 2, auto_states: true, pi: None })]);
         pending().lock().unwrap().insert(
             tok.into(),
-            Bridge { plugin: "oa-x".into(), gen: 1, host_rx, host_tx: host_tx.clone(), data_dir: std::env::temp_dir(), dir: std::env::temp_dir(), actions, monitor: Vec::new(), sink: Sink::Chan(fx_tx) },
+            Bridge { plugin: format!("oa-{tok}"), gen: 1, host_rx, host_tx: host_tx.clone(), data_dir: std::env::temp_dir(), dir: std::env::temp_dir(), actions, monitor: Vec::new(), sink: Sink::Chan(fx_tx) },
         );
         (host_tx, fx_rx)
     }
@@ -1161,6 +1171,14 @@ mod tests {
         w
     }
 
+    /// A plugin's or a page's connection. A message that never comes is a failure after a while, not a hang.
+    fn connect(port: u16) -> WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>> {
+        let (ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let tungstenite::stream::MaybeTlsStream::Plain(tcp) = ws.get_ref() else { unreachable!("ws:// has no TLS") };
+        tcp.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        ws
+    }
+
     fn read(ws: &mut WebSocket<impl std::io::Read + std::io::Write>) -> Value {
         loop {
             if let Message::Text(t) = ws.read().unwrap() {
@@ -1173,7 +1191,7 @@ mod tests {
     fn plugin_round_trip() {
         let port = port().unwrap();
         let (host_tx, effects) = bridge("TOK1", "Keypad");
-        let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let mut ws = connect(port);
         ws.send(Message::text(json!({"event": "registerPlugin", "uuid": "TOK1"}).to_string())).unwrap();
         assert_eq!(read(&mut ws)["event"], "deviceDidConnect");
         place(&host_tx, &["i1"]);
@@ -1212,7 +1230,7 @@ mod tests {
     fn answers_carry_the_request_id_and_a_plugin_hears_nothing_of_its_own_saves() {
         let port = port().unwrap();
         let (host_tx, _effects) = bridge("TOKS", "Keypad");
-        let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let mut ws = connect(port);
         let mut say = |v: Value| ws.send(Message::text(v.to_string())).unwrap();
         say(json!({"event": "registerPlugin", "uuid": "TOKS"}));
         place(&host_tx, &["s1"]);
@@ -1258,7 +1276,7 @@ mod tests {
     fn a_dial_hears_dial_rotate_and_dial_press() {
         let port = port().unwrap();
         let (host_tx, _effects) = bridge("TOKD", "Encoder");
-        let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let mut ws = connect(port);
         ws.send(Message::text(json!({"event": "registerPlugin", "uuid": "TOKD"}).to_string())).unwrap();
         assert_eq!(read(&mut ws)["event"], "deviceDidConnect");
         place(&host_tx, &["i1"]);
@@ -1279,7 +1297,7 @@ mod tests {
     fn a_context_that_is_removed_disappears() {
         let port = port().unwrap();
         let (host_tx, _effects) = bridge("TOKG", "Keypad");
-        let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let mut ws = connect(port);
         ws.send(Message::text(json!({"event": "registerPlugin", "uuid": "TOKG"}).to_string())).unwrap();
         assert_eq!(read(&mut ws)["event"], "deviceDidConnect");
         place(&host_tx, &["i1"]);
@@ -1294,7 +1312,7 @@ mod tests {
     #[test]
     fn unknown_token_is_refused() {
         let port = port().unwrap();
-        let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let mut ws = connect(port);
         ws.send(Message::text(json!({"event": "registerPlugin", "uuid": "NOPE"}).to_string())).unwrap();
         assert!(ws.read().is_err() || matches!(ws.read(), Ok(Message::Close(_)) | Err(_)));
     }
@@ -1307,9 +1325,9 @@ mod tests {
         let dir = std::env::temp_dir().join("oa-pi-test");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("pi.html"), "<html><body>hi</body></html>").unwrap();
-        let manifest: Manifest = serde_json::from_value(json!({"id": "oa-x", "name": "X", "runtime": {}})).unwrap();
+        let manifest: Manifest = serde_json::from_value(json!({"id": "oa-TOK2", "name": "X", "runtime": {}})).unwrap();
         pi_sessions().lock().unwrap().insert("PITOK".into(), PiSession {
-            plugin: "oa-x".into(), dir: dir.clone(), data_dir: dir.clone(), action_uuid: "x.act".into(),
+            plugin: "oa-TOK2".into(), dir: dir.clone(), data_dir: dir.clone(), action_uuid: "x.act".into(),
             controller: "Keypad".into(), context: "settings".into(), file: "pi.html".into(), manifest,
         });
         let get = |path: &str, host: &str| {
@@ -1326,10 +1344,10 @@ mod tests {
         assert!(get("/pi/NOPE/pi.html", &format!("127.0.0.1:{port}")).starts_with("HTTP/1.1 404"));
 
         // The plugin registers, then the page connects and saves global settings.
-        let (mut plugin, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let mut plugin = connect(port);
         plugin.send(Message::text(json!({"event": "registerPlugin", "uuid": "TOK2"}).to_string())).unwrap();
         assert_eq!(read(&mut plugin)["event"], "deviceDidConnect");
-        let (mut page, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let mut page = connect(port);
         page.send(Message::text(json!({"event": "registerPropertyInspector", "uuid": "PITOK"}).to_string())).unwrap();
         page.send(Message::text(json!({"event": "setGlobalSettings", "context": "PITOK", "payload": {"client_id": "42"}}).to_string())).unwrap();
         page.send(Message::text(json!({"event": "sendToPlugin", "context": "settings", "action": "x.act", "payload": {"hello": 1}}).to_string())).unwrap();
@@ -1345,15 +1363,26 @@ mod tests {
     }
 
     #[test]
+    fn a_session_that_ends_late_leaves_the_one_that_replaced_it() {
+        let (old, new) = (channel().0, channel().0);
+        ctrl().lock().unwrap().insert("oa-late".into(), (1, old));
+        ctrl().lock().unwrap().insert("oa-late".into(), (2, new));
+        forget_session("oa-late", 1);
+        assert_eq!(ctrl().lock().unwrap().get("oa-late").map(|(gen, _)| *gen), Some(2));
+        forget_session("oa-late", 2);
+        assert!(!ctrl().lock().unwrap().contains_key("oa-late"));
+    }
+
+    #[test]
     fn app_launch_and_exit_events() {
         let port = port().unwrap();
         let (host_tx, host_rx) = channel::<Cmd>();
         let (fx_tx, _fx_rx) = channel();
         pending().lock().unwrap().insert("TOK3".into(), Bridge { plugin: "oa-mon".into(), gen: 1, host_rx, host_tx, data_dir: std::env::temp_dir(), dir: std::env::temp_dir(), actions: HashMap::new(), monitor: vec!["Discord.exe".into()], sink: Sink::Chan(fx_tx) });
-        let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let mut ws = connect(port);
         ws.send(Message::text(json!({"event": "registerPlugin", "uuid": "TOK3"}).to_string())).unwrap();
         let tx = loop {
-            if let Some(t) = ctrl().lock().unwrap().get("oa-mon").cloned() { break t; }
+            if let Some((_, t)) = ctrl().lock().unwrap().get("oa-mon").cloned() { break t; }
             std::thread::sleep(Duration::from_millis(10));
         };
         let set = |names: &[&str]| tx.send(Ctrl::Apps(names.iter().map(|n| n.to_string()).collect())).unwrap();
@@ -1372,7 +1401,7 @@ mod tests {
     fn a_plugin_hears_what_is_on_screen_and_still_reaches_what_is_not() {
         let port = port().unwrap();
         let (host_tx, effects) = bridge("TOKV", "Keypad");
-        let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let mut ws = connect(port);
         ws.send(Message::text(json!({"event": "registerPlugin", "uuid": "TOKV"}).to_string())).unwrap();
         assert_eq!(read(&mut ws)["event"], "deviceDidConnect");
         // Placed but on no screen: nothing appears, yet what the plugin does to it is kept.
@@ -1396,7 +1425,7 @@ mod tests {
     fn a_dial_press_is_held_until_released_and_a_strip_tap_is_a_touch() {
         let port = port().unwrap();
         let (host_tx, _effects) = bridge("TOKH", "Encoder");
-        let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
+        let mut ws = connect(port);
         ws.send(Message::text(json!({"event": "registerPlugin", "uuid": "TOKH"}).to_string())).unwrap();
         assert_eq!(read(&mut ws)["event"], "deviceDidConnect");
         place(&host_tx, &["i1"]);
