@@ -6,7 +6,8 @@
 cd "$(dirname "$0")/.." || exit 1
 limit=${1:-10}
 for repo in . ../nervedeck-sdk ../nervedeck-plugins; do
-  [ -f "$repo/target/CACHEDIR.TAG" ] || continue
+  # Cargo writes the first only when it makes the folder itself, not when scripts/e2e was there before it.
+  [ -f "$repo/target/CACHEDIR.TAG" ] || [ -f "$repo/target/.rustc_info.json" ] || continue
   size=$(du -sm "$repo/target" | cut -f1)
   if [ "$limit" = now ] || [ "$size" -gt $((limit * 1024)) ]; then
     echo "$repo/target: $size MB, cleaning"
