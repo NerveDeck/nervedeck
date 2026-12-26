@@ -210,3 +210,19 @@ fn an_image_that_fills_its_frame_keeps_its_size() {
     assert!(key_art_glyph(&png(72, 72, [0, 0, 0, 0]), false, None).is_none(), "nothing drawn");
     assert!(key_art_glyph(b"junk", false, None).is_none());
 }
+
+#[test]
+fn a_photo_inside_a_vector_is_drawn_but_no_other_file() {
+    const RED: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+    let draw = |href: &str| {
+        let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image href="{href}" width="8" height="8"/></svg>"#);
+        *render_svg(&svg, None, 8).unwrap().frames[0].get_pixel(4, 4)
+    };
+    assert_eq!(draw(&format!("data:image/png;base64,{RED}")).0, [255, 0, 0, 255]);
+
+    let file = std::env::temp_dir().join(format!("nervedeck-icon-{}.png", std::process::id()));
+    image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255])).save(&file).unwrap();
+    let drawn = draw(file.to_str().unwrap());
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(drawn.0[3], 0, "it read a file of this PC");
+}

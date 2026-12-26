@@ -67,8 +67,7 @@ pub fn app_icon_png(path: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Linux: the icon a desktop entry names (for a plain executable, the entry
-/// that runs it), resolved through the icon theme and rendered to a 128 px
-/// PNG by gdk-pixbuf (which also rasterizes SVG icons).
+/// that runs it), resolved through the icon theme.
 #[cfg(target_os = "linux")]
 pub fn app_icon_png(path: &str) -> Result<Vec<u8>, String> {
     use nervedeck_core::linux::{desktop_entries, find_icon, DesktopEntry};
@@ -85,9 +84,22 @@ pub fn app_icon_png(path: &str) -> Result<Vec<u8>, String> {
     }
     .ok_or_else(|| format!("no icon for {path}"))?;
     let file = find_icon(&icon, 128).ok_or_else(|| format!("icon {icon:?} not found in the icon theme"))?;
-    let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(&file, 128, 128, true)
-        .map_err(|e| format!("failed to load {}: {e}", file.display()))?;
-    pixbuf.save_to_bufferv("png", &[]).map_err(|e| format!("failed to encode icon: {e}"))
+    std::fs::read(&file).map_err(|e| e.to_string()).and_then(|bytes| theme_icon_png(&bytes)).map_err(|e| format!("failed to load {}: {e}", file.display()))
+}
+
+/// An icon theme's file, a picture or a vector, as a PNG that fits 128 px.
+#[cfg(target_os = "linux")]
+fn theme_icon_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    if let Ok(svg) = std::str::from_utf8(bytes) {
+        return Ok(nervedeck_icons::render_svg(svg, None, 128).map_err(|e| e.to_string())?.encode_png());
+    }
+    let mut picture = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    if picture.width().max(picture.height()) > 128 {
+        picture = picture.resize(128, 128, image::imageops::FilterType::Lanczos3);
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(png.into_inner())
 }
 
 // ── Win32 icon extraction ──────────────────────────────────────────────────────
@@ -447,6 +459,16 @@ mod tests {
         assert!(png.windows(4).any(|w| w == b"IHDR"));
         assert!(png.windows(4).any(|w| w == b"IDAT"));
         assert!(png.windows(4).any(|w| w == b"IEND"));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_theme_icon_is_a_picture_or_a_vector() {
+        let size = |png: Vec<u8>| { let i = image::load_from_memory(&png).unwrap(); (i.width(), i.height()) };
+        assert_eq!(size(theme_icon_png(br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="8"><rect width="16" height="8"/></svg>"#).unwrap()), (128, 64));
+        assert_eq!(size(theme_icon_png(&png_encode_rgba(&vec![9; 256 * 512 * 4], 256, 512)).unwrap()), (64, 128));
+        assert_eq!(size(theme_icon_png(&png_encode_rgba(&[9; 4 * 4 * 4], 4, 4)).unwrap()), (4, 4), "a small one isn't blown up");
+        assert!(theme_icon_png(&[0xff, 0]).is_err());
     }
 
     #[test]

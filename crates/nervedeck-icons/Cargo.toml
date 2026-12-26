@@ -9,7 +9,7 @@ license.workspace   = true
 # animated image) in, a PNG atlas plus descriptor out. No Tauri, no Lucide table, no file layout.
 [dependencies]
 image  = { version = "0.25", default-features = false, features = ["png", "gif", "ico", "webp", "jpeg"] }
-resvg  = { version = "0.45", default-features = false }
+resvg  = { version = "0.45", default-features = false, features = ["raster-images"] }
 sha2   = "0.10"
 
 [dev-dependencies]

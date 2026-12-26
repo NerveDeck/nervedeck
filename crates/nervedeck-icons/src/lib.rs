@@ -20,7 +20,7 @@ use image::{imageops::FilterType, AnimationDecoder, ImageFormat, RgbaImage};
 use sha2::{Digest, Sha256};
 
 /// Bumped when the output of the renderer changes: stored masters of an older one are rebuilt.
-pub const PIPELINE_VERSION: u32 = 3;
+pub const PIPELINE_VERSION: u32 = 4;
 /// An animated icon keeps at most this many frames.
 pub const MAX_FRAMES: usize = 20;
 /// Frames are at least this far apart (~12 fps): frames are dropped to fit.
@@ -240,7 +240,10 @@ pub fn render_svg(svg: &str, tint: Option<&str>, px: u32) -> Result<Atlas, Error
         }
         None => svg,
     };
-    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).map_err(|e| Error::Svg(e.to_string()))?;
+    let mut options = resvg::usvg::Options::default();
+    // A photo inside the file is drawn. A path to another file is not: icons come from plugins and phones.
+    options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    let tree = resvg::usvg::Tree::from_str(svg, &options).map_err(|e| Error::Svg(e.to_string()))?;
     let size = tree.size();
     let (sw, sh) = (size.width().max(1.0), size.height().max(1.0));
     let scale = px as f32 / sw.max(sh);
