@@ -6213,6 +6213,7 @@ dependencies = [
  "base64 0.22.1",
  "futures",
  "gpui-kit",
+ "image",
  "log",
  "nervedeck-api",
  "nervedeck-core",

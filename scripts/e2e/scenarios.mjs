@@ -5,6 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { canvas } from "./canvas.mjs";
 import { real } from "./real.mjs";
 
 const key = (id, label, action_type, inputs = {}) => ({ id, label, icon: "play", kind: { type: "key", plugin: "nervedeck-actions", action_type, inputs } });
@@ -39,21 +40,9 @@ async function opens(t) {
   await t.menu.next("deck_view_close");
 }
 
-/// A picture of the screen once `test` likes its colours (`{ "r,g,b": how many points }`) and it has stopped changing.
-async function shows(t, name, test) {
-  const count = `from PIL import Image; import json; i = Image.open("${t.E2E}/${name}.png").convert("RGB"); print(json.dumps({",".join(map(str, c)): n for n, c in i.getcolors(1 << 24)}))`;
-  let before;
-  return t.until(`${name} to be drawn`, () => {
-    t.picture(name);
-    const now = execFileSync("python3", ["-c", count], { encoding: "utf8", maxBuffer: 1 << 26 });
-    const still = now === before;
-    before = now;
-    return still && test(JSON.parse(now)) ? JSON.parse(now) : null;
-  }, 20_000);
-}
-
 export const scenarios = {
   ...real,
+  ...canvas,
 
   /// A new user installs the menu: there is a ring to start with, and choosing runs.
   first_menu: {
@@ -84,7 +73,7 @@ export const scenarios = {
       await t.menu.next("attach");
       // A debug build takes its page from here (`devUrl`).
       spawn("python3", ["-m", "http.server", "3000", "-d", join(import.meta.dirname, "../../app/dist")], { stdio: "ignore" });
-      const drawn = () => shows(t, "window", (colours) => Object.keys(colours).length > 1000);
+      const drawn = () => t.shows("window", (colours) => Object.keys(colours).length > 1000);
       assert.deepEqual(t.windows(), [], "started hidden");
       t.open();
       await drawn();
@@ -125,7 +114,7 @@ export const scenarios = {
       const opened = (n) => t.until(`window ${n}`, () => t.log().split("nervedeck_ui] The window is open").length === n + 1, 10_000);
       t.open();
       await opened(1);
-      await shows(t, "first", red);
+      await t.shows("first", red);
       const [first] = t.windows();
 
       // Behind another window, and then in front of it again.
@@ -140,16 +129,16 @@ export const scenarios = {
 
       // Another profile with the mouse, another page with the keyboard (Ctrl+2).
       t.poke("click 120 419");
-      const picked = await shows(t, "picked", red);
+      const picked = await t.shows("picked", red);
       t.poke("key ctrl+3");
-      await shows(t, "devices", (colours) => !red(colours));
+      await t.shows("devices", (colours) => !red(colours));
       assert.ok(picked);
 
       process.kill(first, "SIGKILL");
       await t.until("the app to notice", () => t.log().includes("The window ended by itself"));
       t.open();
       await opened(2);
-      await shows(t, "second", red);
+      await t.shows("second", red);
 
       // Closed by the user, it stays closed.
       t.poke("click 1252 137");

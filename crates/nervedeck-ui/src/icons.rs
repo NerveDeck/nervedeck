@@ -54,9 +54,7 @@ fn picture(value: &str, cx: &mut App) -> Option<Arc<Image>> {
         return known.clone();
     }
     cx.default_global::<Pictures>().0.insert(key.clone(), None);
-    let ink = Rgba::from(cx.theme().foreground);
-    let [r, g, b] = [ink.r, ink.g, ink.b].map(|c| (c * 255.).round() as u8);
-    let answer = ask::<IconImage>(Request::GetIconImage { icon: value.to_owned(), ink: Some(format!("#{r:02x}{g:02x}{b:02x}")) }, cx);
+    let answer = ask::<IconImage>(Request::GetIconImage { icon: value.to_owned(), ink: Some(ink(cx)) }, cx);
     cx.spawn(async move |cx| match answer.await.and_then(|image| decode(&image)) {
         Ok(image) => cx.update(|cx| {
             cx.default_global::<Pictures>().0.insert(key, Some(Arc::new(image)));
@@ -66,6 +64,13 @@ fn picture(value: &str, cx: &mut App) -> Option<Arc<Image>> {
     })
     .detach();
     None
+}
+
+/// The colour Lucide icons are drawn in, `#rrggbb`: that of the text.
+pub fn ink(cx: &App) -> String {
+    let ink = Rgba::from(cx.theme().foreground);
+    let [r, g, b] = [ink.r, ink.g, ink.b].map(|c| (c * 255.).round() as u8);
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 fn decode(image: &IconImage) -> Result<Image, String> {

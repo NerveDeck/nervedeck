@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Profiles and folders store a fixed 8 × 8 grid (row-major, stride 8).
@@ -185,7 +185,7 @@ pub fn type_badge(kind_type: &str) -> Option<&'static str> {
 // ── Tiles ────────────────────────────────────────────────────────────────────
 
 /// A dial's bar: its feedback value in its range.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DialBar {
     pub value: f64,
     pub min: f64,
@@ -831,12 +831,21 @@ fn auto_target<'a>(deck: &Deck<'a>, auto: Option<&'a str>) -> Option<&'a str> {
     auto.filter(|id| deck.by_id(id).is_some()).or_else(|| deck.default_id())
 }
 
-/// The folder, or in a preview a dial slot, that is open: both hold their own grid of cells.
-fn container_of<'a>(profile: &'a Value, id: &str, preview: bool) -> Option<&'a Value> {
-    profile["slices"].as_array()?.iter().find(|s| {
-        let ty = s["kind"]["type"].as_str();
-        s["id"].as_str() == Some(id) && (ty == Some("folder") || (preview && ty == Some("dial_slot")))
+/// The folders of `profile`, its dial slots and those in its folders: all hold their own grid of cells.
+fn containers(profile: &Value) -> impl Iterator<Item = &Value> {
+    fn cells(of: &Value) -> &[Value] {
+        of["slices"].as_array().map_or(&[], Vec::as_slice)
+    }
+    let is = |s: &Value, kind: &str| s["kind"]["type"].as_str() == Some(kind);
+    cells(profile).iter().filter(move |s| is(s, "folder") || is(s, "dial_slot")).flat_map(move |s| {
+        let inside = if is(s, "folder") { cells(&s["kind"]) } else { &[] };
+        std::iter::once(s).chain(inside.iter().filter(move |s| is(s, "dial_slot")))
     })
+}
+
+/// The folder, or in a preview a dial slot, that is open.
+fn container_of<'a>(profile: &'a Value, id: &str, preview: bool) -> Option<&'a Value> {
+    containers(profile).find(|s| s["id"].as_str() == Some(id) && (preview || s["kind"]["type"] == "folder"))
 }
 
 /// The grid a dial slot's cells are shown in: columns, rows (the cells are those of [`slot_cells`]).
@@ -1423,7 +1432,7 @@ fn process_page(profile: &Value, key: &str, runtime: &dyn Fn(&str) -> Option<Sli
     let page = if key.is_empty() {
         page_of(None)
     } else {
-        let s = profile["slices"].as_array()?.iter().find(|s| s["id"].as_str() == Some(key))?;
+        let s = container_of(profile, key, true)?;
         match s["kind"]["type"].as_str() {
             Some("folder") => page_of(Some(s)),
             Some("dial_slot") => {
@@ -1457,10 +1466,9 @@ fn process_page(profile: &Value, key: &str, runtime: &dyn Fn(&str) -> Option<Sli
     Some((page, seen.into_inner()))
 }
 
-/// Every container of `profile` a client may point at: the profile (`""`), its folders, its dial slots.
+/// Every container of `profile` a client may point at: the profile (`""`) and its [`containers`].
 fn page_keys(profile: &Value) -> Vec<String> {
-    let containers = profile["slices"].as_array().into_iter().flatten().filter(|s| matches!(s["kind"]["type"].as_str(), Some("folder" | "dial_slot")));
-    std::iter::once(String::new()).chain(containers.filter_map(|s| s["id"].as_str().map(str::to_owned))).collect()
+    std::iter::once(String::new()).chain(containers(profile).filter_map(|s| s["id"].as_str().map(str::to_owned))).collect()
 }
 
 /// Process `profile` against the live state: every page a client may point at.

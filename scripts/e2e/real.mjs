@@ -12,14 +12,18 @@ const attached = (t) => t.until("the menu", () => existsSync(`${t.home}/plugin-d
 const slot = (i, x, y, distance = 112) => `${Math.round(x + distance * Math.sin((i * Math.PI) / 4))} ${Math.round(y - distance * Math.cos((i * Math.PI) / 4))}`;
 const FOLDER = 2, LINK = 3, DIAL = 4;
 /// What the editor puts first in every folder.
-const BACK = { id: "f-back", label: "Back", icon: "arrow-left", show_title: true, kind: { type: "back" } };
+export const BACK = { id: "f-back", label: "Back", icon: "arrow-left", show_title: true, kind: { type: "back" } };
 
 /// As a profile names a plugin's action (`full_id` in nervedeck-core's sd_manifest.rs).
-const actionId = (plugin, action) => `${plugin}-${action}-${createHash("sha1").update(`${plugin}:${action}`).digest("hex").slice(0, 8)}`;
+export const actionId = (plugin, action) => `${plugin}-${action}-${createHash("sha1").update(`${plugin}:${action}`).digest("hex").slice(0, 8)}`;
 
-/// Two rings: keys, a folder, a link to the other one and a dial (fake-dial.cjs).
-const rings = ({ dir, write, plugin }) => {
+/// The plugin with one dial (fake-dial.cjs).
+export const fakeDial = (plugin) =>
   plugin("com.example.dial", "Fake Dial", { Actions: [{ UUID: "com.example.dial.level", Name: "Level", Icon: "icon", Controllers: ["Encoder"], States: [{ Image: "icon" }], Encoder: { layout: "$B1" } }] }, "fake-dial.cjs");
+
+/// Two rings: keys, a folder, a link to the other one and that dial.
+const rings = ({ dir, write, plugin }) => {
+  fakeDial(plugin);
   write("deck_profiles.json", [{
     id: "ring", name: "Ring", type: "radial", show_labels: true,
     slices: [

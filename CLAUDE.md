@@ -140,7 +140,7 @@ phone shows (`appearance::phone_ink`). The phone's mode is its own setting: it s
 `deck_view_open`, and with the intent `set_appearance` when it changes. It never sends an ink. **This PC's dark or light is said
 once**, in `appearance.rs`: the `appearance` setting, where "system" is what the OS says (`nervedeck_core::system_mode`, pushed, no
 window needed). A phone that says no mode (1.0) is told this PC's with its `theme` event and gets its icons for it, so its keys and
-icons match. The editor's canvas keeps its own ink.
+icons match. The editor's canvas says its own ink: white on the page's dark desk, the colour of the text in the GPUI window.
 The phone fetches images by id over the link's binary mode (`get_icon_assets`). The config window's chrome
 (`lib/icons.js`: picker, `Icon`, `IconWell`) still resolves refs with `get_icons_for_refs`.
 

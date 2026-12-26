@@ -252,6 +252,38 @@ mod tests {
         assert_eq!(types, nervedeck_core::profile_types::all());
     }
 
+    /// The canvas: a profile, its folder and a dial slot in that folder, with the icons as pictures.
+    #[test]
+    fn the_window_can_read_a_canvas() {
+        use nervedeck_core::canvas_view::CanvasView;
+        use nervedeck_core::profile_types::Control;
+        let host = Host::new("1.2.3".into());
+        let dial = serde_json::json!({ "id": "dial", "label": "Volume", "icon": "volume-2", "kind": { "type": "dial", "min": 0, "max": 100 } });
+        let stack = serde_json::json!({ "id": "stack", "label": "", "kind": { "type": "dial_slot", "layout": "stack", "slices": [dial] } });
+        let folder = serde_json::json!({ "id": "folder", "label": "More", "icon": "folder", "kind": { "type": "folder", "slices": [{ "id": "back", "kind": { "type": "back" } }, stack] } });
+        // A green square.
+        let green = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEklEQVR42mNk+M8AB0wMDMRwADLSAQcVOOeVAAAAAElFTkSuQmCC";
+        let green = serde_json::json!({ "id": "green", "label": "", "icon": green, "kind": { "type": "key" } });
+        host.profiles.replace(serde_json::json!({ "deck_profiles": [{ "id": "a", "type": "radial", "show_labels": true, "slices": [folder, green] }] }));
+        let open = |container: Option<&str>| -> CanvasView {
+            let request = Request::DeckPreviewOpen { client: "window".into(), profile: "a".into(), container: container.map(Into::into), ink: "#ffffff".into() };
+            let Answer::Now(outcome) = requests::answer(host.clone(), request) else { panic!("answered later") };
+            serde_json::from_value(outcome.unwrap()).unwrap()
+        };
+        let all = open(None);
+        assert_eq!((all.profile.as_deref(), all.folder.as_deref(), all.matrix.len(), all.tiles.len()), (Some("a"), None, 1, 8));
+        let tile = &all.tiles[0];
+        assert_eq!((&*tile.id, tile.cell, &*tile.kind, &*tile.title, tile.badge.as_deref()), ("folder", 0, "folder", "More", Some("folder")));
+        assert_eq!(all.tiles[1].icon.as_ref().unwrap().colour_around(), Some([0, 255, 0]), "a ring's key takes a picture's colour");
+        let picture = tile.icon.as_ref().unwrap();
+        assert!(!picture.id.is_empty() && picture.w > 0 && picture.h > 0 && picture.frames == 1 && !picture.image, "{picture:?}");
+        assert!(open(Some("folder")).rev > all.rev, "a later view counts higher");
+        let slot = open(Some("stack"));
+        assert_eq!((slot.folder.as_deref(), slot.slot.as_deref()), (Some("stack"), Some("stack")));
+        assert_eq!(slot.matrix, [[Control::Strip; 4], [Control::Dial; 4]]);
+        assert_eq!((&*slot.tiles[0].title, slot.tiles.len()), ("Volume", 4));
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn closing_waits_until_the_process_is_gone() {

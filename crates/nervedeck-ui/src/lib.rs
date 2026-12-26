@@ -13,10 +13,14 @@ use nervedeck_api::pipe::{ToEngine, ToWindow};
 use nervedeck_api::Request;
 use serde_json::Value;
 
+mod arrange;
+mod canvas;
 mod engine;
 mod frame;
 mod icons;
+mod pictures;
 mod profiles;
+mod tile;
 #[cfg(test)]
 mod tests;
 

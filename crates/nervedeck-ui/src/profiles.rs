@@ -9,6 +9,7 @@ use gpui_kit::*;
 use nervedeck_api::{DeckIndex, ProfileEntry, Request};
 use nervedeck_core::profile_types::ProfileType;
 
+use crate::canvas::{Canvas, Open};
 use crate::engine::ask;
 use crate::icons::icon;
 
@@ -21,6 +22,7 @@ pub struct Profiles {
     list: Vec<ProfileEntry>,
     /// The id of the profile shown.
     open: Option<String>,
+    canvas: Entity<Canvas>,
     search: Entity<InputState>,
     keys: FocusHandle,
     scroll: ScrollHandle,
@@ -35,7 +37,7 @@ impl Profiles {
             }
         })
         .detach();
-        let mut profiles = Self { types: Vec::new(), list: Vec::new(), open: None, search, keys: cx.focus_handle(), scroll: ScrollHandle::new() };
+        let mut profiles = Self { types: Vec::new(), list: Vec::new(), open: None, canvas: cx.new(|cx| Canvas::new(window, cx)), search, keys: cx.focus_handle(), scroll: ScrollHandle::new() };
         profiles.load(window, cx);
         profiles
     }
@@ -53,6 +55,7 @@ impl Profiles {
                     if !this.list.iter().any(|p| Some(&p.id) == this.open.as_ref()) {
                         this.open = this.listed(cx).first().map(|(_, id)| id.clone());
                     }
+                    this.show(window, cx);
                     cx.notify();
                 }
                 Err(e) => window.push_notification((NotificationType::Error, SharedString::from(e)), cx),
@@ -72,13 +75,30 @@ impl Profiles {
         lines.filter_map(|(at, line)| if let Line::Profile(profile) = line { Some((at, profile.id.clone())) } else { None }).collect()
     }
 
-    fn open(&mut self, id: String, cx: &mut Context<Self>) {
+    fn open(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.open = Some(id);
+        self.show(window, cx);
         cx.notify();
     }
 
+    /// Have the canvas show the open profile.
+    fn show(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let profile = self.list.iter().find(|p| Some(&p.id) == self.open.as_ref());
+        let open = profile.map(|profile| Open {
+            id: profile.id.clone(),
+            name: name_of(profile),
+            layout_name: SharedString::from(layout_of(&self.types, profile).to_owned()),
+            layout: self.types.iter().find(|t| t.id == profile.layout).cloned(),
+        });
+        self.canvas.update(cx, |canvas, cx| canvas.show(open, window, cx));
+    }
+
+    pub fn canvas(&self) -> &Entity<Canvas> {
+        &self.canvas
+    }
+
     /// The arrow keys, Home and End go through the profiles that are listed.
-    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let mut listed = self.listed(cx);
         let Some(last) = listed.len().checked_sub(1) else { return };
         let at = listed.iter().position(|(_, id)| Some(id) == self.open.as_ref());
@@ -93,7 +113,7 @@ impl Profiles {
         let (line, id) = listed.swap_remove(to);
         // The first one brings its layout's name with it.
         self.scroll.scroll_to_item(if to == 0 { 0 } else { line });
-        self.open(id, cx);
+        self.open(id, window, cx);
         cx.stop_propagation();
     }
 
@@ -122,7 +142,7 @@ impl Profiles {
             })
             .child(picture)
             .child(div().flex_1().min_w_0().truncate().child(name_of(profile)))
-            .on_click(cx.listener(move |this, _, _, cx| this.open(id.clone(), cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.open(id.clone(), window, cx)))
     }
 
     fn list(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -167,29 +187,15 @@ impl Profiles {
                     .vertical_scrollbar(&self.scroll),
             )
     }
-
-    fn header(&self, profile: &ProfileEntry, cx: &App) -> impl IntoElement {
-        h_flex()
-            .h(px(48.))
-            .flex_shrink_0()
-            .px_4()
-            .gap_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(div().min_w_0().truncate().font_semibold().child(name_of(profile)))
-            .child(div().flex_shrink_0().text_sm().text_color(cx.theme().muted_foreground).child(SharedString::from(layout_of(&self.types, profile).to_owned())))
-    }
 }
 
 impl Render for Profiles {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.list.iter().find(|p| Some(&p.id) == self.open.as_ref());
-        let header = open.map(|profile| self.header(profile, cx).into_any_element());
         h_flex()
             .size_full()
             .items_start()
             .child(self.list(window, cx))
-            .child(v_flex().flex_1().min_w_0().h_full().children(header).child(div().flex_1()))
+            .child(div().flex_1().min_w_0().h_full().child(self.canvas.clone()))
     }
 }
 

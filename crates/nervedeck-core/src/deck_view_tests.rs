@@ -652,6 +652,21 @@ fn an_open_dial_slot_is_a_page_of_its_cells_each_a_tile_with_its_own_title_and_s
 }
 
 #[test]
+fn a_dial_slot_in_a_folder_is_open_to_an_editor_and_not_to_a_device() {
+    let stack = cell_slot("st", "stack", &[(0, "v", "dial", "volume-2"), (1, "w", "dial", "mic")]);
+    let folder = json!({ "id": "f", "label": "More", "kind": { "type": "folder", "slices": [empty("back"), stack] } });
+    let (d, _) = device_doc("t-view-pf", &[(0, folder)]);
+    let processed = process_profile(&d["deck_profiles"][0], &live_volume);
+    let open = ViewState::open_preview(&d, "p1", Some("st"));
+    let page = open.view_of(&d, 1, Some(&processed));
+    assert_eq!((page.folder.as_deref(), page.slot.as_deref(), page.tiles.len()), (Some("st"), Some("stack"), 4));
+    let mut device = ViewState { preview: false, ..open };
+    device.reconcile(&d);
+    assert_eq!(device.folder, None);
+    crate::profile_types::set_plugin_types("t-view-pf", &[]);
+}
+
+#[test]
 fn a_containers_show_title_hides_its_content_in_the_processed_pages() {
     let mut off = cell_slot("st", "stack", &[(0, "v", "dial", "volume-2")]);
     off["show_title"] = json!(false);

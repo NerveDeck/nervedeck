@@ -9,6 +9,7 @@
 
 pub mod action;
 pub mod auto_open;
+pub mod canvas_view;
 pub mod config;
 pub mod deck;
 pub mod deck_view;

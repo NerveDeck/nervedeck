@@ -61,6 +61,10 @@ impl Frame {
                 self.mode = mode(&settings);
                 self.look(window, cx);
             }
+            Event::DeckPreview { client, view } => {
+                let canvas = self.profiles.read(cx).canvas().clone();
+                canvas.update(cx, |canvas, cx| canvas.hear(&client, view, window, cx));
+            }
             Event::PluginCatalogChanged => self.profiles.update(cx, |profiles, cx| profiles.load(window, cx)),
             Event::AppLog { level, message } => {
                 let kind = if level == "error" { NotificationType::Error } else { NotificationType::Warning };
@@ -72,6 +76,8 @@ impl Frame {
 
     fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.page = page;
+        let canvas = self.profiles.read(cx).canvas().clone();
+        canvas.update(cx, |canvas, cx| canvas.set_on_screen(page == Page::Profiles, window, cx));
         self.focus.focus(window, cx);
         cx.notify();
     }

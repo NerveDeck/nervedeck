@@ -86,6 +86,18 @@ const t = {
   },
   kill: (name) => execFileSync("pkill", ["-KILL", "-f", name]),
   picture: (name) => execFileSync("spectacle", ["-b", "-n", "-f", "-o", `${E2E}/${name}.png`], { stdio: "ignore", env: { ...process.env, QT_QPA_PLATFORM: "wayland" } }),
+  /// A picture of the screen once `test` likes its colours (`{ "r,g,b": how many points }`) and it has stopped changing.
+  async shows(name, test) {
+    const count = `from PIL import Image; import json; i = Image.open("${E2E}/${name}.png").convert("RGB"); print(json.dumps({",".join(map(str, c)): n for n, c in i.getcolors(1 << 24)}))`;
+    let before;
+    return until(`${name} to be drawn`, () => {
+      t.picture(name);
+      const now = execFileSync("python3", ["-c", count], { encoding: "utf8", maxBuffer: 1 << 26 });
+      const still = now === before;
+      before = now;
+      return still && test(JSON.parse(now)) ? JSON.parse(now) : null;
+    }, 20_000);
+  },
   radialLog,
   E2E, home: process.env.NERVEDECK_HOME, sleep, until, phone,
   menu: device("radial"), deck: device("deck"), dial: device("dial"),

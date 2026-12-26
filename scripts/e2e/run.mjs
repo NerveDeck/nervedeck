@@ -4,6 +4,7 @@
 //
 //   node scripts/e2e/run.mjs [--keep] [scenario …]      builds the app first; --keep leaves the folders
 //
+// The scenarios called `canvas…` (canvas.mjs) draw every layout in the window; `--keep` leaves the pictures.
 // The scenarios called `radial…` (real.mjs) run the real menu, the plugin of the sibling checkout
 // ../nervedeck-plugins, with a mouse on a hidden screen (poke/), over a window that writes down what reaches
 // it (under.py, needs GTK for Python). Without that checkout they are left out.
@@ -88,10 +89,11 @@ function run(name) {
     mkdirSync(dirname(join(home, file)), { recursive: true });
     writeFileSync(join(home, file), typeof data === "string" || Buffer.isBuffer(data) ? data : JSON.stringify(data));
   };
-  write("settings.json", { language: "en", start_minimized: true, terms_accepted: { version: "2026-12-19" }, onboarding_done: true, first_run_done: true, controlApi: { enabled: true } });
+  const settings = (more = {}) => write("settings.json", { language: "en", start_minimized: true, terms_accepted: { version: "2026-12-19" }, onboarding_done: true, first_run_done: true, controlApi: { enabled: true }, ...more });
+  settings();
   const { setup, menu = true, real, screens = 1 } = scenarios[name];
   const plugins = real ? [radial(home)] : menu ? [plugin(home, "com.nervedeck.radial", "Fake Radial", { Devices: { HostLayouts: ["radial"], OnDemand: true } })] : [];
-  setup?.({ dir, home, write, plugins, plugin: (...a) => plugins.push(plugin(home, ...a)), phone: BIN.phone });
+  setup?.({ dir, home, write, settings, plugins, plugin: (...a) => plugins.push(plugin(home, ...a)), phone: BIN.phone });
   write("plugin-registry.json", plugins);
   writeFileSync(join(dir, "mode"), "stay");
   writeFileSync(join(dir, "bus.conf"), BUS);
