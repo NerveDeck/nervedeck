@@ -121,7 +121,7 @@ pub fn px_for(px: Option<u32>) -> u32 {
 /// (rounded up to a bucket): an image is always [`nervedeck_icons::ICON_PX`] square. None when the ref is not an icon or its file is missing/unreadable.
 pub fn describe(value: &str, tint: &str, px: u32) -> Option<Descriptor> {
     let b = bucket(px);
-    if let Some(svg) = crate::cmd_icons::lucide_svg(value) {
+    if let Some(svg) = nervedeck_icons::lucide::svg(value) {
         let id = hash_id(&[b"lucide", value.as_bytes(), tint.as_bytes(), &b.to_be_bytes()]);
         if let Some(d) = descriptor_of(&id) {
             return Some(d);

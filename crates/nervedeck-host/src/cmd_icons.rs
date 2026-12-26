@@ -1,4 +1,4 @@
-//! Icons: Lucide (embedded at build time) plus custom images.
+//! Icons: Lucide (`nervedeck-icons`) plus custom images.
 //!
 //! A stored icon value is one of:
 //!   - a Lucide name: `mic`, `volume-2`
@@ -14,17 +14,9 @@
 
 use super::*;
 use nervedeck_api::IconImage;
-
-include!(concat!(env!("OUT_DIR"), "/lucide_icons.rs"));
+use nervedeck_icons::lucide;
 
 const IMAGE_EXTS: &[&str] = &["svg", "png", "jpg", "jpeg", "gif", "webp", "ico"];
-
-pub fn lucide_svg(name: &str) -> Option<&'static str> {
-    LUCIDE
-        .binary_search_by_key(&name, |(n, _)| n)
-        .ok()
-        .map(|i| LUCIDE[i].1)
-}
 
 pub(crate) fn image_ext(path: &str) -> Option<String> {
     let ext = std::path::Path::new(path)
@@ -64,7 +56,7 @@ pub fn custom_icon_path(value: &str) -> Option<std::path::PathBuf> {
 }
 
 pub fn is_icon_value(value: &str) -> bool {
-    value.starts_with("data:") || lucide_svg(value).is_some() || custom_icon_path(value).is_some()
+    value.starts_with("data:") || lucide::svg(value).is_some() || custom_icon_path(value).is_some()
 }
 
 fn svg_data_uri(svg: &str) -> String {
@@ -76,7 +68,7 @@ fn svg_data_uri(svg: &str) -> String {
 /// `currentColor`) take the surface's inverse ink, so icons always contrast.
 pub fn icon_data_uri_for(value: &str, dark: bool) -> Option<String> {
     let ink = if dark { "#f5f5f5" } else { "#111111" };
-    if let Some(svg) = lucide_svg(value) {
+    if let Some(svg) = lucide::svg(value) {
         return Some(svg_data_uri(&svg.replace("currentColor", ink)));
     }
     let path = custom_icon_path(value)?;
@@ -106,11 +98,11 @@ pub fn get_icons_for_refs(
     let map: serde_json::Map<String, serde_json::Value> = refs
         .into_iter()
         .filter_map(|v| {
-            if urls && lucide_svg(&v).is_none() {
+            if urls && lucide::svg(&v).is_none() {
                 custom_icon_path(&v)?.is_file().then_some(())?;
                 return Some((v.clone(), icon_url(&v, dark).into()));
             }
-            let uri = match lucide_svg(&v) {
+            let uri = match lucide::svg(&v) {
                 Some(svg) if inline => svg.to_owned(),
                 _ => icon_data_uri_for(&v, dark)?,
             };
@@ -245,7 +237,7 @@ pub fn list_icons() -> Result<String, String> {
         .into_iter()
         .map(|v| serde_json::json!({ "animated": v.to_ascii_lowercase().ends_with(".gif"), "value": v }))
         .collect();
-    let lucide: Vec<&str> = LUCIDE.iter().map(|(n, _)| *n).collect();
+    let lucide: Vec<&str> = nervedeck_icons::lucide::names().collect();
     Ok(serde_json::json!({ "lucide": lucide, "imports": imports, "packs": crate::cmd_icon_packs::list_packs() }).to_string())
 }
 
@@ -446,7 +438,7 @@ pub fn migrate_icon_value(value: &str) -> Option<String> {
             return Some(None);
         }
         let name = file.strip_prefix("lucide_")?.strip_suffix(".svg")?;
-        lucide_svg(name).map(|_| Some(name.to_owned()))
+        lucide::svg(name).map(|_| Some(name.to_owned()))
     };
     let Some(rest) = value.strip_prefix("icon:") else {
         return cached(value).unwrap_or_else(|| is_icon_value(value).then(|| value.to_owned()));
@@ -456,7 +448,7 @@ pub fn migrate_icon_value(value: &str) -> Option<String> {
         .or_else(|| rest.strip_prefix("thesvg/"))
     {
         let name = name.trim_end_matches(".svg");
-        return lucide_svg(name).map(|_| name.to_owned());
+        return lucide::svg(name).map(|_| name.to_owned());
     }
     if let Some(file) = rest.strip_prefix("cache/") {
         if let Some(known) = cached(file) {
@@ -718,18 +710,6 @@ pub fn base64_encode(input: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn lucide_table_is_sorted_and_searchable() {
-        assert!(LUCIDE.windows(2).all(|w| w[0].0 < w[1].0));
-        assert!(lucide_svg("mic").is_some_and(|s| s.contains("currentColor")));
-        assert!(lucide_svg("no-such-icon").is_none());
-        // Lucide 1.0 removed these; saved profiles still use them.
-        for name in ["chrome", "codepen", "codesandbox", "dribbble", "facebook", "figma", "framer", "github", "gitlab", "instagram",
-            "linkedin", "pocket", "rail-symbol", "slack", "trello", "twitch", "twitter", "youtube"] {
-            assert!(lucide_svg(name).is_some_and(|s| s.contains("currentColor")), "{name}");
-        }
-    }
 
     #[test]
     fn only_plain_hex_colors() {

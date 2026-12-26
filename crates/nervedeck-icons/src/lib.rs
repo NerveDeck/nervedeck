@@ -14,6 +14,8 @@
 //! Every **image** comes out [`ICON_PX`] × [`ICON_PX`], whatever its source, and that one master is
 //! what every screen gets: a Stream Deck key's worth of pixels.
 
+pub mod lucide;
+
 use std::io::Cursor;
 
 use image::{imageops::FilterType, AnimationDecoder, ImageFormat, RgbaImage};
