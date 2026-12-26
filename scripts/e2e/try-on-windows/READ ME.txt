@@ -13,7 +13,7 @@ Please try (Ctrl+Alt+Space opens the menu)
   [ ] A quick flick and click runs the right action; so does 1 to 8
   [ ] Esc, right click and a click far outside close it
   [ ] A folder opens in place, and the middle or the top goes back
-  [ ] In Profiles, put a dial (such as the volume) in the free slot: the wheel turns it, the middle button presses it, its value shows
+  [ ] In the Deck tab, put a dial (such as the volume) in the free slot: the wheel turns it, the middle button presses it, its value shows
   [ ] Make a second radial profile and a key that opens it: it opens in place
   [ ] With a phone or Stream Deck connected: it keeps its profile when the menu opens
   [ ] Typing still goes to the app underneath, also right after an action that pastes or types
