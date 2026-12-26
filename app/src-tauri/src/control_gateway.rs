@@ -260,11 +260,7 @@ impl LinkBackend for AppBackend {
         log::debug!("link command {} from {}", cmd.name(), caller.device_id);
         // The deck view: its images that the device lacks go out as frames before the answer.
         match cmd {
-            Command::DeckViewOpen => {
-                let dim = |k: &str| nervedeck_core::deck_view::clamp_dim(params[k].as_u64().unwrap_or(4));
-                let tint = (params["tint"].as_str(), params["card_tint"].as_str());
-                return crate::deck_views::open(&self.app, &caller.device_id, dim("cols"), dim("rows"), tint);
-            }
+            Command::DeckViewOpen => return crate::deck_views::open(&self.app, &caller.device_id, &params),
             Command::DeckViewIntent => return crate::deck_views::intent(&self.app, &caller.device_id, &params).await,
             _ => {}
         }

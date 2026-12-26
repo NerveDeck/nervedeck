@@ -203,6 +203,8 @@ struct Entry {
     /// The device draws icon descriptors (`icon_atlas`); the ink (`#rrggbb`) of its tiles' icons and
     /// of its profile cards' icons. None = refs.
     wire_tint: Option<(String, String)>,
+    /// The mode the phone says it shows: dark (true) or light. None = it said none.
+    dark: Option<bool>,
     /// The image each item of the device's view shows now (`tiles:<id>` / `profiles:<id>` → image id):
     /// what the device keeps. An image it has is never sent again; one it lacks goes with the event.
     icons: HashMap<String, String>,
@@ -399,33 +401,28 @@ fn emit_preview(app: &AppHandle, device: &str, view: &DeckView, ink: &str) {
 /// dark ink of light mode would be lost on them).
 const KEY_INK: &str = "#ffffff";
 
-/// The ink a device's icons are drawn in, for tiles and profile cards alike: this PC's mode's on a
-/// phone, [`KEY_INK`] on a plugin's device. What the device names (`tint`, `card_tint`) is ignored:
-/// the PC owns the ink.
-fn wire_ink(device: &str) -> (String, String) {
-    let ink = if crate::plugin_devices::record(device).is_some() { KEY_INK.to_owned() } else { crate::appearance::ink().to_owned() };
-    (ink.clone(), ink)
+/// The ink a device's icons are drawn in, for tiles and profile cards alike: [`KEY_INK`] on a plugin's
+/// device, on a phone the one for the mode it shows (`dark`; this PC's when it said none). A device says
+/// its mode, never an ink: the PC owns that.
+fn wire_ink(device: &str, dark: Option<bool>) -> (String, String) {
+    let ink = if crate::plugin_devices::record(device).is_some() { KEY_INK } else { crate::appearance::phone_ink(dark) };
+    (ink.to_owned(), ink.to_owned())
 }
 
-/// `deck_view_open`: the device shows a `cols` × `rows` grid. Answers its view.
-/// The images the view names come as frames before the answer. `_tint` is DEPRECATED (the PC owns
-/// the ink); the phones already out still send it.
-pub fn open(
-    app: &AppHandle,
-    device: &str,
-    cols: usize,
-    rows: usize,
-    _tint: (Option<&str>, Option<&str>),
-) -> Result<(Value, Vec<Vec<u8>>), String> {
-    open_assets(app, device, cols, rows, Start::Resume).map(|(v, assets)| (v, asset_frames(&assets)))
+/// `deck_view_open`: the phone shows a `cols` × `rows` grid, in the mode `appearance` names. Answers its
+/// view. The images the view names come as frames before the answer.
+pub fn open(app: &AppHandle, device: &str, params: &Value) -> Result<(Value, Vec<Vec<u8>>), String> {
+    let dim = |k: &str| deck_view::clamp_dim(params[k].as_u64().unwrap_or(4));
+    let dark = crate::appearance::named(params);
+    open_assets(app, device, dim("cols"), dim("rows"), Start::Resume, dark).map(|(v, assets)| (v, asset_frames(&assets)))
 }
 
 /// [`open`] for a plugin device: the images as (name, bytes).
 pub fn open_raw(app: &AppHandle, device: &str, cols: usize, rows: usize, start: Start) -> Result<(Value, Vec<(String, Vec<u8>)>), String> {
-    open_assets(app, device, cols, rows, start).map(|(v, a)| (v, a.into_iter().map(|a| (a.name, a.bytes)).collect()))
+    open_assets(app, device, cols, rows, start, None).map(|(v, a)| (v, a.into_iter().map(|a| (a.name, a.bytes)).collect()))
 }
 
-fn open_assets(app: &AppHandle, device: &str, cols: usize, rows: usize, start: Start) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
+fn open_assets(app: &AppHandle, device: &str, cols: usize, rows: usize, start: Start, dark: Option<bool>) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
     let whole = app.state::<ProfileStore>().snapshot();
     let doc = whole.clone();
     let rt = runtime(app);
@@ -458,8 +455,8 @@ fn open_assets(app: &AppHandle, device: &str, cols: usize, rows: usize, start: S
         // Locked to a profile that is gone.
         set_lock(device, None);
     }
-    let wire_tint = inner.atlas.contains(device).then(|| wire_ink(device));
-    let mut entry = Entry { scope, state, rev, sent: None, open: true, wire_tint, icons: HashMap::new(), preview: None, menu };
+    let wire_tint = inner.atlas.contains(device).then(|| wire_ink(device, dark));
+    let mut entry = Entry { scope, state, rev, sent: None, open: true, wire_tint, dark, icons: HashMap::new(), preview: None, menu };
     let view = entry.build(&whole, &mut inner.snap, &rt);
     let (out, assets) = wire(&mut entry, serde_json::to_value(&view).map_err(|e| e.to_string())?, true);
     entry.sent = Some(view);
@@ -480,10 +477,18 @@ pub async fn intent_raw(app: &AppHandle, device: &str, params: &Value) -> Result
 }
 
 async fn intent_assets(app: &AppHandle, device: &str, params: &Value) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
-    // Not a deck action: the device names another icon ink. Its view is sent again, the
-    // icons re-rendered in it (their ids change with the tint, so nothing stale is reused).
-    if params["intent"].as_str() == Some("set_tint") {
-        return set_tint(app, device, (params["tint"].as_str(), params["card_tint"].as_str())).map(|(v, a)| (v, a));
+    // Not a deck action: the phone turned dark or light. Its view is sent again, the icons re-rendered
+    // in the ink for it (their ids change with the ink, so nothing stale is reused).
+    match params["intent"].as_str() {
+        Some("set_appearance") => {
+            if let Some(entry) = views(app).inner.lock().unwrap().devices.get_mut(device) {
+                entry.dark = crate::appearance::named(params);
+            }
+            return in_its_ink(app, device);
+        }
+        // DEPRECATED, for the phones already out: they name an ink, which is ignored.
+        Some("set_tint") => return in_its_ink(app, device),
+        _ => {}
     }
     let intent = Intent::from_params(params)?;
     let lock_change = matches!(intent, Intent::SetLock(_));
@@ -554,16 +559,16 @@ fn resend_if_current(entry: &mut Entry, ink: Option<&(String, String)>) -> Optio
     Some(wire(entry, view, true))
 }
 
-/// DEPRECATED, kept for the phones already out: a screen does not tell the PC its ink, the PC owns it
-/// (`refresh_ink` sends every device its view again when the mode changes). What the phone names is
-/// ignored. The answer is the view the device has, rebuilt only when its ink really is another one.
-fn set_tint(app: &AppHandle, device: &str, _tint: (Option<&str>, Option<&str>)) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
+/// The answer to a phone whose mode may have changed: the view it has, rebuilt only when the ink it is due
+/// ([`wire_ink`]) really is another one.
+fn in_its_ink(app: &AppHandle, device: &str) -> Result<(Value, Vec<nervedeck_link_protocol::binary::Asset>), String> {
     {
         let views = views(app);
         let mut guard = views.inner.lock().unwrap();
         let inner = &mut *guard;
-        let ink = inner.atlas.contains(device).then(|| wire_ink(device));
+        let atlas = inner.atlas.contains(device);
         let entry = inner.devices.get_mut(device).ok_or("the deck view is not open")?;
+        let ink = atlas.then(|| wire_ink(device, entry.dark));
         if let Some((wired, assets)) = resend_if_current(entry, ink.as_ref()) {
             return Ok((json!({ "view": wired }), assets));
         }
@@ -576,7 +581,7 @@ fn set_tint(app: &AppHandle, device: &str, _tint: (Option<&str>, Option<&str>)) 
     let atlas = inner.atlas.contains(device);
     let entry = inner.devices.get_mut(device).ok_or("the deck view is not open")?;
     if atlas {
-        entry.wire_tint = Some(wire_ink(device));
+        entry.wire_tint = Some(wire_ink(device, entry.dark));
     }
     let view = entry.build(&doc, &mut inner.snap, &rt);
     entry.sent = Some(view.clone());
@@ -584,7 +589,8 @@ fn set_tint(app: &AppHandle, device: &str, _tint: (Option<&str>, Option<&str>)) 
     Ok((json!({ "view": wired }), assets))
 }
 
-/// This PC's mode changed: every open atlas device whose icons are drawn in another ink gets its view again.
+/// This PC's mode changed: every open atlas device whose icons are due another ink now gets its view again. A
+/// phone that said its own mode keeps its icons.
 pub fn refresh_ink(app: &AppHandle) {
     let Some(views) = app.try_state::<Arc<DeckViews>>() else { return };
     let doc = app.state::<ProfileStore>().snapshot();
@@ -596,7 +602,7 @@ pub fn refresh_ink(app: &AppHandle) {
         if !entry.open || !atlas.contains(device) {
             continue;
         }
-        let ink = Some(wire_ink(device));
+        let ink = Some(wire_ink(device, entry.dark));
         if entry.wire_tint == ink {
             continue;
         }
@@ -832,7 +838,7 @@ pub fn deck_preview_open(client: String, profile: String, container: Option<Stri
     let mut guard = views.inner.lock().unwrap();
     let inner = &mut *guard;
     let rev = inner.devices.remove(&key).map_or(0, |e| e.rev);
-    let mut entry = Entry { scope, state, rev, sent: None, open: true, wire_tint: None, icons: HashMap::new(), preview: Some(ink.clone()), menu: false };
+    let mut entry = Entry { scope, state, rev, sent: None, open: true, wire_tint: None, dark: None, icons: HashMap::new(), preview: Some(ink.clone()), menu: false };
     let view = entry.build(&doc, &mut inner.snap, &rt);
     let out = preview_json(&view, &ink);
     entry.sent = Some(view);
@@ -877,7 +883,7 @@ pub async fn deck_preview_art(profile: Value, container: Option<String>, app: Ap
             }
         }
         // The wire form a device gets, with every image it names, in the ink a device gets.
-        let mut entry = Entry { scope: Scope::grid(), state, rev: 1, sent: None, open: true, wire_tint: Some((KEY_INK.into(), KEY_INK.into())), icons: HashMap::new(), preview: None, menu: false };
+        let mut entry = Entry { scope: Scope::grid(), state, rev: 1, sent: None, open: true, wire_tint: Some((KEY_INK.into(), KEY_INK.into())), dark: None, icons: HashMap::new(), preview: None, menu: false };
         let (view, assets) = wire(&mut entry, serde_json::to_value(&view).map_err(|e| e.to_string())?, true);
         crate::plugin_devices::preview(&app, &plugin, &layout, view, assets.into_iter().map(|a| (a.name, a.bytes)).collect())
     })
@@ -891,7 +897,7 @@ mod tests {
 
     fn entry() -> Entry {
         let state = ViewState::open(&json!({}), None, None, None, 4, 4);
-        Entry { scope: Scope::grid(), state, rev: 0, sent: None, open: true, wire_tint: Some(("#ffffff".into(), "#ffffff".into())), icons: HashMap::new(), preview: None, menu: false }
+        Entry { scope: Scope::grid(), state, rev: 0, sent: None, open: true, wire_tint: Some(("#ffffff".into(), "#ffffff".into())), dark: None, icons: HashMap::new(), preview: None, menu: false }
     }
 
     /// A device picks among its own profiles only, from the signals' last values.
@@ -1175,7 +1181,7 @@ mod tests {
         let state = ViewState::open(doc.as_ref(), None, None, Some("a"), 4, 4);
         let sent = Some(state.view(doc.as_ref(), 1, &|_: &str| None));
         let mut inner = Inner::default();
-        inner.devices.insert("phone".into(), Entry { scope: Scope::grid(), state, rev: 1, sent, open: true, wire_tint: None, icons: HashMap::new(), preview: None, menu: false });
+        inner.devices.insert("phone".into(), Entry { scope: Scope::grid(), state, rev: 1, sent, open: true, wire_tint: None, dark: None, icons: HashMap::new(), preview: None, menu: false });
         let seen = |inner: &Inner| {
             let mut ids: Vec<String> = on_screen(inner, &doc).into_iter().collect();
             ids.sort();

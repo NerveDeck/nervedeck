@@ -3,7 +3,7 @@
 //! A client is a dumb terminal: it shows what the host sends and sends back what the user does. So
 //! the state a phone used to *ask* for is pushed instead, when it connects and whenever it changes:
 //!
-//! * `theme`: which of the phone's two built-in looks to show (this PC's mode, `appearance`) and the
+//! * `theme`: this PC's mode (`appearance`), for a phone that has none of its own and shows that look, and the
 //!   picture chosen for this phone in Devices, named by its SHA-256 and sent as an asset frame just
 //!   before the event when the phone does not keep it;
 //! * `power-info`: this PC's adapters, for Wake-on-LAN.
@@ -56,7 +56,8 @@ fn send_event(app: &AppHandle, device: &str, event: &str, payload: Value) {
 }
 
 /// The `theme` event. Always one of the two looks every phone has built in, never one that follows the
-/// phone's own setting: the icons are drawn for this PC's mode, so the keys behind them must be too.
+/// phone's own setting: a phone that shows it says no mode of its own, so its icons are drawn for this PC's
+/// and the keys behind them must be too. A phone that says its mode only takes the picture.
 fn look_of(dark: bool, background: Option<&str>) -> Value {
     let id = if dark { "nervedeck-dark" } else { "nervedeck-light" };
     json!({ "event": "theme", "payload": { "id": id, "version": null, "preset": null, "background": background } })

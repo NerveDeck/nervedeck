@@ -19,6 +19,16 @@ const icons = (view) => view.tiles.map((x) => x.icon?.id).filter(Boolean);
 const JPEG = Buffer.from("/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==", "base64");
 const JPEG_HASH = createHash("sha256").update(JPEG).digest("hex");
 
+/// A phone that is paired already, with a picture of its own and one key to show.
+function paired({ dir, write, phone }) {
+  const [key, host] = [0, 1].map(() => JSON.parse(execFileSync(phone, ["key"], { encoding: "utf8" })));
+  write("phone-key", key.private);
+  write("link-key", host.private); // the app makes one when a phone first connects
+  write("approved-clients.json", [{ id: "p1", token: "", public_key: key.public, label: "Fake phone", approved_at: "1", phone_id: "fake-phone-0001", background: JPEG_HASH }]);
+  write(`phone_backgrounds/${JPEG_HASH}.jpg`, JPEG);
+  write("deck_profiles.json", [{ id: "grid", name: "Grid", icon: "play", type: "grid", show_labels: true, slices: [writes(dir, "g0", "phone")] }]);
+}
+
 /// The menu still works: it opens and closes.
 async function opens(t) {
   t.mode("stay");
@@ -205,16 +215,10 @@ export const scenarios = {
     },
   },
 
-  /// A phone, with and without dark mode on the PC: the look it is told and its icons change together.
+  /// A phone that does not say what it shows, with and without dark mode on the PC: the look it is told and its icons
+  /// change together.
   phone: {
-    setup({ dir, write, phone }) {
-      const [key, host] = [0, 1].map(() => JSON.parse(execFileSync(phone, ["key"], { encoding: "utf8" })));
-      write("phone-key", key.private);
-      write("link-key", host.private); // the app makes one when a phone first connects
-      write("approved-clients.json", [{ id: "p1", token: "", public_key: key.public, label: "Fake phone", approved_at: "1", phone_id: "fake-phone-0001", background: JPEG_HASH }]);
-      write(`phone_backgrounds/${JPEG_HASH}.jpg`, JPEG);
-      write("deck_profiles.json", [{ id: "grid", name: "Grid", type: "grid", show_labels: true, slices: [writes(dir, "g0", "phone")] }]);
-    },
+    setup: paired,
     async steps(t) {
       await t.menu.next("attach");
       const phone = t.phone(readFileSync(join(t.home, "phone-key"), "utf8"));
@@ -236,6 +240,48 @@ export const scenarios = {
       t.system(true);
       assert.equal((await phone.next("the dark look", (e) => e.event === "theme")).payload.id, "nervedeck-dark");
       await phone.next("its deck in light ink again", (e) => e.event === "deck-view" && icons(e.payload.view ?? e.payload)[0] === icons(view)[0]);
+      phone.close();
+    },
+  },
+
+  /// A phone that says it is dark or light: its icons follow the phone and not the PC.
+  phone_mode: {
+    setup: paired,
+    async steps(t) {
+      await t.menu.next("attach");
+      const phone = t.phone(readFileSync(join(t.home, "phone-key"), "utf8"));
+      const look = async (id) => assert.equal((await phone.next(`the PC is ${id}`, (e) => e.event === "theme")).payload.id, `nervedeck-${id}`);
+      /// The deck in the answer to a command, its icons and whether the phone has the image of each.
+      const deck = async (cmd, params) => {
+        phone.send(cmd, params);
+        const { answer, error } = await phone.next(`${cmd} ${JSON.stringify(params)}`, (e) => e.answer || e.error);
+        assert.equal(error, undefined);
+        const view = answer.view ?? answer;
+        assert.ok(icons(view).length && icons(view).every((id) => phone.got.some((e) => e.asset === id)), "every image came");
+        return { rev: view.rev, icon: icons(view)[0], profile: view.profiles[0].icon.id };
+      };
+      const says = (appearance) => deck("deck_view_intent", { intent: "set_appearance", appearance });
+      const unasked = () => phone.got.filter((e) => e.event === "deck-view").length;
+      await look("dark");
+
+      const dark = await deck("deck_view_open", { cols: 4, rows: 2 });
+      const light = await deck("deck_view_open", { cols: 4, rows: 2, appearance: "light" });
+      assert.ok(light.icon !== dark.icon && light.profile !== dark.profile, "a light phone of a dark PC: other ink, on keys and profiles");
+
+      await t.system(false);
+      await look("light");
+      await t.system(true);
+      await look("dark");
+      assert.deepEqual([await says("light"), unasked()], [light, 0], "the PC's mode is not the phone's: the same view, nothing sent");
+
+      const turned = await says("dark");
+      assert.deepEqual([turned.icon, turned.profile], [dark.icon, dark.profile], "the phone turned dark");
+      await t.system(false);
+      await look("light");
+      assert.deepEqual([await says("dark"), unasked()], [turned, 0], "a dark phone of a light PC");
+
+      assert.equal((await says("purple")).icon, light.icon, "a mode nobody knows: the PC's");
+      assert.equal((await deck("deck_view_open", { cols: 4, rows: 2 })).icon, light.icon, "a new opening that says nothing: the PC's");
       phone.close();
     },
   },

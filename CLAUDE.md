@@ -130,10 +130,12 @@ animation, 20 frames max). A file whose glyph is drawn small, with room for a ti
 sent as its glyph, sized like a Lucide icon, and a plain white or black one is redrawn where it would vanish; what a
 plugin pushes as it runs keeps its own framing. Screens draw descriptors (`app/src/lib/iconImage.js`, the phone's `AtlasIcon`);
 do not add ref/format/tint logic to a consumer. New import paths go through `save_custom_icon`.
-There are no themes. A Lucide icon is drawn in white on a plugin's device (`KEY_INK`) and in the ink of this PC's mode on a
-phone (`appearance::ink`); a screen never reports or sends an ink. **Dark or light is said once**, in `appearance.rs`: the
-`appearance` setting, where "system" is what the OS says (`nervedeck_core::system_mode`, pushed, no window needed). The phone
-is told the same mode with its `theme` event, so its keys and icons match. The editor's canvas keeps its own ink.
+There are no themes. A Lucide icon is drawn in white on a plugin's device (`KEY_INK`) and on a phone in the ink for the mode the
+phone shows (`appearance::phone_ink`). The phone's mode is its own setting: it says `appearance: "dark" | "light"` with
+`deck_view_open`, and with the intent `set_appearance` when it changes. It never sends an ink. **This PC's dark or light is said
+once**, in `appearance.rs`: the `appearance` setting, where "system" is what the OS says (`nervedeck_core::system_mode`, pushed, no
+window needed). A phone that says no mode (1.0) is told this PC's with its `theme` event and gets its icons for it, so its keys and
+icons match. The editor's canvas keeps its own ink.
 The phone fetches images by id over the link's binary mode (`get_icon_assets`). The config window's chrome
 (`lib/icons.js`: picker, `Icon`, `IconWell`) still resolves refs with `get_icons_for_refs`.
 

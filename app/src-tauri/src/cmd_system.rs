@@ -605,12 +605,9 @@ pub async fn dispatch_command(
             app,
         )),
         // The deck as this PC resolves it (plans/DUMB_TERMINAL_PLAN.md, `deck_views`).
-        C::DeckViewOpen => {
-            let dim = |k: &str| nervedeck_core::deck_view::clamp_dim(p[k].as_u64().unwrap_or(4));
-            // Images a text-link device lacks cannot be sent here (it has none: `icon_atlas` needs
-            // binary mode); the binary path is `LinkBackend::command_bytes`.
-            crate::deck_views::open(&app, client_id, dim("cols"), dim("rows"), (p["tint"].as_str(), p["card_tint"].as_str())).map(|(v, _)| v)
-        }
+        // Images a text-link device lacks cannot be sent here (it has none: `icon_atlas` needs
+        // binary mode); the binary path is `LinkBackend::command_bytes`.
+        C::DeckViewOpen => crate::deck_views::open(&app, client_id, &p).map(|(v, _)| v),
         C::DeckViewIntent => crate::deck_views::intent(&app, client_id, &p).await.map(|(v, _)| v),
     }
 }
