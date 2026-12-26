@@ -27,6 +27,7 @@ use crate::plugins::PluginManager;
 use crate::ProfileStore;
 
 /// Openings without a shortcut of ours: a compositor's keybinding (`overlay_socket.rs`) and the control API.
+/// They always mean the same, whatever shortcuts there are.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const FROM_COMMAND: u16 = u16::MAX;
 const FROM_API: u16 = u16::MAX - 1;
@@ -270,8 +271,9 @@ impl Menu {
         let mut armed = self.armed.lock().unwrap();
         if *armed != now {
             log::debug!("Menu shortcuts: {now:?}");
-            // A shortcut's id is its place, so the release of a held one would be another's.
-            self.sessions.dismiss();
+            // A shortcut's id is its place, so the release of a held one would be another's. (A menu that was
+            // opened without one stays: the shortcuts are armed a moment after its plugin has attached.)
+            self.sessions.dismiss_opened_by(|id| id < FROM_API);
             self.input.set_triggers(now.iter().enumerate().map(|(id, a)| (id as u16, a.inputs.clone())).collect());
             *armed = now;
         }

@@ -195,6 +195,14 @@ impl<H: Host> Sessions<H> {
         self.end(self.state.lock().unwrap(), true);
     }
 
+    /// Close what a trigger `whose` holds for has opened. Its id is about to mean another shortcut.
+    pub fn dismiss_opened_by(&self, whose: impl Fn(u16) -> bool) {
+        let state = self.state.lock().unwrap();
+        if state.now.as_ref().is_some_and(|s| whose(s.trigger.id)) {
+            self.end(state, true);
+        }
+    }
+
     /// Close what is open on `device`: it was switched off.
     pub fn dismiss_device(&self, device: &str) {
         let state = self.state.lock().unwrap();
@@ -512,6 +520,22 @@ mod tests {
         s.open("menu", next).unwrap();
         s.opened("menu", next, "tools").unwrap();
         s.opened("menu", next, "tools").unwrap();
+    }
+
+    #[test]
+    fn new_shortcuts_close_only_what_a_shortcut_opened() {
+        let s = sessions();
+        let id = s.summon_open(TOGGLE);
+        s.dismiss_opened_by(|id| id != TOGGLE.id);
+        assert!(s.is_active());
+        s.dismiss_opened_by(|id| id == TOGGLE.id);
+        s.is_over();
+        assert_eq!(s.events(), ["summon", "dismiss"]);
+        s.closed("menu", id);
+        // Summoned, and not open yet: the plugin that has just attached.
+        let id = s.summon(HOLD);
+        s.dismiss_opened_by(|id| id != HOLD.id);
+        assert!(s.open("menu", id).unwrap().first);
     }
 
     #[test]
