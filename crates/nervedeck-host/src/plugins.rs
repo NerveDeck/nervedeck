@@ -11,7 +11,7 @@
 //! `crashed` and left alone until the user restarts it.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -501,23 +501,6 @@ fn resolve_executable(plugin_dir: &str, exe: &str) -> PathBuf {
     } else {
         PathBuf::from(exe)
     }
-}
-
-/// Resolve a plugin-relative path safely under the plugin directory.
-pub fn safe_join_plugin_path(plugin_dir: &str, relative: &str) -> Option<PathBuf> {
-    let mut out = PathBuf::from(plugin_dir);
-    let rel = Path::new(relative);
-    if rel.is_absolute() {
-        return None;
-    }
-    for part in rel.components() {
-        match part {
-            Component::Normal(seg) => out.push(seg),
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
-        }
-    }
-    Some(out)
 }
 
 /// A Job Object with KILL_ON_JOB_CLOSE: its handle is never closed, so when

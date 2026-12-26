@@ -13,6 +13,7 @@
 //! renders those itself.
 
 use super::*;
+use nervedeck_api::IconImage;
 
 include!(concat!(env!("OUT_DIR"), "/lucide_icons.rs"));
 
@@ -151,27 +152,35 @@ fn percent_encode(segment: &str) -> String {
     out
 }
 
-/// Answer a `nervedeck-icon:` request: `/<icon value>[?ink=<hex>]`. Only images inside the
-/// icons folder are served (the same check as stored values); `ink` recolours a
-/// single-colour SVG, and redraws a white glyph on a light surface or a black one on a dark one
+/// The picture behind an icon: `~/<id>` (`.png` or not) for one the pipeline rendered, else an icon value.
+pub fn get_icon_image(icon: &str, ink: Option<&str>) -> Result<IconImage, String> {
+    use base64::Engine as _;
+    let image = |bytes: &[u8], mime: &str, forever| IconImage { mime: mime.into(), base64: base64::engine::general_purpose::STANDARD.encode(bytes), forever };
+    if let Some(id) = icon.strip_prefix("~/") {
+        let png = crate::icon_assets::png_for(id.trim_end_matches(".png")).ok_or("no such icon")?;
+        return Ok(image(&png, "image/png", true));
+    }
+    // A file can be replaced in place (an app's icon that is read again).
+    let (bytes, mime) = crate::blocking(|| icon_file(icon, ink))?;
+    Ok(image(&bytes, mime, false))
+}
+
+/// An icon value's file. Only images inside the icons folder are served (the same check as stored values);
+/// `ink` recolours a single-colour SVG, and redraws a white glyph on a light surface or a black one on a dark one
 /// (`nervedeck_icons::keep_visible`). Key art comes back as its glyph, as every screen draws it.
-pub fn icon_response(value: &str, query: Option<&str>) -> Result<(Vec<u8>, &'static str), u16> {
-    let path = custom_icon_path(value).ok_or(400u16)?;
-    let ext = image_ext(value).ok_or(400u16)?;
-    let mut bytes = std::fs::read(&path).map_err(|_| 404u16)?;
-    let ink = query
-        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("ink=")))
-        .map(|h| format!("#{h}"))
-        .filter(|c| is_hex_color(c));
-    if let Some(ink) = ink {
+fn icon_file(value: &str, ink: Option<&str>) -> Result<(Vec<u8>, &'static str), String> {
+    let path = custom_icon_path(value).ok_or("not an icon")?;
+    let ext = image_ext(value).ok_or("not an image")?;
+    let mut bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    if let Some(ink) = ink.filter(|c| is_hex_color(c)) {
         let small = bytes.len() <= crate::icon_assets::MAX_DATA_BYTES;
-        if let Some(mut atlas) = small.then(|| nervedeck_icons::key_art_glyph(&bytes, ext == "svg", Some(&ink))).flatten() {
-            nervedeck_icons::keep_visible(&mut atlas, &ink);
+        if let Some(mut atlas) = small.then(|| nervedeck_icons::key_art_glyph(&bytes, ext == "svg", Some(ink))).flatten() {
+            nervedeck_icons::keep_visible(&mut atlas, ink);
             return Ok((atlas.encode_png(), "image/png"));
         }
         let drawn = if ext == "svg" {
             if let Ok(svg) = String::from_utf8(bytes.clone()) {
-                bytes = svg.replace("currentColor", &ink).into_bytes();
+                bytes = svg.replace("currentColor", ink).into_bytes();
             }
             std::str::from_utf8(&bytes).ok().and_then(|svg| nervedeck_icons::render_svg(svg, None, CHROME_PX).ok())
         } else if ext == "png" && small {
@@ -180,7 +189,7 @@ pub fn icon_response(value: &str, query: Option<&str>) -> Result<(Vec<u8>, &'sta
             None
         };
         if let Some(mut atlas) = drawn {
-            if nervedeck_icons::keep_visible(&mut atlas, &ink) {
+            if nervedeck_icons::keep_visible(&mut atlas, ink) {
                 return Ok((atlas.encode_png(), "image/png"));
             }
         }
@@ -773,8 +782,8 @@ mod tests {
     fn icon_urls_encode_paths_and_name_the_ink() {
         assert_eq!(icon_url("imports/discord/mute.svg", true), format!("{ICON_ORIGIN}/imports/discord/mute.svg?ink=f5f5f5"));
         assert_eq!(icon_url("imports/my logo.png", false), format!("{ICON_ORIGIN}/imports/my%20logo.png?ink=111111"));
-        assert_eq!(icon_response("../x.png", None), Err(400));
-        assert_eq!(icon_response("imports/missing-icon-for-test.png", None), Err(404));
+        assert_eq!(get_icon_image("../x.png", None), Err("not an icon".into()));
+        assert!(get_icon_image("imports/missing-icon-for-test.png", None).is_err() && get_icon_image("~/nothing.png", None).is_err());
     }
 
     #[test]

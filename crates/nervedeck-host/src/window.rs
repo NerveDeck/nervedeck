@@ -1,0 +1,224 @@
+//! The window is a process of its own: this same program, started with `--window`. Closed, all its memory
+//! is back; when it crashes, the engine goes on. They talk over the pipes made for it here
+//! (`nervedeck_api::pipe`), which no other program can connect to.
+
+use std::io::Read;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use nervedeck_api::pipe::{self, ToEngine, ToWindow};
+
+use crate::host::Host;
+use crate::requests::{self, Answer};
+
+/// Never log while `0` is locked: a log line can be an event for the window.
+#[derive(Default)]
+pub struct Window(Mutex<Option<Open>>);
+
+struct Open {
+    process: Child,
+    /// A thread of its own writes these, so a window that hangs never holds up the engine.
+    to: Sender<ToWindow>,
+    /// Asked to come forward and hasn't yet. If it was just closing, a new one is started.
+    wanted: bool,
+}
+
+/// How long a window may take to close before it is ended.
+const CLOSING: Duration = Duration::from_secs(2);
+
+impl Window {
+    pub fn pid(&self) -> Option<u32> {
+        self.0.lock().unwrap().as_ref().map(|open| open.process.id())
+    }
+
+    /// `false`: no window is open.
+    pub fn send(&self, message: ToWindow) -> bool {
+        self.0.lock().unwrap().as_ref().is_some_and(|open| open.to.send(message).is_ok())
+    }
+
+    /// Close it and wait until its process is gone.
+    pub fn close(&self) {
+        let Some(Open { mut process, to, .. }) = self.0.lock().unwrap().take() else { return };
+        let _ = to.send(ToWindow::Close);
+        let end = Instant::now() + CLOSING;
+        while Instant::now() < end {
+            if !matches!(process.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = process.kill();
+        let _ = process.wait();
+        log::warn!("The window did not close by itself");
+    }
+}
+
+impl Host {
+    /// Open the window, or bring it to the front.
+    pub fn show_window(&self) {
+        let failed = {
+            let mut slot = self.window.0.lock().unwrap();
+            match slot.as_mut() {
+                Some(open) => {
+                    open.wanted = true;
+                    allow_focus(open.process.id());
+                    let _ = open.to.send(ToWindow::Show);
+                    None
+                }
+                None => program().and_then(|program| start(self, Command::new(program).arg("--window"))).map(|open| *slot = Some(open)).err(),
+            }
+        };
+        if let Some(e) = failed {
+            log::error!("The window could not be started: {e}");
+        }
+    }
+}
+
+/// This program. An update may have replaced its file while it runs; the window must be the same version.
+fn program() -> std::io::Result<PathBuf> {
+    let path = std::env::current_exe()?;
+    Ok(if cfg!(target_os = "linux") && !path.exists() { "/proc/self/exe".into() } else { path })
+}
+
+fn start(host: &Host, program: &mut Command) -> std::io::Result<Open> {
+    let mut process = program.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+    let id = process.id();
+    allow_focus(id);
+    // Ours is never "the app in front".
+    nervedeck_os::window::exclude_pid(id);
+    let (mut pipe, mut from) = (process.stdin.take().expect("piped"), process.stdout.take().expect("piped"));
+    let (to, messages) = channel();
+    std::thread::Builder::new().name("nervedeck-to-window".into()).spawn(move || {
+        for message in messages {
+            // The end of the pipe is what closes a window that is slow to hear `Close`.
+            if pipe::write(&mut pipe, &message).is_err() || matches!(message, ToWindow::Close) {
+                return;
+            }
+        }
+    })?;
+    let (host, answers) = (host.clone(), to.clone());
+    std::thread::Builder::new().name("nervedeck-window".into()).spawn(move || {
+        let understood = serve(&host, &mut from, &answers);
+        gone(&host, id, understood);
+    })?;
+    Ok(Open { process, to, wanted: false })
+}
+
+/// Answer the window until it is gone. `false`: it said something that makes no sense.
+fn serve(host: &Host, from: &mut impl Read, to: &Sender<ToWindow>) -> bool {
+    loop {
+        match pipe::read(from) {
+            Ok(Some(ToEngine::Ask { number, request })) => match requests::answer(host.clone(), request) {
+                Answer::Now(outcome) => drop(to.send(ToWindow::Answer { number, outcome })),
+                Answer::Later(work) => {
+                    let to = to.clone();
+                    crate::runtime::spawn(async move { to.send(ToWindow::Answer { number, outcome: work.await }) });
+                }
+            },
+            Ok(Some(ToEngine::Shown)) => {
+                if let Some(open) = host.window.0.lock().unwrap().as_mut() {
+                    open.wanted = false;
+                }
+            }
+            Ok(Some(ToEngine::Log { level, target, message })) => log::log!(target: target.as_str(), level, "{message}"),
+            Ok(None) => return true,
+            Err(e) => {
+                log::error!("The window said something the engine doesn't understand: {e}");
+                return false;
+            }
+        }
+    }
+}
+
+fn gone(host: &Host, id: u32, understood: bool) {
+    let open = {
+        let mut slot = host.window.0.lock().unwrap();
+        // Not there any more when the engine closed it.
+        if slot.as_ref().is_some_and(|open| open.process.id() == id) { slot.take() } else { None }
+    };
+    nervedeck_os::window::include_pid(id);
+    crate::deck_views::close_editors(host);
+    let Some(mut open) = open else { return };
+    if !understood {
+        let _ = open.process.kill();
+    }
+    match open.process.wait() {
+        Ok(status) if status.success() => log::debug!("The window was closed"),
+        Ok(status) => log::error!("The window ended by itself ({status})"),
+        Err(e) => log::error!("The window ended by itself ({e})"),
+    }
+    if open.wanted {
+        host.show_window();
+    }
+}
+
+/// Windows lets a program come to the front only if the one in front allows it.
+#[cfg(windows)]
+fn allow_focus(id: u32) {
+    // SAFETY: takes a number and touches nothing of ours.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(id) };
+}
+
+#[cfg(not(windows))]
+fn allow_focus(_id: u32) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nervedeck_api::Request;
+
+    #[test]
+    fn the_window_is_answered_until_it_is_gone() {
+        let host = Host::new("1.2.3".into());
+        let mut said = Vec::new();
+        let ask = |number, request| ToEngine::Ask { number, request };
+        for message in [
+            ask(1, Request::ImportUrlIcon { url: "not an address".into() }),
+            ask(2, Request::CheckMatchPattern { pattern: "/(/".into() }),
+            ask(3, Request::GetProfileTypes {}),
+        ] {
+            pipe::write(&mut said, &message).unwrap();
+        }
+        let (to, answers) = channel();
+        assert!(serve(&host, &mut said.as_slice(), &to), "it ended like a closed window does");
+        drop(to);
+        let mut answers: Vec<_> = answers
+            .into_iter()
+            .map(|message| match message {
+                ToWindow::Answer { number, outcome } => (number, outcome),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        let at = |n: u64, answers: &[(u64, nervedeck_api::Outcome)]| answers.iter().position(|(number, _)| *number == n).unwrap();
+        assert!(at(2, &answers) < at(3, &answers), "what needs no waiting is answered in the order it was asked");
+        answers.sort_by_key(|(number, _)| *number);
+        assert!(answers[0].1.is_err() && answers[1].1.as_ref().unwrap().is_string() && answers[2].1.as_ref().unwrap().is_array());
+        assert!(!serve(&host, &mut [3, 0, 0, 0, 1, 2, 3].as_slice(), &channel().0), "no sense in that");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn closing_waits_until_the_process_is_gone() {
+        let host = Host::new("1.2.3".into());
+        // Hears nothing we say, and ends with the pipe.
+        let open = start(&host, Command::new("sh").args(["-c", "cat > /dev/null"])).unwrap();
+        let id = open.process.id();
+        *host.window.0.lock().unwrap() = Some(open);
+        assert!(host.window.send(ToWindow::Show) && host.window.pid() == Some(id));
+        let start = Instant::now();
+        host.window.close();
+        assert!(start.elapsed() < CLOSING, "it had to be ended");
+        // SAFETY: signal 0 only asks whether the process is there.
+        assert!(host.window.pid().is_none() && unsafe { libc::kill(id as i32, 0) } != 0);
+    }
+
+    #[test]
+    fn without_a_window_nothing_is_sent_and_nothing_waits() {
+        let host = Host::new("1.2.3".into());
+        assert!(!host.window.send(ToWindow::Show));
+        host.window.close();
+    }
+}

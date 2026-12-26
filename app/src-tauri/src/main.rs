@@ -10,5 +10,8 @@ fn main() {
     if let Some(code) = nervedeck_host::forward_overlay_command() {
         std::process::exit(code);
     }
+    if std::env::args().nth(1).as_deref() == Some("--window") {
+        return nervedeck_app_lib::run_window();
+    }
     nervedeck_app_lib::run()
 }

@@ -3,22 +3,11 @@
 use std::future::Future;
 
 use futures_util::future::BoxFuture;
-use nervedeck_api::Request;
+use nervedeck_api::{Outcome, Request};
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::host::Host;
 use crate::{app_log, cmd_actions, cmd_config, cmd_icon_packs, cmd_icons, cmd_plugins, cmd_profiles, cmd_system, companion_state, deck_views, icon_assets, signals, terms, updates};
-
-pub type Outcome = Result<Value, String>;
-
-/// Ask, and wait for the answer.
-pub async fn ask(host: Host, request: Request) -> Outcome {
-    match answer(host, request) {
-        Answer::Now(outcome) => outcome,
-        Answer::Later(work) => work.await,
-    }
-}
 
 pub enum Answer {
     /// Already done. These run one after the other: a save never overtakes the one before it.
@@ -100,6 +89,7 @@ pub fn answer(host: Host, request: Request) -> Answer {
 
         ResolveIcons { refs, tint, px } => now(Ok(icon_assets::resolve_icons(refs, tint, px))),
         GetIconsForRefs { refs, theme, urls } => now(cmd_icons::get_icons_for_refs(refs, theme, urls)),
+        GetIconImage { icon, ink } => later(async move { cmd_icons::get_icon_image(&icon, ink.as_deref()) }),
         ListIcons {} => now(cmd_icons::list_icons()),
         ListIconPacks {} => now(Ok(cmd_icon_packs::list_packs())),
         InstallIconPack { path } => later(async move { cmd_icon_packs::install_icon_pack(path) }),

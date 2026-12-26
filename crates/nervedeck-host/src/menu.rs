@@ -45,9 +45,10 @@ pub struct Over {
 }
 
 impl Over {
-    fn now() -> Over {
+    fn now(app: &Host) -> Over {
         let front = nervedeck_os::window::foreground();
-        let app = front.clone().filter(|w| w.pid != std::process::id()).or_else(nervedeck_os::window::target);
+        let ours = app.window.pid();
+        let app = front.clone().filter(|w| Some(w.pid) != ours).or_else(nervedeck_os::window::target);
         Over { app, front: front.map(|w| w.id) }
     }
 }
@@ -292,7 +293,7 @@ impl Menu {
             return;
         }
         // Over an open menu, the window in front may be the menu's.
-        let over = self.sessions.over().unwrap_or_else(Over::now);
+        let over = self.sessions.over().unwrap_or_else(|| Over::now(app));
         self.sessions.press(trigger, device, profile, over);
     }
 

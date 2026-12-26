@@ -64,22 +64,39 @@ export const scenarios = {
     },
   },
 
-  /// Starting the app a second time opens the window of the one that runs, and its page gets its data.
+  /// Starting the app a second time opens the window of the one that runs, and its page gets its data. The
+  /// window is a process of its own: the app outlives its crash and opens another.
   window: {
     async steps(t) {
       await t.menu.next("attach");
       // A debug build takes its page from here (`devUrl`).
       spawn("python3", ["-m", "http.server", "3000", "-d", join(import.meta.dirname, "../../app/dist")], { stdio: "ignore" });
-      t.open();
       // Until it shows something and has stopped changing.
       let before;
-      await t.until("a window with something in it", () => {
+      const shows = () => t.until("a window with something in it", () => {
         t.picture("window");
         const now = execFileSync("python3", ["-c", `from PIL import Image; i = Image.open("${t.E2E}/window.png").convert("RGB"); print(len(i.getcolors(1 << 24)), hash(i.tobytes()))`], { encoding: "utf8", env: { ...process.env, PYTHONHASHSEED: "0" } });
         const still = now === before;
         before = now;
         return still && Number(now.split(" ")[0]) > 1000;
       }, 20_000);
+      assert.deepEqual(t.windows(), [], "started hidden");
+      t.open();
+      await shows();
+      const [first, ...more] = t.windows();
+      assert.deepEqual(more, []);
+      t.open();
+      await t.sleep(500);
+      assert.deepEqual(t.windows(), [first], "the one that is open comes to the front");
+
+      process.kill(first, "SIGKILL");
+      await t.until("the app to notice", () => t.log().includes("The window ended by itself"));
+      t.picture("closed");
+      await opens(t);
+      t.open();
+      await shows();
+      assert.notEqual(t.windows()[0], first);
+      assert.equal(t.log().match(/nervedeck_app_lib::window\] The window starts/g).length, 2, "its log lines are in the app's log");
       assert.ok(!/ (ERROR|WARN) +ui/.test(t.log()), "the page complained");
     },
   },

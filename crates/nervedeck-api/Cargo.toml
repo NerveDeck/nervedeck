@@ -9,3 +9,10 @@ description = "What the window asks the engine, and what the engine tells the wi
 [dependencies]
 serde       = { workspace = true }
 serde_json  = { workspace = true }
+log         = { workspace = true, features = ["serde"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console"] }

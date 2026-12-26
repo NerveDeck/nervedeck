@@ -84,6 +84,8 @@ const t = {
   menu: device("radial"), deck: device("deck"), dial: device("dial"),
   mode: (m) => writeFileSync(`${E2E}/mode`, m),
   open: () => execFileSync(app, []),
+  /// The process ids of the app's windows.
+  windows: () => execFileSync("sh", ["-c", `pgrep -f -- '^${app} --window$' || true`], { encoding: "utf8" }).split("\n").filter(Boolean).map(Number),
   /// `nervedeck-app --overlay…`, as a compositor's keybinding runs it.
   overlay: (...args) => execFileSync(app, args.length ? args : ["--overlay"]),
   mcp(tool, args = {}) {
@@ -103,6 +105,9 @@ try {
   await scenarios[process.argv[2]].steps(t);
   if (left !== null) throw new Error(`the app ended by itself (${left})`);
   if (/panicked at/.test(t.log())) throw new Error("something panicked in the app");
+  // Ended without a word, as by a crash.
+  host.kill("SIGKILL");
+  await until("the app's window to go with it", () => left !== null && t.windows().length === 0, 3000);
   console.log("PASSED");
 } catch (e) {
   if (scenarios[process.argv[2]].real) t.picture("failed");

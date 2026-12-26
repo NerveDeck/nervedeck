@@ -112,7 +112,7 @@ NerveDeck/
 │   │   ├── web/            # WebApp (browser remote)
 │   │   ├── lib/            # wheel/deck renderers, actions, icons, tauri bridge
 │   │   └── locales/        # en.js (all UI strings)
-│   └── src-tauri/          # The window, the tray icon and packaging (Tauri)
+│   └── src-tauri/          # The program: the engine with its tray icon, the window (a second process), packaging (Tauri)
 ├── crates/
 │   ├── nervedeck-host/        # The engine: profiles, plugins, phones, devices, menus
 │   ├── nervedeck-api/         # What the window asks the engine and what it is told

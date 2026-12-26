@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use nervedeck_api::pipe::ToWindow;
 use nervedeck_api::Event;
 
 use crate::companion_hub::Hub;
@@ -15,6 +16,7 @@ use crate::plugin_host::{PluginHost, StateCache};
 use crate::plugins::PluginManager;
 use crate::updates::UpdateState;
 use crate::web_clients::WebClients;
+use crate::window::Window;
 use crate::{GatewayState, ProfileDoc};
 
 /// The engine's shared parts. Copied like a pointer.
@@ -44,6 +46,7 @@ pub struct Parts {
     pub devices: PluginDevices,
     pub gateway: GatewayState,
     pub updates: UpdateState,
+    pub window: Window,
 
     // Only there once they were started, and some never are.
     pub signals: OnceLock<nervedeck_events::Bus>,
@@ -53,12 +56,8 @@ pub struct Parts {
     shell: OnceLock<Box<dyn Shell>>,
 }
 
-/// What the engine needs from whatever shows its window.
+/// The program around the engine.
 pub trait Shell: Send + Sync {
-    /// Lost when no window is open.
-    fn send(&self, event: Event);
-    /// A plugin's settings page in a window of its own.
-    fn open_page(&self, id: &str, title: &str, url: &str) -> Result<(), String>;
     /// Windows and macOS update by quitting, Linux and macOS by a restart.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     fn quit(&self);
@@ -80,6 +79,7 @@ impl Host {
             devices: Default::default(),
             gateway: Default::default(),
             updates: Default::default(),
+            window: Default::default(),
             signals: OnceLock::new(),
             menu: OnceLock::new(),
             hub: OnceLock::new(),
@@ -97,9 +97,9 @@ impl Host {
         self.shell.get().expect("set at start").as_ref()
     }
 
-    /// Tell our window and nobody else. What local programs may hear goes through
+    /// Tell our window and nobody else; lost when none is open. What local programs may hear goes through
     /// `plugin_host::emit_plugin_event`.
     pub fn to_window(&self, event: Event) {
-        self.shell().send(event);
+        self.window.send(ToWindow::Event(event));
     }
 }

@@ -23,6 +23,7 @@ use std::time::Duration;
 use nervedeck_core::sd_manifest::{action_map, feedback_percent, feedback_text, feedback_title, ActionInfo};
 use nervedeck_core::plugin::Manifest;
 use log::{info, warn};
+use nervedeck_api::pipe::ToWindow;
 use serde_json::{json, Value};
 use crate::host::Host;
 
@@ -238,7 +239,8 @@ enum Ctrl {
 /// for; without them the page opens for the plugin as a whole (a stand-in action, no tile).
 pub fn open_settings(app: &Host, plugin: &str, action_id: Option<&str>, instance_id: Option<&str>) -> Result<(), String> {
     let page = settings_page(app, plugin, action_id, instance_id)?;
-    app.shell().open_page(&format!("oa-pi-{}", &page.token[..8]), &format!("{} — settings", page.name), &page.url)
+    let page = ToWindow::OpenPage { id: format!("oa-pi-{}", &page.token[..8]), title: format!("{} — settings", page.name), url: page.url };
+    app.window.send(page).then_some(()).ok_or_else(|| "no window is open".into())
 }
 
 pub struct SettingsPage {

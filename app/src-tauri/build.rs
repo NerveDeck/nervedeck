@@ -1,5 +1,5 @@
 // Every app command gets an `allow-<command>` permission; windows may only call
-// the commands their capability lists (capabilities/*.json). A test in src/shell.rs
+// the commands their capability lists (capabilities/*.json). A test in src/window.rs
 // compares both with what the page calls.
 const COMMANDS: &[&str] = &[
     "get_settings",

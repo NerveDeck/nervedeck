@@ -6,7 +6,12 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod client;
 pub mod files;
+pub mod pipe;
+
+/// What a request comes back with: the answer, or an error text for the user.
+pub type Outcome = Result<Value, String>;
 
 /// One question or order. As JSON: `{ "name": "get_deck_profile", "args": { "id": "…" } }`, the argument
 /// names in camelCase; one that may be missing is an `Option`. The answer is JSON too, or an error text.
@@ -112,6 +117,9 @@ pub enum Request {
     ResolveIcons { refs: Vec<String>, tint: Option<String>, px: Option<u32> },
     /// `{ ref: data URI }` for a `theme`, as JSON text.
     GetIconsForRefs { refs: Vec<String>, theme: Option<String>, urls: Option<bool> },
+    /// The picture behind an icon ([`IconImage`]): `~/<id>` for one that [`Request::ResolveIcons`] named, else
+    /// an icon value. `ink` (`#rrggbb`) recolours it for the screen it is on.
+    GetIconImage { icon: String, ink: Option<String> },
     /// Every icon one can pick, as JSON text.
     ListIcons {},
     ListIconPacks {},
@@ -177,6 +185,14 @@ pub enum Request {
     OpenLogsFolder {},
     /// A web or mail address in the user's own app for it.
     OpenExternal { url: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IconImage {
+    pub mime: String,
+    pub base64: String,
+    /// It never changes, so it may be kept.
+    pub forever: bool,
 }
 
 /// What happened, for a window that is open. As JSON: `{ "event": "plugin-connected", "payload": … }`.

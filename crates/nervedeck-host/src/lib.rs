@@ -1,4 +1,5 @@
-//! NerveDeck's engine: everything that runs without a window. What shows one is a [`Shell`] (`app/src-tauri`).
+//! NerveDeck's engine: everything that runs without a window. The window is a process of its own (`window.rs`);
+//! the program around the two is `app/src-tauri`.
 //!
 //! The backend does a handful of narrow jobs:
 //!   1. Action executor   — runs what a press of a key holds, native (built-in fast path) or a plugin's.
@@ -57,6 +58,7 @@ mod noise_link;
 mod mdns;
 mod reach;
 mod wake;
+mod window;
 mod web_clients;
 mod plugin_host;
 mod cmd_actions;
@@ -67,12 +69,6 @@ mod cmd_profiles;
 mod cmd_system;
 
 pub use host::{Host, Shell};
-pub use requests::{answer, ask, Answer, Outcome};
-// What the page loads by address, and what its window tells us.
-pub use cmd_icons::icon_response;
-pub use deck_views::close_editors;
-pub use icon_assets::png_for;
-pub use plugins::safe_join_plugin_path;
 pub use runtime::handle as runtime;
 pub use updates::on_exit;
 
