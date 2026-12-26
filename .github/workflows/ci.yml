@@ -186,23 +186,28 @@ jobs:
           cd ../nervedeck-plugins
           cargo build --release -p radial
           python scripts/package.py radial target/release/radial.exe
+      - name: Put the download together
+        run: |
+          mkdir download
+          cp target/release/nervedeck-app.exe ../nervedeck-plugins/radial/dist/com.nervedeck.radial.ndplugin download/
+          cp scripts/e2e/try-on-windows/* download/
+      # What is tried is what is downloaded, unpacked from its package.
       - name: Try it
+        id: try
         timeout-minutes: 5
-        run: node scripts/e2e/try-out.mjs target/release/nervedeck-app.exe ../nervedeck-plugins/radial/dist/com.nervedeck.radial.sdPlugin try-out
+        run: |
+          python -m zipfile -e download/com.nervedeck.radial.ndplugin unpacked
+          node scripts/e2e/try-out.mjs download/nervedeck-app.exe unpacked/com.nervedeck.radial.sdPlugin try-out
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && steps.try.outcome != 'skipped'
         with:
           name: menu-try-out
           retention-days: 3
           path: |
             try-out/*.png
             try-out/*.log
-      - name: Put the download together
-        run: |
-          mkdir download
-          cp target/release/nervedeck-app.exe ../nervedeck-plugins/radial/dist/com.nervedeck.radial.ndplugin download/
-          cp scripts/e2e/try-on-windows/* download/
       - uses: actions/upload-artifact@v7
+        if: always() && steps.try.outcome != 'skipped'
         with:
           name: nervedeck-menu-Windows
           retention-days: 3
