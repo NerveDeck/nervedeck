@@ -295,6 +295,37 @@ impl PluginManager {
         }
     }
 
+    /// The loader wrote that process `gen` of `id` needs a library this system does not have. Starting it
+    /// again can't help, so say what is missing. The message can also be about a program the plugin
+    /// started: then the plugin itself is still running and is left alone.
+    pub fn on_missing_library(&self, id: &str, gen: u64, library: &str) {
+        // The loader ends the process right after its message, with 127.
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            {
+                let mut running = self.running.lock().unwrap();
+                let Some(proc) = running.get_mut(id).filter(|r| r.gen == gen) else { return };
+                match proc.child.try_wait() {
+                    Ok(Some(status)) if status.code() == Some(127) => {
+                        running.remove(id);
+                        break;
+                    }
+                    Ok(None) if Instant::now() < deadline => {}
+                    _ => return,
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.crashed.lock().unwrap().insert(id.to_string());
+        log::error!("Plugin '{id}' can't start: {library} is not installed");
+        let app = self.app();
+        let name = self.lookup(id).map(|(m, _)| m.name).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string());
+        let message = format!("{name} can't start: it needs {library}, which is not installed. Install it, then start the plugin again.");
+        plugin_host::report_error_on_all(app, id, &message);
+        plugin_host::notify(app, "error", id, message, Some("restart"));
+        plugin_host::bus_emit(app, "plugin-catalog-changed", serde_json::Value::Null);
+    }
+
     /// The plugin that owns a catalog action id (first match).
     pub fn plugin_for_action(&self, action_id: &str) -> Option<String> {
         let guard = self.catalog.lock().unwrap();

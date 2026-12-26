@@ -184,7 +184,7 @@ pub fn spawn(app: &AppHandle, id: &str, manifest: &Manifest, dir: &str, data_dir
             return Err(format!("spawn '{id}': {e}{hint}"));
         }
     };
-    crate::plugin_host::attach(app, id, &mut child, data_dir);
+    crate::plugin_host::attach(app, id, gen, &mut child, data_dir);
     // A plugin that never registers must not leave its bridge behind, and is a plugin that exited.
     let (t, app, id) = (tok, app.clone(), id.to_string());
     std::thread::spawn(move || {

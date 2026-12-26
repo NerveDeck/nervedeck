@@ -437,15 +437,21 @@ pub fn report_error_on_all(app: &AppHandle, plugin: &str, message: &str) {
 
 /// A freshly spawned plugin process: remember its pid and append its stdout and stderr (only
 /// logs, the contract runs over the WebSocket) to the plugin's `log.txt`.
-pub fn attach(app: &AppHandle, plugin: &str, child: &mut Child, data_dir: &Path) {
+pub fn attach(app: &AppHandle, plugin: &str, gen: u64, child: &mut Child, data_dir: &Path) {
     app.state::<Arc<PluginHost>>().pids.lock().unwrap().insert(plugin.to_string(), child.id());
     let log_path = data_dir.join("log.txt");
     if let Some(stderr) = child.stderr.take() {
-        let path = log_path.clone();
-        spawn_named(format!("plugin-{plugin}-err"), SMALL_STACK, move || pump_log(stderr, &path));
+        let (path, app, id) = (log_path.clone(), app.clone(), plugin.to_string());
+        spawn_named(format!("plugin-{plugin}-err"), SMALL_STACK, move || {
+            pump_log(stderr, &path, |line| {
+                if let Some(library) = missing_library(line) {
+                    app.state::<Arc<PluginManager>>().on_missing_library(&id, gen, library);
+                }
+            })
+        });
     }
     if let Some(stdout) = child.stdout.take() {
-        spawn_named(format!("plugin-{plugin}-log"), SMALL_STACK, move || pump_log(stdout, &log_path));
+        spawn_named(format!("plugin-{plugin}-log"), SMALL_STACK, move || pump_log(stdout, &log_path, |_| {}));
     }
 }
 
@@ -479,8 +485,14 @@ fn spawn_named(name: String, stack: usize, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// The library a program can't start without, from what Linux's loader writes about it.
+fn missing_library(line: &str) -> Option<&str> {
+    let (_, rest) = line.split_once(": error while loading shared libraries: ")?;
+    rest.split_once(": cannot open shared object file").map(|(library, _)| library)
+}
+
 /// Append a plugin's stderr to `log.txt`, rotating to `log.1.txt` at 1 MiB.
-fn pump_log(stderr: impl Read, path: &Path) {
+fn pump_log(stderr: impl Read, path: &Path, seen: impl Fn(&str)) {
     let rotated: PathBuf = path.with_file_name("log.1.txt");
     let open = || std::fs::OpenOptions::new().create(true).append(true).open(path);
     let Ok(mut file) = open() else { return };
@@ -493,6 +505,7 @@ fn pump_log(stderr: impl Read, path: &Path) {
             file = f;
         }
         let _ = writeln!(file, "{line}");
+        seen(&line);
     }
 }
 
@@ -575,6 +588,14 @@ mod tests {
         assert!(!host.expire_queued("p", "r1"), "a flushed press is no longer queued");
         assert!(host.send_press("p", press("i4"), "r4".into()));
         assert_eq!(rx.try_recv().unwrap(), press("i4"));
+    }
+
+    #[test]
+    fn the_loaders_message_names_the_missing_library() {
+        let line = "/home/me/plugins/bin/radial-linux: error while loading shared libraries: libwebkit2gtk-4.1.so.0: cannot open shared object file: No such file or directory";
+        assert_eq!(missing_library(line), Some("libwebkit2gtk-4.1.so.0"));
+        assert_eq!(missing_library("ERROR connection lost"), None);
+        assert_eq!(missing_library("x: error while loading shared libraries: liba.so: file too short"), None);
     }
 
     #[test]
