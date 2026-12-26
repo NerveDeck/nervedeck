@@ -65,12 +65,15 @@ fn take_tile_settings(app: &Host, profiles: &mut [serde_json::Value]) -> usize {
 /// plugin wasn't installed when they were imported) hand them to it now, and the profiles that
 /// changed are saved without them.
 pub fn apply_carried_tile_settings(app: &Host) {
-    let mut deck = all_profiles(app);
-    if take_tile_settings(app, &mut deck) > 0 {
-        let saved = edit_deck_doc(app, |doc| deck.into_iter().try_for_each(|p| deck::put_profile(doc, p)));
-        if let Err(e) = saved {
-            log::warn!("Saving profiles after handing over their tile settings failed: {e}");
-        }
+    let mut moved = 0;
+    let saved = edit_deck_doc(app, |doc| {
+        moved = doc["deck_profiles"].as_array_mut().map_or(0, |deck| take_tile_settings(app, deck));
+        // An edit that fails saves nothing.
+        if moved > 0 { Ok(()) } else { Err("no tile carries settings".into()) }
+    });
+    match saved {
+        Err(e) if moved > 0 => log::warn!("Saving profiles after handing over their tile settings failed: {e}"),
+        _ => {}
     }
 }
 
