@@ -4,6 +4,12 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      what:
+        description: What to run
+        type: choice
+        options: [everything, menu download]
+        default: everything
 
 permissions:
   contents: read
@@ -13,12 +19,13 @@ env:
 
 # A new push to a pull request cancels its older run; runs on master always finish.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.what }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     name: test (${{ matrix.os }})
+    if: inputs.what != 'menu download'
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -64,6 +71,7 @@ jobs:
           npm run build:ui
 
   licenses:
+    if: inputs.what != 'menu download'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -86,7 +94,7 @@ jobs:
   # it is on the default branch.
   downloads:
     name: test download (${{ matrix.os }})
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.what == 'everything'
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -144,3 +152,58 @@ jobs:
             target/release/gpui-trial
             target/release/gpui-trial.exe
             target/release/gpui-trial-mac.zip
+
+  # The app and the Radial Menu for a try on a Windows PC, next to an installed NerveDeck. It first opens the
+  # menu itself (scripts/e2e/try-out.mjs). Kept for 3 days.
+  menu-download:
+    name: menu download (Windows)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      # The branches of the same name, when they have one.
+      - name: SDK and plugins next to the app
+        run: |
+          for repo in nervedeck-sdk nervedeck-plugins; do
+            git clone -q --depth 1 --branch "$BRANCH" https://github.com/NerveDeck/$repo ../$repo ||
+              git clone -q --depth 1 https://github.com/NerveDeck/$repo ../$repo
+          done
+      - run: rustup toolchain install
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build the app
+        working-directory: app
+        run: npm ci && npm run build -- --no-bundle
+      - name: Build the menu
+        run: |
+          cd ../nervedeck-plugins
+          cargo build --release -p radial
+          python scripts/package.py radial target/release/radial.exe
+      - name: Try it
+        timeout-minutes: 5
+        run: node scripts/e2e/try-out.mjs target/release/nervedeck-app.exe ../nervedeck-plugins/radial/dist/com.nervedeck.radial.sdPlugin try-out
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: menu-try-out
+          retention-days: 3
+          path: |
+            try-out/*.png
+            try-out/*.log
+      - name: Put the download together
+        run: |
+          mkdir download
+          cp target/release/nervedeck-app.exe ../nervedeck-plugins/radial/dist/com.nervedeck.radial.ndplugin download/
+          cp scripts/e2e/try-on-windows/* download/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nervedeck-menu-Windows
+          retention-days: 3
+          path: download

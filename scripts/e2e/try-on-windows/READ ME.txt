@@ -1,0 +1,22 @@
+NerveDeck test build with the new Radial Menu, for Windows
+
+It keeps its own data in the folder "data" here and changes nothing of the installed NerveDeck.
+
+Before you start
+  1. Quit the installed NerveDeck (tray icon > Quit). Both would listen to the keyboard.
+  2. Unpack this folder. Windows warns because the program is not signed: More info > Run anyway.
+  3. Start "Start NerveDeck test.cmd", not the .exe: the .exe alone would use your real profiles.
+  4. In NerveDeck: Plugins > Install .ndplugin > choose com.nervedeck.radial.ndplugin.
+
+Please try (Ctrl+Alt+Space opens the menu)
+  [ ] It opens at the pointer, on each screen
+  [ ] A quick flick and click runs the right action; so does 1 to 8
+  [ ] Esc, right click and a click far outside close it
+  [ ] A folder opens in place, and the middle or the top goes back
+  [ ] Typing still goes to the app underneath, also right after an action that pastes or types
+  [ ] Devices > Radial Menu: set Mode to "Hold to open". Hold the shortcut, move, let go
+  [ ] Over a full-screen game or video
+  [ ] In Task Manager, end "radial.exe" while the menu is open: typing works again at once, and the menu comes back
+
+If something is wrong, keep these two folders: data\logs and data\plugins\com.nervedeck.radial\logs.
+To remove it all: quit it from the tray icon and delete this folder.
