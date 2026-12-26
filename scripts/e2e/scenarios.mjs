@@ -71,10 +71,15 @@ export const scenarios = {
       // A debug build takes its page from here (`devUrl`).
       spawn("python3", ["-m", "http.server", "3000", "-d", join(import.meta.dirname, "../../app/dist")], { stdio: "ignore" });
       t.open();
-      await t.sleep(4000);
-      t.picture("window");
-      const colours = Number(execFileSync("python3", ["-c", `from PIL import Image; print(len(Image.open("${t.E2E}/window.png").convert("RGB").getcolors(1 << 24)))`], { encoding: "utf8" }));
-      assert.ok(colours > 1000, `an empty window: ${colours} colours`);
+      // Until it shows something and has stopped changing.
+      let before;
+      await t.until("a window with something in it", () => {
+        t.picture("window");
+        const now = execFileSync("python3", ["-c", `from PIL import Image; i = Image.open("${t.E2E}/window.png").convert("RGB"); print(len(i.getcolors(1 << 24)), hash(i.tobytes()))`], { encoding: "utf8", env: { ...process.env, PYTHONHASHSEED: "0" } });
+        const still = now === before;
+        before = now;
+        return still && Number(now.split(" ")[0]) > 1000;
+      }, 20_000);
       assert.ok(!/ (ERROR|WARN) +ui/.test(t.log()), "the page complained");
     },
   },

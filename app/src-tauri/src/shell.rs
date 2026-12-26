@@ -1,15 +1,15 @@
 //! The window, the tray and the process, through Tauri. The engine knows none of it: it sees a [`Shell`].
 
-use std::path::PathBuf;
-
+use nervedeck_api::files::{self, Kind};
+use nervedeck_api::{Event, Request};
 use nervedeck_core::config;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tauri::{
-    http::{header::CONTENT_TYPE, Request, Response, StatusCode},
-    ipc::{CommandArg, CommandItem, InvokeError},
+    http::{self, header::CONTENT_TYPE, Response, StatusCode},
+    ipc::{Invoke, InvokeBody, InvokeError},
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, Runtime,
+    AppHandle, Emitter, Manager,
 };
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
@@ -19,37 +19,86 @@ use crate::linux_window;
 use crate::macos_window;
 use crate::host::{Host, Shell};
 use crate::plugins::safe_join_plugin_path;
-use crate::{app_log, cmd_actions, cmd_config, cmd_icon_packs, cmd_icons, cmd_plugins, cmd_profiles, cmd_system, companion_state, deck_views, icon_assets, runtime, signals, terms, updates};
+use crate::requests::{self, Answer, Outcome};
+use crate::{cmd_icons, deck_views, icon_assets, runtime, updates};
 
-/// A command that takes a [`Host`] gets it from here, not from the page.
-impl<'de, R: Runtime> CommandArg<'de, R> for Host {
-    fn from_command(command: CommandItem<'de, R>) -> Result<Self, InvokeError> {
-        command.message.state_ref().try_get::<Host>().map(|host| host.inner().clone()).ok_or_else(|| InvokeError::from("the engine is not running"))
+// ── What the page asks ──────────────────────────────────────────────────────
+
+/// Every `invoke` of the page, on the main thread and in the page's order.
+fn on_invoke(invoke: Invoke) -> bool {
+    let Invoke { message, resolver, .. } = invoke;
+    let app = message.webview_ref().app_handle().clone();
+    let host = app.state::<Host>().inner().clone();
+    let InvokeBody::Json(args) = message.payload().clone() else {
+        resolver.reject("arguments are JSON");
+        return true;
+    };
+    let name = message.command().to_owned();
+    if PICKS_A_FILE.contains(&name.as_str()) {
+        resolver.respond_async(async move { with_file(&app, host, &name, args).await.map_err(InvokeError::from) });
+        return true;
+    }
+    match serde_json::from_value(json!({ "name": name, "args": args })) {
+        Err(e) => resolver.reject(format!("{name}: {e}")),
+        Ok(request) => match requests::answer(host, request) {
+            Answer::Now(outcome) => resolver.respond(outcome.map_err(InvokeError::from)),
+            Answer::Later(work) => resolver.respond_async(async move { work.await.map_err(InvokeError::from) }),
+        },
+    }
+    true
+}
+
+/// The page's commands that let the user pick a file first. The window asks for it, the engine gets the path.
+const PICKS_A_FILE: [&str; 8] = [
+    "pick_and_install_plugin",
+    "pick_and_load_unpacked",
+    "pick_and_import_icon",
+    "pick_shortcut_file",
+    "install_icon_pack",
+    "import_profiles",
+    "export_profiles",
+    "save_app_log",
+];
+
+/// Null when the user cancels.
+async fn with_file(app: &AppHandle, host: Host, command: &str, args: Value) -> Outcome {
+    // Every dialog here gives a path (the others are phones' content addresses).
+    let path = |picked: Option<FilePath>| picked?.into_path().map_err(|e| log::warn!("The chosen file has no path: {e}")).ok();
+    let open = |(kind, extensions): Kind| path(crate::blocking(|| app.dialog().file().add_filter(kind, extensions).blocking_pick_file()));
+    let save = |(kind, extensions): Kind, name: Value| {
+        let dialog = app.dialog().file().add_filter(kind, extensions).set_file_name(name.as_str().unwrap_or_default());
+        path(crate::blocking(|| dialog.blocking_save_file()))
+    };
+    let request = match command {
+        "pick_and_install_plugin" => open(files::PLUGIN).map(|path| Request::InstallPlugin { bundle_path: path.to_string_lossy().into_owned() }),
+        "pick_and_load_unpacked" => path(crate::blocking(|| app.dialog().file().blocking_pick_folder())).map(|path| Request::LoadUnpackedPlugin { path }),
+        "pick_and_import_icon" => open(files::ICON).map(|path| Request::ImportIcon { path }),
+        "pick_shortcut_file" => return Ok(open(files::SHORTCUT).map(|path| path.to_string_lossy().into_owned()).into()),
+        "install_icon_pack" => open(files::ICON_PACK).map(|path| Request::InstallIconPack { path }),
+        "import_profiles" => open(files::PROFILES).map(|path| Request::ImportProfiles { path }),
+        "export_profiles" => {
+            let profile_id = args["profileId"].as_str().map(str::to_owned);
+            let name = requests::ask(host.clone(), Request::ExportFileName { profile_id: profile_id.clone() }).await?;
+            save(files::PROFILES, name).map(|path| Request::ExportProfiles { profile_id, path })
+        }
+        "save_app_log" => {
+            let name = requests::ask(host.clone(), Request::AppLogFileName {}).await?;
+            save(files::LOG, name).map(|path| Request::SaveAppLog { path })
+        }
+        _ => return Err(format!("{command} picks no file")),
+    };
+    match request {
+        Some(request) => requests::ask(host, request).await,
+        None => Ok(Value::Null),
     }
 }
 
 struct TauriShell(AppHandle);
 
-/// Every dialog here gives a path (the others are phones' content addresses).
-fn path(picked: Option<FilePath>) -> Option<PathBuf> {
-    picked?.into_path().map_err(|e| log::warn!("The chosen file has no path: {e}")).ok()
-}
-
 impl Shell for TauriShell {
-    fn send(&self, event: &str, payload: Value) {
-        let _ = self.0.emit(event, payload);
-    }
-
-    fn pick_file(&self, kind: &str, extensions: &[&str]) -> Option<PathBuf> {
-        path(self.0.dialog().file().add_filter(kind, extensions).blocking_pick_file())
-    }
-
-    fn pick_folder(&self) -> Option<PathBuf> {
-        path(self.0.dialog().file().blocking_pick_folder())
-    }
-
-    fn save_file(&self, kind: &str, extensions: &[&str], name: &str) -> Option<PathBuf> {
-        path(self.0.dialog().file().add_filter(kind, extensions).set_file_name(name).blocking_save_file())
+    fn send(&self, event: Event) {
+        let event = json!(event);
+        let _ = self.0.emit(event["event"].as_str().unwrap_or_default(), &event["payload"]);
     }
 
     fn open_page(&self, id: &str, title: &str, url: &str) -> Result<(), String> {
@@ -130,7 +179,7 @@ fn text_response(status: StatusCode, body: &str) -> Response<Vec<u8>> {
         .unwrap()
 }
 
-fn handle_plugin_asset_request(app: &Host, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+fn handle_plugin_asset_request(app: &Host, request: &http::Request<Vec<u8>>) -> Response<Vec<u8>> {
     let Some(raw_path) = request.uri().path().strip_prefix('/') else {
         return text_response(StatusCode::BAD_REQUEST, "missing plugin asset path");
     };
@@ -296,11 +345,12 @@ pub fn run() {
     context.config_mut().identifier.push_str(&config::instance_suffix());
     #[cfg(target_os = "linux")]
     linux_window::prepare_environment();
-    crate::init_logging();
+    let version = context.package_info().version.to_string();
+    crate::init_logging(&version);
     crate::install_panic_hook();
     // Tauri uses the engine's threads instead of one more per CPU thread. Before anything touches its own.
     tauri::async_runtime::set(runtime::handle().clone());
-    let host = Host::new(context.package_info().version.to_string());
+    let host = Host::new(version);
 
     tauri::Builder::default()
         // tao's own Raw Input keyboard/mouse registration (for device events
@@ -414,102 +464,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            cmd_config::get_settings,
-            cmd_config::get_profiles,
-            cmd_config::save_settings,
-            cmd_config::save_profiles,
-            cmd_config::get_profile_types,
-            cmd_config::get_deck_index,
-            cmd_config::get_deck_profile,
-            cmd_config::save_deck_profile,
-            cmd_config::save_deck_index,
-            cmd_config::delete_deck_profile,
-            cmd_config::load_notifications,
-            cmd_profiles::export_profiles,
-            cmd_profiles::import_profiles,
-            cmd_config::save_notifications,
-            cmd_actions::report_instance_error,
-            cmd_actions::clear_error,
-            cmd_actions::get_states,
-            deck_views::deck_preview_open,
-            deck_views::deck_preview_close,
-            deck_views::deck_preview_art,
-            icon_assets::resolve_icons,
-            cmd_system::foreground_app_name,
-            cmd_system::check_match_pattern,
-            cmd_system::capture_binding,
-            cmd_system::cancel_capture_binding,
-            cmd_system::get_platform,
-            cmd_system::get_input_permissions,
-            cmd_system::request_input_permissions,
-            cmd_system::open_permission_settings,
-            cmd_plugins::get_plugins,
-            cmd_plugins::list_plugins,
-            cmd_plugins::install_plugin,
-            cmd_plugins::pick_and_install_plugin,
-            cmd_plugins::pick_and_load_unpacked,
-            cmd_plugins::plugin_open_settings,
-            cmd_plugins::plugin_settings_url,
-            cmd_plugins::fetch_plugin_registry,
-            cmd_plugins::fetch_registry_readme,
-            cmd_plugins::install_registry_plugin,
-            cmd_plugins::fetch_openaction_catalogue,
-            cmd_plugins::install_openaction_plugin,
-            cmd_plugins::remove_plugin,
-            cmd_plugins::get_plugin_statuses,
-            companion_state::get_plugin_companions,
-            cmd_plugins::get_plugin_log,
-            cmd_plugins::get_plugin_readme,
-            cmd_plugins::restart_plugin_process,
-            cmd_plugins::stop_plugin_process,
-            signals::list_signals,
-            signals::read_signal,
-            cmd_icons::list_installed_apps,
-            cmd_icons::get_icons_for_refs,
-            cmd_icons::list_icons,
-            cmd_icon_packs::list_icon_packs,
-            cmd_icon_packs::install_icon_pack,
-            cmd_icon_packs::remove_icon_pack,
-            cmd_icons::pick_and_import_icon,
-            cmd_icons::import_base64_icon,
-            cmd_icons::import_url_icon,
-            cmd_icons::pick_shortcut_file,
-            cmd_icons::extract_app_icon,
-            cmd_icons::fetch_url_favicon,
-            cmd_icons::resolve_shortcut,
-            cmd_system::get_autostart,
-            cmd_system::get_mcp_setup,
-            cmd_system::set_autostart,
-            terms::get_terms_status,
-            terms::start_after_terms,
-            cmd_system::open_logs_folder,
-            cmd_system::open_external,
-            app_log::log_ui,
-            app_log::read_app_log,
-            app_log::save_app_log,
-            cmd_system::get_diagnostics,
-            cmd_system::get_gateway_info,
-            cmd_system::list_web_clients,
-            cmd_system::approve_web_client,
-            cmd_system::deny_web_client,
-            cmd_system::revoke_web_client,
-            cmd_system::set_web_client_deck,
-            cmd_system::list_plugin_devices,
-            cmd_system::set_plugin_device_enabled,
-            cmd_system::set_plugin_device_background,
-            cmd_system::get_plugin_device_background,
-            cmd_system::rename_plugin_device,
-            cmd_system::set_plugin_device_deck,
-            cmd_system::forget_plugin_device,
-            cmd_system::rename_web_client,
-            cmd_system::set_device_background,
-            cmd_system::get_device_background,
-            updates::get_update_status,
-            updates::check_for_update,
-            updates::apply_update,
-            updates::move_to_applications,
-        ])
+        .invoke_handler(on_invoke)
         .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
@@ -527,4 +482,71 @@ pub fn run() {
                 show_main_window(_app);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `invoke("name", { a, b: … })` in the page's sources: the names, each with its argument names.
+    fn calls_of_the_page(dir: &std::path::Path, out: &mut Vec<(String, Vec<String>)>) {
+        for path in std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()) {
+            if path.is_dir() {
+                calls_of_the_page(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "js" || ext == "jsx") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                for call in text.split("invoke(").skip(1) {
+                    let Some((name, rest)) = call.trim_start().strip_prefix('"').and_then(|c| c.split_once('"')) else { continue };
+                    out.push((name.to_owned(), argument_names(rest)));
+                }
+            }
+        }
+    }
+
+    fn argument_names(after_name: &str) -> Vec<String> {
+        let Some(object) = after_name.trim_start().strip_prefix(',').and_then(|r| r.trim_start().strip_prefix('{')) else { return Vec::new() };
+        let (mut depth, mut args) = (0, vec![String::new()]);
+        for c in object.chars() {
+            match c {
+                '}' if depth == 0 => break,
+                ',' if depth == 0 => args.push(String::new()),
+                _ => {
+                    depth += i32::from("{([".contains(c)) - i32::from("})]".contains(c));
+                    args.last_mut().unwrap().push(c);
+                }
+            }
+        }
+        args.iter().map(|a| a.split(':').next().unwrap().trim().to_owned()).filter(|a| !a.is_empty()).collect()
+    }
+
+    fn read(name: &str, args: Value) -> Result<Request, String> {
+        serde_json::from_value(json!({ "name": name, "args": args })).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn the_engine_knows_every_call_of_the_page() {
+        let mut calls = Vec::new();
+        calls_of_the_page(std::path::Path::new("../src"), &mut calls);
+        assert!(calls.len() > 80, "only {} calls found", calls.len());
+        for (name, args) in calls {
+            let permission = format!("\"allow-{}\"", name.replace('_', "-"));
+            assert!(include_str!("../capabilities/default.json").contains(&permission), "the window may not call {name}");
+            assert!(include_str!("../build.rs").contains(&format!("\"{name}\"")), "{name} is not in build.rs");
+            if PICKS_A_FILE.contains(&name.as_str()) {
+                continue;
+            }
+            // A value of the type each argument has, found by trying: a wrong type is said before a missing argument.
+            let args: serde_json::Map<String, Value> = args
+                .into_iter()
+                .map(|arg| {
+                    let fits = |v: &Value| !read(&name, json!({ arg.as_str(): v })).is_err_and(|e| e.contains("invalid type"));
+                    let value = [json!(""), json!(true), json!(1), json!([])].into_iter().find(fits).unwrap_or_default();
+                    (arg, value)
+                })
+                .collect();
+            if let Err(e) = read(&name, args.into()) {
+                panic!("{name}: {e}");
+            }
+        }
+    }
 }

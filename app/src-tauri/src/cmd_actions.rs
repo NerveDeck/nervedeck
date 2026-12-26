@@ -301,7 +301,6 @@ pub fn run_slice(slice: &serde_json::Value, trigger: &str, value: Option<f64>, a
 /// of silently doing nothing. Reuses the exact same cache + `slice-state`
 /// broadcast as every other error path, so the existing click-to-clear
 /// convention (and the web deck's equivalent) applies here for free.
-#[tauri::command]
 pub fn report_instance_error(
     instance_id: String,
     message: String,
@@ -316,7 +315,6 @@ pub fn report_instance_error(
 /// Clear an instance's error state without executing anything. Called by the
 /// deck when a normal click lands on an errored slice: the click clears the
 /// error (so the next click executes) instead of running the action.
-#[tauri::command]
 pub fn clear_error(instance_id: String, app: Host) -> Result<(), String> {
     plugin_host::clear_error(&app, &instance_id);
     Ok(())
@@ -483,26 +481,8 @@ pub fn push_volume_level(app: &Host, pct: f64) {
 ///
 /// The built-in volume sliders and dials are in it like any plugin's state: the level is put in the
 /// cache when profiles load or change and on every volume change (`push_volume_state`).
-#[tauri::command]
-pub fn get_states(ids: Option<Vec<String>>, app: Host) -> Result<String, String> {
-    let wanted = ids.map(|ids| ids.into_iter().collect::<std::collections::HashSet<_>>());
-    serde_json::to_string(&states_snapshot(&app, wanted.as_ref())).map_err(|e| e.to_string())
-}
-
-/// The runtime states of `ids` (all of them when `None`; a dynamic ring's children
-/// `<item>::<child>` come with their item), from the one state cache.
-pub fn states_snapshot(
-    app: &Host,
-    ids: Option<&std::collections::HashSet<String>>,
-) -> HashMap<String, plugin_host::SliceRuntime> {
-    let wanted = |id: &str| ids.is_none_or(|set| set.contains(id) || id.split_once("::").is_some_and(|(item, _)| set.contains(item)));
-    let snapshot: HashMap<String, plugin_host::SliceRuntime> = {
-        let cache = &app.states;
-        let guard = cache.lock().unwrap();
-        guard.iter().filter(|(id, _)| wanted(id)).map(|(id, r)| (id.clone(), r.clone())).collect()
-    };
-
-    snapshot
+pub fn get_states(app: Host) -> Result<String, String> {
+    serde_json::to_string(&*app.states.lock().unwrap()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

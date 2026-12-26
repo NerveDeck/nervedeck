@@ -20,7 +20,7 @@ Call list_profiles, then list_items, then run_item with an item's id. Items act 
 and apps, so run only what the user asked for. Only profiles the user opened to AI assistants are listed.";
 
 /// `nervedeck-app mcp`: serve MCP on stdio and return the exit code; `None` for any other launch.
-pub fn run_from_args() -> Option<i32> {
+pub fn run_from_args(version: &str) -> Option<i32> {
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() != Some("mcp") {
         return None;
@@ -32,7 +32,7 @@ pub fn run_from_args() -> Option<i32> {
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(reply) = handle_line(&line, &mut Socket) {
+        if let Some(reply) = handle_line(&line, version, &mut Socket) {
             if writeln!(out, "{reply}").and_then(|_| out.flush()).is_err() {
                 break;
             }
@@ -47,7 +47,7 @@ pub trait Control {
 }
 
 /// Answer one JSON-RPC line; `None` for a notification or a response.
-pub fn handle_line(line: &str, control: &mut dyn Control) -> Option<Value> {
+pub fn handle_line(line: &str, version: &str, control: &mut dyn Control) -> Option<Value> {
     let msg: Value = match serde_json::from_str(line) {
         Ok(v) => v,
         Err(e) => return Some(error(Value::Null, -32700, &format!("parse error: {e}"))),
@@ -60,11 +60,11 @@ pub fn handle_line(line: &str, control: &mut dyn Control) -> Option<Value> {
     let result = match method {
         "initialize" => {
             let asked = params["protocolVersion"].as_str().unwrap_or_default();
-            let version = VERSIONS.iter().find(|v| **v == asked).unwrap_or(&VERSIONS[0]);
+            let protocol = VERSIONS.iter().find(|v| **v == asked).unwrap_or(&VERSIONS[0]);
             json!({
-                "protocolVersion": version,
+                "protocolVersion": protocol,
                 "capabilities": { "tools": { "listChanged": false } },
-                "serverInfo": { "name": "nervedeck", "title": "NerveDeck", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "nervedeck", "title": "NerveDeck", "version": version },
                 "instructions": INSTRUCTIONS,
             })
         }
@@ -254,7 +254,7 @@ mod tests {
     }
 
     fn rpc(control: &mut Fake, method: &str, params: Value) -> Value {
-        handle_line(&json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }).to_string(), control).unwrap()
+        handle_line(&json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }).to_string(), "1.0.0", control).unwrap()
     }
 
     #[test]
@@ -271,9 +271,9 @@ mod tests {
     #[test]
     fn notifications_get_no_answer_and_unknown_methods_an_error() {
         let mut f = Fake::default();
-        assert!(handle_line(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, &mut f).is_none());
+        assert!(handle_line(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, "1.0.0", &mut f).is_none());
         assert_eq!(rpc(&mut f, "resources/list", json!({}))["error"]["code"], -32601);
-        assert_eq!(handle_line("{oops", &mut f).unwrap()["error"]["code"], -32700);
+        assert_eq!(handle_line("{oops", "1.0.0", &mut f).unwrap()["error"]["code"], -32700);
     }
 
     #[test]
@@ -299,6 +299,6 @@ mod tests {
 
     #[test]
     fn not_an_mcp_launch() {
-        assert!(run_from_args().is_none(), "the test binary has no `mcp` argument");
+        assert!(run_from_args("1.0.0").is_none(), "the test binary has no `mcp` argument");
     }
 }

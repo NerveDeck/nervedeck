@@ -92,24 +92,16 @@ pub fn icon_data_uri_for(value: &str, dark: bool) -> Option<String> {
 /// is a dark-surface `data:` URI. Unknown values are left out. Also served
 /// to phones over the gateway.
 ///
-/// With a valid `#rgb`/`#rrggbb` `stroke` (a remote deck's own ink), Lucide
-/// icons are drawn in that color and custom images come back untouched;
-/// `theme` is then ignored.
-///
 /// With `urls` (the app's own windows), custom images come back as `nervedeck-icon:` URLs the
 /// webview loads and caches itself, instead of base64 text in this reply and the page's heap.
-#[tauri::command]
 pub fn get_icons_for_refs(
     refs: Vec<String>,
     theme: Option<String>,
-    stroke: Option<String>,
     urls: Option<bool>,
 ) -> Result<String, String> {
     let inline = theme.as_deref() == Some("inline");
     let dark = inline || theme.as_deref() == Some("dark");
-    // Spliced into SVG markup and sent by LAN clients, so only a plain hex color.
-    let stroke = stroke.filter(|c| is_hex_color(c));
-    let urls = urls == Some(true) && stroke.is_none();
+    let urls = urls == Some(true);
     let map: serde_json::Map<String, serde_json::Value> = refs
         .into_iter()
         .filter_map(|v| {
@@ -117,11 +109,8 @@ pub fn get_icons_for_refs(
                 custom_icon_path(&v)?.is_file().then_some(())?;
                 return Some((v.clone(), icon_url(&v, dark).into()));
             }
-            let uri = match (lucide_svg(&v), &stroke) {
-                (Some(svg), Some(c)) => svg_data_uri(&svg.replace("currentColor", c)),
-                (None, Some(_)) if v.starts_with("data:") => return None,
-                (None, Some(_)) => icon_data_uri(&custom_icon_path(&v)?)?,
-                (Some(svg), None) if inline => svg.to_owned(),
+            let uri = match lucide_svg(&v) {
+                Some(svg) if inline => svg.to_owned(),
                 _ => icon_data_uri_for(&v, dark)?,
             };
             Some((v, uri.into()))
@@ -222,7 +211,6 @@ fn is_hex_color(c: &str) -> bool {
 
 /// Every pickable icon: `{ lucide: [name], imports: [{value, animated}], packs: [pack] }`
 /// (see `cmd_icon_packs::list_packs` for a pack).
-#[tauri::command]
 pub fn list_icons() -> Result<String, String> {
     let root = nervedeck_core::config::icons_dir().map_err(|e| e.to_string())?;
     let imports_root = root.join(nervedeck_core::config::IMPORTS_DIR);
@@ -298,7 +286,7 @@ fn save_original(file: &str, bytes: &[u8], replace: bool) -> Result<String, Stri
 const MAX_IMPORT_BYTES: usize = 1024 * 1024;
 const MAX_IMPORT_PX: u32 = 1024;
 /// What the "Import icon" file picker offers.
-const IMPORT_EXTS: &[&str] = &["png", "ico", "svg"];
+const IMPORT_EXTS: &[&str] = nervedeck_api::files::ICON.1;
 
 /// The image format from its first bytes: png, gif, ico or svg.
 pub(crate) fn sniff_icon_ext(bytes: &[u8]) -> Option<&'static str> {
@@ -350,7 +338,6 @@ fn check_icon_header(ext: &str, bytes: &[u8]) -> Result<(), String> {
 
 /// Decode a pasted base64 image (raw, or a `data:image/…;base64,` URI) into
 /// the custom icons. PNG, GIF (animated emotes too), ICO and SVG.
-#[tauri::command(async)]
 pub fn import_base64_icon(data: String) -> Result<String, String> {
     crate::blocking(move || {
         use base64::Engine;
@@ -396,7 +383,6 @@ fn import_icon_bytes(stem: &str, bytes: &[u8]) -> Result<String, String> {
 
 /// Download an image URL (http/https) into the custom icons, with the same
 /// formats and limits as the other imports. Stops reading past the byte cap.
-#[tauri::command]
 pub async fn import_url_icon(url: String) -> Result<String, String> {
     let url = url.trim();
     if !(url.starts_with("https://") || url.starts_with("http://")) {
@@ -423,14 +409,9 @@ pub async fn import_url_icon(url: String) -> Result<String, String> {
     import_icon_bytes(if stem.is_empty() { "url-icon" } else { &stem }, &bytes)
 }
 
-/// Open a file picker for an icon and add it to the custom icons. Returns
-/// the new icon value, or "" if the user cancels.
-#[tauri::command(async)]
-pub fn pick_and_import_icon(app: Host) -> Result<String, String> {
+/// Add an image file to the custom icons. Returns the new icon value.
+pub fn import_icon(src: std::path::PathBuf) -> Result<String, String> {
     crate::blocking(move || {
-        let Some(src) = app.shell().pick_file("Icons", IMPORT_EXTS) else {
-            return Ok(String::new());
-        };
         let file = src
             .file_name()
             .ok_or_else(|| "selected path has no file name".to_string())?
@@ -514,24 +495,9 @@ pub fn migrate_icons_in(value: &mut serde_json::Value) -> bool {
     changed
 }
 
-/// Open a native file picker filtered to Windows shortcut files (`.lnk` /
-/// `.url`) for the "Launch Shortcut" action. Returns the picked path, or an
-/// empty string if the user cancels — the caller then calls `resolve_shortcut`
-/// to parse it and adopt an icon.
-#[tauri::command(async)]
-pub fn pick_shortcut_file(app: Host) -> Result<String, String> {
-    crate::blocking(move || {
-        let Some(src) = app.shell().pick_file("Shortcut", &["lnk", "url"]) else {
-            return Ok(String::new());
-        };
-        Ok(src.to_string_lossy().into_owned())
-    })
-}
-
 /// List installed applications for the "Launch App" action's "Installed"
 /// dropdown: curated Windows built-ins + every app found via Start Menu
 /// shortcuts. Returns a JSON array of `{ name, path }`.
-#[tauri::command(async)]
 pub fn list_installed_apps() -> Result<String, String> {
     crate::blocking(move || {
         serde_json::to_string(&nervedeck_os::apps::installed()).map_err(|e| e.to_string())
@@ -545,7 +511,6 @@ pub fn list_installed_apps() -> Result<String, String> {
 ///
 /// The file name is derived from the exe stem, so re-picking the same app
 /// overwrites its cached icon rather than piling up duplicates.
-#[tauri::command(async)]
 pub fn extract_app_icon(exe_path: String) -> Result<String, String> {
     crate::blocking(move || {
         let png = icon_extract::app_icon_png(&exe_path)?;
@@ -578,7 +543,6 @@ pub fn extract_app_icon(exe_path: String) -> Result<String, String> {
 /// `/favicon.ico` directly from the origin if the request fails.
 ///
 /// Returns an `<host>.png` icon value on success, or an error string.
-#[tauri::command]
 pub async fn fetch_url_favicon(url: String) -> Result<String, String> {
     // Extract scheme + host from a URL like "https://example.com/path".
     let (scheme, host) =
@@ -708,7 +672,6 @@ pub async fn resolve_icon_hint(hint: &str) -> Option<String> {
 /// `nervedeck_core::shortcut::resolve` / `builtin:launch-shortcut`), so editing
 /// the shortcut later (e.g. re-pointing it at a different exe) takes effect
 /// without re-picking it here.
-#[tauri::command]
 pub async fn resolve_shortcut(path: String) -> Result<String, String> {
     let target = nervedeck_core::shortcut::resolve(&path).map_err(|e| e.to_string())?;
     let (kind, resolved_target, icon) = match target {
@@ -760,24 +723,18 @@ mod tests {
     }
 
     #[test]
-    fn stroke_colors_lucide_and_rejects_markup() {
-        let get = |stroke: &str| -> serde_json::Value {
-            serde_json::from_str(&get_icons_for_refs(vec!["mic".into()], None, Some(stroke.into()), None).unwrap()).unwrap()
-        };
-        let decoded = |m: serde_json::Value| m["mic"].as_str().unwrap().to_owned();
-        assert_ne!(decoded(get("#0af")), decoded(get("#00aaff")));
-        assert_eq!(decoded(get("red\"/><script>")), decoded(get("#zzz")), "invalid strokes are drawn as if there were none");
+    fn only_plain_hex_colors() {
         assert!(is_hex_color("#a1B2c3") && !is_hex_color("#12345") && !is_hex_color("0af"));
     }
 
     #[test]
     fn inline_mode_returns_raw_lucide_svg() {
         let map: serde_json::Value =
-            serde_json::from_str(&get_icons_for_refs(vec!["mic".into()], Some("inline".into()), None, None).unwrap()).unwrap();
+            serde_json::from_str(&get_icons_for_refs(vec!["mic".into()], Some("inline".into()), None).unwrap()).unwrap();
         let svg = map["mic"].as_str().unwrap();
         assert!(svg.starts_with("<svg") && svg.contains("currentColor"));
         let map: serde_json::Value =
-            serde_json::from_str(&get_icons_for_refs(vec!["mic".into()], Some("dark".into()), None, None).unwrap()).unwrap();
+            serde_json::from_str(&get_icons_for_refs(vec!["mic".into()], Some("dark".into()), None).unwrap()).unwrap();
         assert!(map["mic"].as_str().unwrap().starts_with("data:image/svg+xml"));
     }
 

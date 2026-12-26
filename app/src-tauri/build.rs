@@ -1,11 +1,9 @@
 // Every app command gets an `allow-<command>` permission; windows may only call
-// the commands their capability lists (capabilities/*.json). Keep in sync with
-// `generate_handler!` in src/lib.rs.
+// the commands their capability lists (capabilities/*.json). A test in src/shell.rs
+// compares both with what the page calls.
 const COMMANDS: &[&str] = &[
     "get_settings",
-    "get_profiles",
     "save_settings",
-    "save_profiles",
     "get_profile_types",
     "get_deck_index",
     "get_deck_profile",
@@ -37,7 +35,6 @@ const COMMANDS: &[&str] = &[
     "get_input_permissions",
     "request_input_permissions",
     "open_permission_settings",
-    "get_platform",
     "get_plugins",
     "list_plugins",
     "install_plugin",
@@ -148,32 +145,6 @@ fn embed_lucide() {
 }
 
 
-/// Every command in `generate_handler!` must be in COMMANDS and allowed by a capability, or the
-/// window gets "not allowed by ACL" at run time (it happened to set_device_background).
-fn check_command_acl() {
-    println!("cargo:rerun-if-changed=src/lib.rs");
-    println!("cargo:rerun-if-changed=capabilities");
-    let lib = std::fs::read_to_string("src/lib.rs").unwrap();
-    let Some(start) = lib.find("generate_handler![") else { return };
-    let body = &lib[start + "generate_handler![".len()..];
-    let body = &body[..body.find(']').unwrap()];
-    let mut caps = String::new();
-    for entry in std::fs::read_dir("capabilities").unwrap().flatten() {
-        caps.push_str(&std::fs::read_to_string(entry.path()).unwrap_or_default());
-    }
-    let mut missing = Vec::new();
-    for item in body.split(',') {
-        let line = item.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<String>();
-        let Some(name) = line.trim().rsplit("::").next().filter(|n| !n.is_empty()) else { continue };
-        if !COMMANDS.contains(&name) {
-            missing.push(format!("{name} (not in build.rs COMMANDS)"));
-        } else if !caps.contains(&format!("\"allow-{}\"", name.replace('_', "-"))) {
-            missing.push(format!("{name} (no allow-… entry in capabilities/)"));
-        }
-    }
-    assert!(missing.is_empty(), "commands without an ACL entry: {}", missing.join(", "));
-}
-
 /// Windows: link the application manifest (Common Controls v6, the same one tauri-build adds by default) into
 /// every binary, test binaries included. tauri-build only links it into the app's own exe, and a test exe
 /// without it can't start (`STATUS_ENTRYPOINT_NOT_FOUND`: comctl32 v5 has no `TaskDialogIndirect`).
@@ -188,7 +159,6 @@ fn embed_windows_manifest() {
 }
 
 fn main() {
-    check_command_acl();
     embed_lucide();
     embed_windows_manifest();
     tauri_build::try_build(

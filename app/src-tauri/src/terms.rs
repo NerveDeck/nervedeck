@@ -21,13 +21,11 @@ pub fn refresh_services(app: &Host) -> serde_json::Value {
     st
 }
 
-#[tauri::command]
 pub fn get_terms_status() -> serde_json::Value {
     status_json()
 }
 
 /// Called once the terms step has saved the acceptance.
-#[tauri::command]
 pub fn start_after_terms(app: Host) -> serde_json::Value {
     refresh_services(&app)
 }

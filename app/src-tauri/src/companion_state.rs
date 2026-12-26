@@ -16,12 +16,10 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use crate::host::Host;
 
-use crate::plugin_host::bus_emit;
+use nervedeck_api::Event;
 
 /// How long after a plugin starts its companions get to connect before they count as missing.
 pub const GRACE: Duration = Duration::from_secs(40);
-
-pub const EVENT: &str = "plugin-companions";
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -131,7 +129,7 @@ pub fn snapshot(app: &Host) -> HashMap<String, Vec<Entry>> {
 
 /// Tell the windows the companion state changed.
 pub fn changed(app: &Host) {
-    bus_emit(app, EVENT, snapshot(app));
+    app.to_window(Event::PluginCompanions(serde_json::json!(snapshot(app))));
 }
 
 /// A plugin is ready: start its grace period, and say so again when it ends.
@@ -146,11 +144,6 @@ pub fn plugin_started(app: &Host, plugin: &str) {
         std::thread::sleep(GRACE + Duration::from_millis(200));
         changed(&app);
     });
-}
-
-#[tauri::command]
-pub fn get_plugin_companions(app: Host) -> HashMap<String, Vec<Entry>> {
-    snapshot(&app)
 }
 
 #[cfg(test)]

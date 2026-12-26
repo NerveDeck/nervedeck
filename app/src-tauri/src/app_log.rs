@@ -10,6 +10,7 @@
 //!   window as `app-log` so they reach the notification toasts and history. UI records are not:
 //!   the window already knows about them.
 
+use nervedeck_api::Event;
 use std::cell::Cell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -184,7 +185,7 @@ impl log::Log for Forward {
             repeat
         };
         if !repeat {
-            app.to_window("app-log", serde_json::json!({ "level": "error", "message": message }));
+            app.to_window(Event::AppLog { level: "error".into(), message });
         }
         IN_LOG.with(|f| f.set(false));
     }
@@ -197,7 +198,6 @@ impl log::Log for Forward {
 // ── Commands ────────────────────────────────────────────────────────────────
 
 /// A line from a webview's console (or an uncaught error there), written next to the Rust ones.
-#[tauri::command]
 pub fn log_ui(level: String, message: String) {
     let level = match level.as_str() {
         "error" => log::Level::Error,
@@ -214,14 +214,13 @@ pub fn log_ui(level: String, message: String) {
 pub struct AppLog {
     path: String,
     /// The end of today's file, from a whole line.
-    text: String,
+    pub text: String,
     /// The file is longer than what `text` holds.
     truncated: bool,
     debug: bool,
 }
 
 /// Today's log for the Logs screen.
-#[tauri::command(async)]
 pub fn read_app_log() -> Result<AppLog, String> {
     use std::io::{Read, Seek, SeekFrom};
     log::logger().flush();
@@ -244,23 +243,22 @@ pub fn read_app_log() -> Result<AppLog, String> {
     Ok(AppLog { path: path.display().to_string(), text, truncated: start > 0, debug })
 }
 
-/// Copy today's log to a file the user picks (to send with a bug report). `None` when cancelled.
-#[tauri::command(async)]
-pub fn save_app_log(app: Host) -> Result<Option<String>, String> {
-    crate::blocking(move || {
-        log::logger().flush();
-        let day = today();
-        let src = day_file(&nervedeck_core::config::logs_dir().map_err(|e| e.to_string())?, &day);
-        if !src.exists() {
-            return Err("There is no log for today yet.".into());
-        }
-        let name = format!("{PREFIX}{day}{SUFFIX}");
-        let Some(dest) = app.shell().save_file("Log", &["log", "txt"], &name) else {
-            return Ok(None);
-        };
-        std::fs::copy(&src, &dest).map_err(|e| format!("couldn't write {}: {e}", dest.display()))?;
-        Ok(Some(dest.display().to_string()))
-    })
+fn todays_file() -> Result<PathBuf, String> {
+    log::logger().flush();
+    let file = day_file(&nervedeck_core::config::logs_dir().map_err(|e| e.to_string())?, &today());
+    if file.exists() { Ok(file) } else { Err("There is no log for today yet.".into()) }
+}
+
+/// The name to suggest for a copy of today's log.
+pub fn app_log_file_name() -> Result<String, String> {
+    Ok(todays_file()?.file_name().unwrap_or_default().to_string_lossy().into_owned())
+}
+
+/// Copy today's log (to send with a bug report). Returns the path written.
+pub fn save_app_log(dest: PathBuf) -> Result<String, String> {
+    let src = todays_file()?;
+    crate::blocking(|| std::fs::copy(src, &dest)).map_err(|e| format!("couldn't write {}: {e}", dest.display()))?;
+    Ok(dest.display().to_string())
 }
 
 #[cfg(test)]

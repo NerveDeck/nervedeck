@@ -46,6 +46,7 @@ zip                = { workspace = true }
 nervedeck-core        = { path = "../../crates/nervedeck-core" }
 nervedeck-os          = { workspace = true }
 nervedeck-events      = { workspace = true }
+nervedeck-api         = { workspace = true }
 nervedeck-protocol    = { workspace = true }
 nervedeck-input       = { path = "../../crates/nervedeck-input" }
 # The device link (github.com/NerveDeck/nervedeck-link): protocol, Noise, session engine, WebSocket transport.

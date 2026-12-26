@@ -5,11 +5,11 @@
 //! a plugin's configuration is its Property Inspector.
 
 use super::*;
+use nervedeck_api::Event;
 
 // ── Plugins ─────────────────────────────────────────────────────────────────
 
 /// Return the full plugin catalog (`{ plugins: [...] }`) for the UI.
-#[tauri::command]
 pub fn get_plugins(app: Host) -> Result<String, String> {
     let mut catalog = app.plugins.catalog_value();
     settle_icons(&mut catalog);
@@ -37,7 +37,6 @@ fn settle_icons(catalog: &mut serde_json::Value) {
 }
 
 /// List the registry entries (id / name / dir / unpacked) for the Plugins screen.
-#[tauri::command]
 pub fn list_plugins() -> Result<String, String> {
     // Entries left by the old plugin system (no Stream Deck manifest) are not plugins any more: hidden, and
     // their folders are left alone on disk.
@@ -50,7 +49,6 @@ pub fn list_plugins() -> Result<String, String> {
 }
 
 /// Install a plugin package from a path chosen by the user. Reloads the catalog + starts the plugin.
-#[tauri::command(async)]
 pub fn install_plugin(bundle_path: String, app: Host) -> Result<String, String> {
     crate::blocking(move || {
         let mgr = &app.plugins;
@@ -65,31 +63,15 @@ pub fn install_plugin(bundle_path: String, app: Host) -> Result<String, String> 
         crate::cmd_profiles::apply_carried_tile_settings(&app);
         push_plugin_instances_from_profiles(&app);
         let _ = mgr.ensure_running(&cat.manifest.id);
-        let _ = plugin_host::bus_emit(&app, "plugin-catalog-changed", serde_json::Value::Null);
+        app.to_window(Event::PluginCatalogChanged);
         serde_json::to_string(&cat).map_err(|e| e.to_string())
     })
 }
 
-/// Open a native file picker for a plugin package and install the chosen file.
-/// Returns the installed catalog JSON, or an empty string if the user cancels.
-#[tauri::command(async)]
-pub fn pick_and_install_plugin(app: Host) -> Result<String, String> {
+/// Register a `.sdPlugin` folder as an "unpacked" plugin (dev mode, used in place). Returns the
+/// catalog JSON.
+pub fn load_unpacked_plugin(path: std::path::PathBuf, app: Host) -> Result<String, String> {
     crate::blocking(move || {
-        let Some(path) = app.shell().pick_file("Plugin package", &["ndplugin", "streamDeckPlugin", "zip"]) else {
-            return Ok(String::new());
-        };
-        install_plugin(path.to_string_lossy().into_owned(), app)
-    })
-}
-
-/// Open a native folder picker and register the chosen `.sdPlugin` folder as an "unpacked" plugin
-/// (dev mode, used in place). Returns the catalog JSON, or an empty string if the user cancels.
-#[tauri::command(async)]
-pub fn pick_and_load_unpacked(app: Host) -> Result<String, String> {
-    crate::blocking(move || {
-        let Some(path) = app.shell().pick_folder() else {
-            return Ok(String::new());
-        };
         let cat = nervedeck_core::plugin::load_unpacked_plugin(&path).map_err(|e| e.to_string())?;
         let mgr = &app.plugins;
         mgr.kill_and_remove(&cat.manifest.id);
@@ -97,13 +79,12 @@ pub fn pick_and_load_unpacked(app: Host) -> Result<String, String> {
         crate::cmd_profiles::apply_carried_tile_settings(&app);
         push_plugin_instances_from_profiles(&app);
         let _ = mgr.ensure_running(&cat.manifest.id);
-        let _ = plugin_host::bus_emit(&app, "plugin-catalog-changed", serde_json::Value::Null);
+        app.to_window(Event::PluginCatalogChanged);
         serde_json::to_string(&cat).map_err(|e| e.to_string())
     })
 }
 
 /// Remove an installed plugin and reload the catalog.
-#[tauri::command(async)]
 pub fn remove_plugin(id: String, app: Host) -> Result<(), String> {
     crate::blocking(move || {
         let mgr = &app.plugins;
@@ -112,14 +93,13 @@ pub fn remove_plugin(id: String, app: Host) -> Result<(), String> {
         })
         .map_err(|e| e.to_string())?;
         mgr.reload();
-        let _ = plugin_host::bus_emit(&app, "plugin-catalog-changed", serde_json::Value::Null);
+        app.to_window(Event::PluginCatalogChanged);
         Ok(())
     })
 }
 
 /// Return a map of `{ pluginId: "running" | "stopped" }` for every
 /// plugin. Used by the Plugins drawer to show live process status.
-#[tauri::command]
 pub fn get_plugin_statuses(app: Host) -> Result<serde_json::Value, String> {
     let statuses = app.plugins.plugin_statuses();
     Ok(serde_json::json!(statuses))
@@ -128,7 +108,6 @@ pub fn get_plugin_statuses(app: Host) -> Result<serde_json::Value, String> {
 /// Return the current `log.txt` content for one installed plugin.
 /// Missing log files are treated as empty so newly installed plugins can still
 /// open their details view before the runtime writes anything.
-#[tauri::command]
 pub fn get_plugin_log(plugin_id: String, app: Host) -> Result<String, String> {
     if app.plugins.lookup(&plugin_id).is_none() {
         return Err(format!("plugin '{plugin_id}' not found"));
@@ -145,7 +124,6 @@ pub fn get_plugin_log(plugin_id: String, app: Host) -> Result<String, String> {
 
 /// Return the plugin's `readme.md` content when present.
 /// Missing readmes resolve to an empty string so plugins can add them over time.
-#[tauri::command]
 pub fn get_plugin_readme(plugin_id: String, app: Host) -> Result<String, String> {
     let mgr = &app.plugins;
     let Some((_, dir)) = mgr.lookup(&plugin_id) else {
@@ -160,7 +138,6 @@ pub fn get_plugin_readme(plugin_id: String, app: Host) -> Result<String, String>
 }
 
 /// Kill and immediately respawn a plugin process.
-#[tauri::command(async)]
 pub fn restart_plugin_process(id: String, app: Host) -> Result<(), String> {
     crate::blocking(move || {
         app.plugins.restart_plugin(&id)
@@ -168,7 +145,6 @@ pub fn restart_plugin_process(id: String, app: Host) -> Result<(), String> {
 }
 
 /// Kill a plugin process without restarting it.
-#[tauri::command(async)]
 pub fn stop_plugin_process(id: String, app: Host) -> Result<(), String> {
     crate::blocking(move || {
         app.plugins.stop_plugin(&id);
@@ -195,14 +171,12 @@ pub(crate) async fn http_get(url: &str, limit: usize) -> Result<Vec<u8>, String>
 
 /// Open an plugin's settings page in its own window. Without `action_id` / `instance_id` it
 /// opens for the plugin as a whole (a stand-in action); with them, for that action or placed tile.
-#[tauri::command(async)]
 pub fn plugin_open_settings(plugin_id: String, action_id: Option<String>, instance_id: Option<String>, app: Host) -> Result<(), String> {
     crate::plugin_runtime::open_settings(&app, &plugin_id, action_id.as_deref(), instance_id.as_deref())
 }
 
 /// The address of an action's settings page, for the editor to show in a frame. Async: starting the
 /// plugin must not stall the window.
-#[tauri::command]
 pub async fn plugin_settings_url(plugin_id: String, action_id: Option<String>, instance_id: Option<String>, app: Host) -> Result<String, String> {
     crate::plugin_runtime::settings_page(&app, &plugin_id, action_id.as_deref(), instance_id.as_deref()).map(|p| p.url)
 }
@@ -261,14 +235,12 @@ fn registry_download(e: &serde_json::Value, os: &str) -> Result<(String, String)
 }
 
 /// The registry's plugins as a JSON array (see `registry_view`), in the registry's order.
-#[tauri::command]
 pub async fn fetch_plugin_registry() -> Result<String, String> {
     let list: Vec<_> = registry_entries().await?.iter().filter_map(registry_view).collect();
     serde_json::to_string(&list).map_err(|e| e.to_string())
 }
 
 /// A registry plugin's readme, for one that isn't installed.
-#[tauri::command]
 pub async fn fetch_registry_readme(url: String) -> Result<String, String> {
     if !url.starts_with(REGISTRY_BASE) {
         return Err("not a registry readme".into());
@@ -278,7 +250,6 @@ pub async fn fetch_registry_readme(url: String) -> Result<String, String> {
 
 /// Install or update a plugin from the registry by UUID. The address and checksum come from the
 /// registry here, never from the window. Returns the new catalog entry, like `install_plugin`.
-#[tauri::command]
 pub async fn install_registry_plugin(uuid: String, app: Host) -> Result<String, String> {
     let entries = registry_entries().await?;
     let entry = entries.iter().find(|e| e["uuid"].as_str() == Some(&uuid)).ok_or_else(|| format!("'{uuid}' is not in the plugin registry"))?;
@@ -362,7 +333,6 @@ async fn openaction_catalogue() -> Result<serde_json::Map<String, serde_json::Va
 
 /// The community catalogue as a JSON array of `{ uuid, id, name, author, description, repository, icon }`,
 /// where `id` is the plugin's id once installed here. Sorted by name.
-#[tauri::command]
 pub async fn fetch_openaction_catalogue() -> Result<String, String> {
     let mut list: Vec<serde_json::Value> = openaction_catalogue()
         .await?
@@ -464,7 +434,6 @@ async fn latest_release_asset(owner: &str, repo: &str, uuid: &str) -> Result<Str
 
 /// Install a community plugin by UUID. The address comes from the catalogue here, never
 /// from the window. Returns the new catalog entry, like `install_plugin`.
-#[tauri::command]
 pub async fn install_openaction_plugin(uuid: String, app: Host) -> Result<String, String> {
     let catalogue = openaction_catalogue().await?;
     let entry = catalogue.get(&uuid).ok_or_else(|| format!("'{uuid}' is not in the OpenAction catalogue"))?;

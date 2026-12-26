@@ -3,7 +3,7 @@
 
 fn main() {
     // `nervedeck-app mcp`: the MCP server an AI assistant starts, no GUI (mcp.rs).
-    if let Some(code) = nervedeck_app_lib::mcp_server() {
+    if let Some(code) = nervedeck_app_lib::mcp_server(env!("CARGO_PKG_VERSION")) {
         std::process::exit(code);
     }
     #[cfg(target_os = "linux")]

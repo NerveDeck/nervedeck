@@ -5767,6 +5767,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nervedeck-api"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nervedeck-app"
 version = "0.6.0"
 dependencies = [
@@ -5786,6 +5794,7 @@ dependencies = [
  "log",
  "mdns-sd",
  "minisign-verify",
+ "nervedeck-api",
  "nervedeck-core",
  "nervedeck-events",
  "nervedeck-icons",

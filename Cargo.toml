@@ -5,6 +5,7 @@ members = [
     "crates/nervedeck-input",
     "crates/nervedeck-icons",
     "crates/nervedeck-events",
+    "crates/nervedeck-api",
     "crates/gpui-trial",
     "app/src-tauri",
 ]
@@ -135,3 +136,4 @@ nervedeck-contract = { path = "../nervedeck-sdk/nervedeck-contract" }
 nervedeck-core  = { path = "crates/nervedeck-core" }
 nervedeck-input = { path = "crates/nervedeck-input" }
 nervedeck-events = { path = "crates/nervedeck-events" }
+nervedeck-api   = { path = "crates/nervedeck-api" }

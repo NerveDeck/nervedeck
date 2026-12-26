@@ -1,0 +1,237 @@
+//! What the window asks the engine ([`Request`]) and what the engine tells the window ([`Event`]). The two
+//! are separate processes and share nothing else.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub mod files;
+
+/// One question or order. As JSON: `{ "name": "get_deck_profile", "args": { "id": "…" } }`, the argument
+/// names in camelCase; one that may be missing is an `Option`. The answer is JSON too, or an error text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "name", content = "args", rename_all = "snake_case", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum Request {
+    // ── Settings and notifications ──
+    /// The settings file as text.
+    GetSettings {},
+    SaveSettings { text: String },
+    LoadNotifications {},
+    SaveNotifications { text: String },
+    GetAutostart {},
+    SetAutostart { enabled: bool },
+    GetTermsStatus {},
+    /// The terms step has saved the acceptance: start what waited for it.
+    StartAfterTerms {},
+
+    // ── Profiles ──
+    /// The profile types and the item kinds each supports.
+    GetProfileTypes {},
+    /// Order, names and the default profile, without what is in them.
+    GetDeckIndex {},
+    GetDeckProfile { id: String },
+    /// Replace or append one profile; a folder inside a folder is refused.
+    SaveDeckProfile { profile: Value },
+    /// Order and the default profile.
+    SaveDeckIndex { index: Value },
+    DeleteDeckProfile { id: String },
+    /// The file name to suggest for [`Request::ExportProfiles`].
+    ExportFileName { profile_id: Option<String> },
+    /// Save one profile (Share) or all of them (Backup). Answers the path written.
+    ExportProfiles { profile_id: Option<String>, path: PathBuf },
+    /// Add a file's profiles. The report's `plugins` are only those not installed here.
+    ImportProfiles { path: PathBuf },
+
+    // ── The editor's canvas ──
+    /// The canvas `client` shows `profile` (and `container`, a folder or a dial slot of it), its icons
+    /// drawn in `ink`. Answers the view; it follows as [`Event::DeckPreview`] whenever it changes.
+    DeckPreviewOpen { client: String, profile: String, container: Option<String>, ink: String },
+    DeckPreviewClose { client: String },
+    /// The canvas of a hardware layout, drawn by the plugin that owns it; null for a layout no plugin draws.
+    DeckPreviewArt { profile: Value, container: Option<String> },
+    /// `{ instance: { state, error, … } }` as JSON text: what plugins report about placed items.
+    GetStates {},
+    ClearError { instance_id: String },
+    /// An error only the window knows of, shown on the item.
+    ReportInstanceError { instance_id: String, message: String },
+
+    // ── Rules and shortcuts ──
+    /// The app of the frontmost window that isn't ours.
+    ForegroundAppName {},
+    /// Why a rule's `/regex/` won't compile; null when it's fine.
+    CheckMatchPattern { pattern: String },
+    /// Every signal a rule can use here, with its value now.
+    ListSignals {},
+    /// A signal's last value (null: none).
+    ReadSignal { id: String },
+    /// Record the next key, button or device input. Fails on a time-out, a lone Esc or a cancel.
+    CaptureBinding {},
+    CancelCaptureBinding {},
+    /// Whether global input works on this PC.
+    GetInputPermissions {},
+    /// Show the system's permission prompts; waits for the user.
+    RequestInputPermissions {},
+    /// The system's settings page for `accessibility` or `input_monitoring` (macOS).
+    OpenPermissionSettings { kind: String },
+
+    // ── Plugins ──
+    /// The whole catalog as JSON text.
+    GetPlugins {},
+    /// Id, name and folder of each installed plugin, as JSON text.
+    ListPlugins {},
+    /// Install a package, like each of the installs below: answers the new catalog entry as JSON text.
+    InstallPlugin { bundle_path: String },
+    /// Use a plugin's folder in place (developer mode).
+    LoadUnpackedPlugin { path: PathBuf },
+    /// The registry's plugins.
+    FetchPluginRegistry {},
+    /// The readme of a registry plugin that isn't installed.
+    FetchRegistryReadme { url: String },
+    /// The address and the checksum come from the registry, never from the window.
+    InstallRegistryPlugin { uuid: String },
+    /// The community catalogue, sorted by name.
+    FetchOpenactionCatalogue {},
+    InstallOpenactionPlugin { uuid: String },
+    RemovePlugin { id: String },
+    /// `{ plugin: "running" | "stopped" }`.
+    GetPluginStatuses {},
+    /// The apps the plugins work with and whether each is connected.
+    GetPluginCompanions {},
+    GetPluginLog { plugin_id: String },
+    GetPluginReadme { plugin_id: String },
+    RestartPluginProcess { id: String },
+    StopPluginProcess { id: String },
+    /// A plugin's settings page in a window of its own, for an action or a placed item if given.
+    PluginOpenSettings { plugin_id: String, action_id: Option<String>, instance_id: Option<String> },
+    /// The same page's address, for the editor to show.
+    PluginSettingsUrl { plugin_id: String, action_id: Option<String>, instance_id: Option<String> },
+
+    // ── Icons and apps ──
+    /// `{ ref: descriptor }` as the window draws them; vectors in `tint`.
+    ResolveIcons { refs: Vec<String>, tint: Option<String>, px: Option<u32> },
+    /// `{ ref: data URI }` for a `theme`, as JSON text.
+    GetIconsForRefs { refs: Vec<String>, theme: Option<String>, urls: Option<bool> },
+    /// Every icon one can pick, as JSON text.
+    ListIcons {},
+    ListIconPacks {},
+    /// Answers the pack's id.
+    InstallIconPack { path: PathBuf },
+    RemoveIconPack { id: String },
+    /// Add an image to the custom icons, like each of the three below: answers the new icon.
+    ImportIcon { path: PathBuf },
+    ImportBase64Icon { data: String },
+    ImportUrlIcon { url: String },
+    /// The icon in a program's file.
+    ExtractAppIcon { exe_path: String },
+    FetchUrlFavicon { url: String },
+    /// Where a `.lnk` or `.url` file leads, and its icon.
+    ResolveShortcut { path: String },
+    /// `[{ name, path }]` as JSON text.
+    ListInstalledApps {},
+
+    // ── Phones ──
+    GetGatewayInfo {},
+    ListWebClients {},
+    ApproveWebClient { client_id: String },
+    DenyWebClient { client_id: String },
+    RevokeWebClient { client_id: String },
+    RenameWebClient { client_id: String, label: String },
+    /// The profiles it may use (null: all of its type) and its own default.
+    SetWebClientDeck { client_id: String, profiles: Option<Vec<String>>, default_profile: Option<String> },
+    /// A JPEG as base64, or null for none.
+    SetDeviceBackground { client_id: String, data: Option<String> },
+    GetDeviceBackground { client_id: String },
+
+    // ── Devices of plugins ──
+    /// Every device ever seen, plugged in or not.
+    ListPluginDevices {},
+    SetPluginDeviceEnabled { device: String, enabled: bool },
+    RenamePluginDevice { device: String, name: String },
+    /// The profiles it may use (null: all of its type) and its default.
+    SetPluginDeviceDeck { device: String, profiles: Option<Vec<String>>, default_profile: Option<String> },
+    /// `which`: `full` (the whole display) or `strip`; `data` an image as base64, or null for none.
+    SetPluginDeviceBackground { device: String, which: String, data: Option<String> },
+    GetPluginDeviceBackground { device: String, which: String },
+    /// Only while it is unplugged.
+    ForgetPluginDevice { device: String },
+
+    // ── The app itself ──
+    GetUpdateStatus {},
+    CheckForUpdate {},
+    ApplyUpdate {},
+    /// macOS: move the app into /Applications and start it from there.
+    MoveToApplications {},
+    /// What an AI assistant needs to start `nervedeck-app mcp`.
+    GetMcpSetup {},
+    /// Version, system and the log's last lines, for a bug report.
+    GetDiagnostics {},
+    /// A line of the window for the log.
+    LogUi { level: String, message: String },
+    /// Today's log.
+    ReadAppLog {},
+    /// The file name to suggest for [`Request::SaveAppLog`].
+    AppLogFileName {},
+    /// Copy today's log. Answers the path written.
+    SaveAppLog { path: PathBuf },
+    OpenLogsFolder {},
+    /// A web or mail address in the user's own app for it.
+    OpenExternal { url: String },
+}
+
+/// What happened, for a window that is open. As JSON: `{ "event": "plugin-connected", "payload": … }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", content = "payload", rename_all = "kebab-case")]
+pub enum Event {
+    /// Something went wrong that the user should know of.
+    AppLog { level: String, message: String },
+    /// The canvas `client` looks like this now ([`Request::DeckPreviewOpen`]).
+    DeckPreview { client: String, view: Value },
+    /// Plugins were added, removed or changed.
+    PluginCatalogChanged,
+    /// [`Request::GetPluginCompanions`] would answer this now.
+    PluginCompanions(Value),
+    PluginConnected { plugin: String },
+    /// A plugin has something to say. `action`: a button to offer.
+    PluginNotice { level: String, plugin: String, message: String, action: Option<String> },
+    SettingsChanged(Value),
+    /// The list of signals changed, not their values.
+    SignalsChanged,
+    UpdateStatus(Value),
+    /// A phone wants to pair. `code`: the six digits it shows, unless it scanned the QR code.
+    WebClientPending {
+        client_id: String,
+        label: String,
+        addr: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn read(name: &str, args: Value) -> Result<Request, String> {
+        serde_json::from_value(json!({ "name": name, "args": args })).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_request_names_its_arguments_like_the_page_does() {
+        assert_eq!(read("get_settings", json!({})), Ok(Request::GetSettings {}));
+        assert_eq!(
+            read("set_web_client_deck", json!({ "clientId": "a", "profiles": null })),
+            Ok(Request::SetWebClientDeck { client_id: "a".into(), profiles: None, default_profile: None })
+        );
+        assert!(read("get_deck_profile", json!({})).unwrap_err().contains("missing field `id`"));
+        assert!(read("get_deck_profile", json!({ "id": "a", "idd": 1 })).unwrap_err().contains("unknown field `idd`"));
+        assert!(read("format_disk", json!({})).unwrap_err().contains("unknown variant `format_disk`"));
+    }
+
+    #[test]
+    fn events_are_a_name_and_what_they_carry() {
+        assert_eq!(serde_json::to_value(Event::PluginConnected { plugin: "a".into() }).unwrap(), json!({ "event": "plugin-connected", "payload": { "plugin": "a" } }));
+        assert_eq!(serde_json::to_value(Event::SignalsChanged).unwrap(), json!({ "event": "signals-changed" }));
+    }
+}

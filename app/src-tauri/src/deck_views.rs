@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use nervedeck_core::deck_view::{self, AsDeck, Deck, DeckView, Effect, Intent, ProcessedProfile, SliceRuntime, ViewState};
 use log::warn;
+use nervedeck_api::Event;
 use serde_json::{json, Value};
 use crate::host::Host;
 
@@ -389,7 +390,7 @@ fn preview_json(view: &DeckView, ink: &str) -> Value {
 
 fn emit_preview(app: &Host, device: &str, view: &DeckView, ink: &str) {
     let client = device.strip_prefix("preview:").unwrap_or(device);
-    app.to_window("deck-preview", json!({ "client": client, "view": preview_json(view, ink) }));
+    app.to_window(Event::DeckPreview { client: client.into(), view: preview_json(view, ink) });
 }
 
 /// The ink of a hardware deck: its keys are lit screens, drawn on black whatever this PC's mode is (the
@@ -814,7 +815,6 @@ pub fn forget(app: &Host, device: &str) {
 /// `deck_preview_open`: the canvas `client` shows `profile` (and `container`, a folder or a dial
 /// slot of it), its icons drawn in `ink`. Answers the view; the same view follows as `deck-preview`
 /// events while the profile or the state of anything in it changes.
-#[tauri::command]
 pub fn deck_preview_open(client: String, profile: String, container: Option<String>, ink: String, app: Host) -> Result<Value, String> {
     let key = format!("preview:{client}");
     let doc = app.profiles.snapshot();
@@ -837,7 +837,6 @@ pub fn deck_preview_open(client: String, profile: String, container: Option<Stri
 }
 
 /// `deck_preview_close`: the canvas is gone.
-#[tauri::command]
 pub fn deck_preview_close(client: String, app: Host) {
     app.views.inner.lock().unwrap().devices.remove(&format!("preview:{client}"));
     visibility_changed(&app);
@@ -846,7 +845,6 @@ pub fn deck_preview_close(client: String, app: Host) {
 /// `deck_preview_art`: the images of an editor's canvas of a hardware layout, drawn by the plugin
 /// that owns the layout, as its device would show `profile` (and `container`) now. Null for a
 /// layout no plugin draws.
-#[tauri::command]
 pub async fn deck_preview_art(profile: Value, container: Option<String>, app: Host) -> Result<Value, String> {
     crate::runtime::spawn_blocking(move || {
         let ty = nervedeck_core::profile_types::get(nervedeck_core::deck::profile_type(&profile));

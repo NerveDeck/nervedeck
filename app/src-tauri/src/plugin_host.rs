@@ -18,14 +18,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use log::{info, warn};
+use nervedeck_api::Event;
 use serde::Serialize;
 use crate::host::Host;
-use tokio::sync::broadcast;
 
-
-/// Broadcast channel carrying backend→UI events as JSON `{ "event", "payload" }`
-/// for the LAN control gateway.
-pub type ControlBus = Arc<broadcast::Sender<String>>;
 
 /// What the host tells a connected plugin's runtime to do.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,31 +42,10 @@ pub enum Cmd {
     Shutdown,
 }
 
-fn is_gateway_event(event: &str) -> bool {
-    nervedeck_link_protocol::events::spec(event).is_some_and(|e| e.bus)
-}
-
-/// Send an event to the window and, if it is one of the phone link's, to the connected phones.
-pub fn bus_emit<S: serde::Serialize>(app: &Host, event: &str, payload: S) {
-    app.to_window(event, &payload);
-    if !is_gateway_event(event) {
-        return;
-    }
-    if let Ok(json) = serde_json::to_string(&serde_json::json!({
-        "event":   event,
-        "payload": payload,
-    })) {
-        let _ = app.bus.send(json);
-    }
-}
-
-/// Show a notification in the config window (`plugin-notice`). `action` is an
+/// Show a notification in the config window. `action` is an
 /// optional button the UI renders, e.g. `"run_setup"`.
 pub fn notify(app: &Host, level: &str, plugin: &str, message: String, action: Option<&str>) {
-    app.to_window(
-        "plugin-notice",
-        serde_json::json!({ "level": level, "plugin": plugin, "message": message, "action": action }),
-    );
+    app.to_window(Event::PluginNotice { level: level.into(), plugin: plugin.into(), message, action: action.map(Into::into) });
 }
 
 /// Publish a host event to the Control API clients that subscribed to it.
@@ -269,32 +244,10 @@ impl PluginHost {
 
 // ── Shared cache mutation + emit ────────────────────────────────────────────
 
-/// `slice-state` event payload: a full snapshot of one instance's cache entry.
-#[derive(Clone, Serialize)]
-pub struct SliceStatePayload {
-    pub instance_id: String,
-    pub state: Option<String>,
-    pub error: Option<String>,
-    pub label: Option<String>,
-    pub icon: Option<Arc<str>>,
-}
-
-/// Mutate one instance's cache entry, then emit the resulting `slice-state`.
+/// Change one instance's cache entry, then redraw what shows it.
 /// Every state/error write goes through here.
-fn mutate_and_emit(app: &Host, instance_id: &str, f: impl FnOnce(&mut SliceRuntime)) {
-    let payload = {
-        let mut guard = app.states.lock().unwrap();
-        let entry = guard.entry(instance_id.to_string()).or_default();
-        f(entry);
-        SliceStatePayload {
-            instance_id: instance_id.to_string(),
-            state: entry.state.clone(),
-            error: entry.error.clone(),
-            label: entry.label.clone(),
-            icon: entry.icon.clone(),
-        }
-    };
-    bus_emit(app, "slice-state", payload);
+fn change_state(app: &Host, instance_id: &str, f: impl FnOnce(&mut SliceRuntime)) {
+    f(app.states.lock().unwrap().entry(instance_id.to_string()).or_default());
     crate::deck_views::on_state(app, instance_id);
 }
 
@@ -324,13 +277,13 @@ fn flash(app: &Host, instance_id: &str, flash: Flash) {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     LATEST.lock().unwrap().get_or_insert_default().insert(instance_id.to_owned(), n);
-    mutate_and_emit(app, instance_id, move |r| r.flash = Some(flash));
+    change_state(app, instance_id, move |r| r.flash = Some(flash));
     let (app, id) = (app.clone(), instance_id.to_owned());
     spawn_named("plugin-flash".into(), SMALL_STACK, move || {
         std::thread::sleep(FLASH_FOR);
         let latest = LATEST.lock().unwrap().as_ref().and_then(|m| m.get(&id).copied());
         if latest == Some(n) {
-            mutate_and_emit(&app, &id, |r| r.flash = None);
+            change_state(&app, &id, |r| r.flash = None);
         }
     });
 }
@@ -338,17 +291,17 @@ fn flash(app: &Host, instance_id: &str, flash: Flash) {
 /// Apply a plugin's `effect` on `instance_id` to the state cache and tell the screens.
 pub fn apply(app: &Host, instance_id: &str, effect: Effect) {
     match effect {
-        Effect::Title(t) => mutate_and_emit(app, instance_id, move |r| r.label = t),
-        Effect::Image(i) => mutate_and_emit(app, instance_id, move |r| r.icon = i.map(Into::into)),
-        Effect::State(n) => mutate_and_emit(app, instance_id, move |r| {
+        Effect::Title(t) => change_state(app, instance_id, move |r| r.label = t),
+        Effect::Image(i) => change_state(app, instance_id, move |r| r.icon = i.map(Into::into)),
+        Effect::State(n) => change_state(app, instance_id, move |r| {
             r.state = Some(n.to_string());
             r.error = None;
         }),
-        Effect::Level(pct) => mutate_and_emit(app, instance_id, move |r| {
+        Effect::Level(pct) => change_state(app, instance_id, move |r| {
             r.state = Some(format!("{pct:.0}"));
             r.error = None;
         }),
-        Effect::Value(text) => mutate_and_emit(app, instance_id, move |r| {
+        Effect::Value(text) => change_state(app, instance_id, move |r| {
             r.state = Some(text);
             r.error = None;
         }),
@@ -369,7 +322,7 @@ fn clear_overrides(app: &Host, instances: &[Context]) {
             .collect()
     };
     for id in stale {
-        mutate_and_emit(app, &id, |r| {
+        change_state(app, &id, |r| {
             r.label = None;
             r.icon = None;
         });
@@ -391,14 +344,14 @@ pub fn prune_states(app: &Host, placed: &HashSet<String>) {
 
 /// A failure occurred for an instance: set `error` (leave `state`).
 pub fn report_error(app: &Host, instance_id: &str, message: String) {
-    mutate_and_emit(app, instance_id, move |r| {
+    change_state(app, instance_id, move |r| {
         r.error = Some(message);
     });
 }
 
 /// Clear an instance's error, leaving `state`.
 pub fn clear_error(app: &Host, instance_id: &str) {
-    mutate_and_emit(app, instance_id, |r| {
+    change_state(app, instance_id, |r| {
         r.error = None;
     });
 }
@@ -406,7 +359,7 @@ pub fn clear_error(app: &Host, instance_id: &str) {
 /// Set an instance's state and clear its error — for native actions with no
 /// plugin of their own (the built-in volume slider).
 pub fn set_state(app: &Host, instance_id: &str, state: String) {
-    mutate_and_emit(app, instance_id, move |r| {
+    change_state(app, instance_id, move |r| {
         r.state = Some(state);
         r.error = None;
     });
@@ -446,7 +399,7 @@ pub fn attach(app: &Host, plugin: &str, gen: u64, child: &mut Child, data_dir: &
 /// The plugin registered over the socket: it is connected from now on.
 pub fn registered(app: &Host, plugin: &str, gen: u64, tx: &Sender<Cmd>) {
     app.plugin_host.on_ready(plugin, gen, tx);
-    bus_emit(app, "plugin-connected", serde_json::json!({ "plugin": plugin }));
+    app.to_window(Event::PluginConnected { plugin: plugin.into() });
     crate::companion_state::plugin_started(app, plugin);
 }
 

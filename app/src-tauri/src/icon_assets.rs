@@ -493,7 +493,6 @@ pub fn desktop_json(d: &Descriptor) -> Value {
 
 /// `resolve_icons`: `{ ref: descriptor }` for the refs that are icons, as the app's windows
 /// draw them (vectors are drawn in `tint`, this PC's ink when none is given; images ignore it).
-#[tauri::command]
 pub fn resolve_icons(refs: Vec<String>, tint: Option<String>, px: Option<u32>) -> Value {
     let tint = tint.map_or_else(|| crate::appearance::ink().to_owned(), |t| valid_ink(&t));
     let px = px_for(px);

@@ -20,10 +20,9 @@ use nervedeck_link_host::{Caller, Device, LinkBackend, PairDecision, PairRequest
 use nervedeck_link_noise::StaticKey;
 use nervedeck_link_protocol::{Command, Features};
 use log::info;
-use serde::Serialize;
+use nervedeck_api::Event;
 use tokio::sync::oneshot;
 
-use crate::plugin_host::ControlBus;
 use crate::web_clients::{self, WebClients};
 
 /// The gateway's port unless `NERVEDECK_CONTROL_PORT` says otherwise. A test setup takes any free one.
@@ -81,12 +80,11 @@ pub fn set_running(app: &crate::host::Host, on: bool) {
     }
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
     let app_handle = app.clone();
-    let bus = Arc::clone(&app.bus);
     let clients = Arc::clone(&app.clients);
     let spawned = std::thread::Builder::new().name("nervedeck-control-gw".into()).spawn(move || {
         // Dropping the runtime when serve returns ends every open connection too.
         if let Some(rt) = crate::service_runtime("nervedeck-control-gw") {
-            let backend: Arc<dyn LinkBackend> = Arc::new(AppBackend { app: app_handle, bus, clients });
+            let backend: Arc<dyn LinkBackend> = Arc::new(AppBackend { app: app_handle, for_all: tokio::sync::broadcast::Sender::new(1), clients });
             rt.block_on(nervedeck_link_ws::serve(listener, backend, stop_rx));
         }
     });
@@ -162,18 +160,9 @@ fn machine_id() -> String {
 /// The link's backend: what the host crate asks of this app.
 struct AppBackend {
     app: crate::host::Host,
-    bus: ControlBus,
+    /// The link lets a host send all phones the same event. NerveDeck tells each its own.
+    for_all: tokio::sync::broadcast::Sender<String>,
     clients: Arc<WebClients>,
-}
-
-#[derive(Serialize, Clone)]
-struct WebClientPending {
-    client_id: String,
-    label: String,
-    addr: String,
-    /// The 6-digit pairing code the phone shows too (XX pairing; none for a QR pairing).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    code: Option<String>,
 }
 
 #[async_trait]
@@ -207,15 +196,12 @@ impl LinkBackend for AppBackend {
 
     fn begin_pairing(&self, req: &PairRequest) -> Result<oneshot::Receiver<PairDecision>, String> {
         let rx = self.clients.register_pending(&req.client_id, &req.label, req.peer, req.code.as_deref()).map_err(str::to_owned)?;
-        self.app.to_window(
-            "web-client-pending",
-            WebClientPending {
-                client_id: req.client_id.clone(),
-                label: req.label.clone(),
-                addr: req.peer.to_string(),
-                code: req.code.clone(),
-            },
-        );
+        self.app.to_window(Event::WebClientPending {
+            client_id: req.client_id.clone(),
+            label: req.label.clone(),
+            addr: req.peer.to_string(),
+            code: req.code.clone(),
+        });
         Ok(rx)
     }
 
@@ -231,7 +217,7 @@ impl LinkBackend for AppBackend {
         let id = self.clients.next_conn_id();
         let cancel = self.clients.register_live(id, &open.device_id, open.peer, open.perms, open.out.clone(), open.out_bytes.clone());
         crate::volume_watch::update(&self.app);
-        let events = self.bus.subscribe();
+        let events = self.for_all.subscribe();
         crate::deck_views::set_atlas(&self.app, &open.device_id, open.icon_atlas);
         if open.push {
             crate::phone_push::session_opened(&self.app, &open.device_id, open.have.clone());

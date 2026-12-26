@@ -8,6 +8,7 @@ use crate::cmd_config::edit_deck_doc;
 use crate::plugins::PluginManager;
 use nervedeck_core::profile_io::{self, Existing, ImportReport, PluginRef};
 use nervedeck_core::deck;
+use std::path::PathBuf;
 use crate::host::Host;
 
 /// Every profile, full trees, in the sidebar's order.
@@ -115,20 +116,29 @@ fn file_name(name: &str) -> String {
     if clean.is_empty() { "NerveDeck profile".into() } else { clean.into() }
 }
 
-/// Save profiles to a file the user picks: just `profile_id` (Share), or
-/// all of them (Backup). The path written, or `None` when cancelled.
-#[tauri::command(async)]
-pub fn export_profiles(profile_id: Option<String>, app: Host) -> Result<Option<String>, String> {
+/// The profiles an export holds: just `id` (Share), or all of them (Backup).
+fn profiles_to_export(id: Option<&str>, app: &Host) -> Result<Vec<serde_json::Value>, String> {
+    let mut profiles = all_profiles(app);
+    if let Some(id) = id {
+        profiles.retain(|p| p["id"].as_str() == Some(id));
+        if profiles.is_empty() {
+            return Err(format!("profile '{id}' not found"));
+        }
+    }
+    Ok(profiles)
+}
+
+/// The name to suggest for an export's file.
+pub fn export_file_name(profile_id: Option<String>, app: Host) -> Result<String, String> {
+    let Some(id) = profile_id else { return Ok("NerveDeck profiles.json".into()) };
+    let profiles = profiles_to_export(Some(&id), &app)?;
+    Ok(format!("{}.json", file_name(profiles[0]["name"].as_str().unwrap_or_default())))
+}
+
+/// Save profiles to a file. Returns the path written.
+pub fn export_profiles(profile_id: Option<String>, path: PathBuf, app: Host) -> Result<String, String> {
     crate::blocking(move || {
-        let mut profiles = all_profiles(&app);
-        let name = match &profile_id {
-            Some(id) => {
-                profiles.retain(|p| p["id"].as_str() == Some(id.as_str()));
-                let p = profiles.first().ok_or_else(|| format!("profile '{id}' not found"))?;
-                format!("{}.json", file_name(p["name"].as_str().unwrap_or_default()))
-            }
-            None => "NerveDeck profiles.json".into(),
-        };
+        let mut profiles = profiles_to_export(profile_id.as_deref(), &app)?;
         attach_tile_settings(&app, &mut profiles);
         let plugins = plugins_used(&app, &profiles);
         let images = embedded_images(&profiles);
@@ -137,24 +147,16 @@ pub fn export_profiles(profile_id: Option<String>, app: Host) -> Result<Option<S
             file["images"] = serde_json::Value::Object(images);
         }
         let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
-        let Some(path) = app.shell().save_file("NerveDeck profiles", &["json"], &name) else {
-            return Ok(None);
-        };
         std::fs::write(&path, text).map_err(|e| format!("couldn't write {}: {e}", path.display()))?;
         log::info!("Exported profiles to {}", path.display());
-        Ok(Some(path.display().to_string()))
+        Ok(path.display().to_string())
     })
 }
 
-/// Add the profiles of a file the user picks (a shared profile or a backup). The report's
+/// Add the profiles of a file (a shared profile or a backup). The report's
 /// `plugins` are only those not installed here.
-/// `None` when cancelled.
-#[tauri::command(async)]
-pub fn import_profiles(app: Host) -> Result<Option<ImportReport>, String> {
+pub fn import_profiles(path: PathBuf, app: Host) -> Result<ImportReport, String> {
     crate::blocking(move || {
-        let Some(path) = app.shell().pick_file("NerveDeck profiles", &["json"]) else {
-            return Ok(None);
-        };
         let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
         if meta.len() > 32 << 20 {
             return Err("that file is too large to be a profiles export".into());
@@ -165,7 +167,7 @@ pub fn import_profiles(app: Host) -> Result<Option<ImportReport>, String> {
         // Files from before SHIPS_WITH_APP may still list the built-ins; never install those.
         report.plugins.retain(|p| !ships_with_app(&p.id) && mgr.lookup(&p.id).is_none());
         log::info!("Imported {} profiles from {}", report.imported.len(), path.display());
-        Ok(Some(report))
+        Ok(report)
     })
 }
 

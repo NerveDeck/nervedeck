@@ -15,6 +15,7 @@
 //! not a pre-release). A fork sets `NERVEDECK_RELEASES_REPO=owner/repo` at build time.
 //! Checks run 20 s after start and every 6 h. The UI reads `get_update_status` and listens for `update-status`.
 
+use nervedeck_api::Event;
 use serde::Serialize;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -80,7 +81,7 @@ fn set(app: &Host, f: impl FnOnce(&mut Status)) {
         f(&mut s);
         s.clone()
     };
-    app.to_window("update-status", snapshot);
+    app.to_window(Event::UpdateStatus(serde_json::json!(snapshot)));
 }
 
 /// `1.2.10` > `1.2.9`; pre-release suffixes are ignored.
@@ -223,16 +224,15 @@ fn sha256_in(sums: &str, file: &str) -> Option<String> {
     })
 }
 
-fn user_agent() -> String {
-    format!("NerveDeck/{}", env!("CARGO_PKG_VERSION"))
-}
+/// GitHub refuses requests without one.
+const USER_AGENT: &str = "NerveDeck";
 
 /// The newest published release, or None when the repository has none yet.
 async fn latest_release() -> Result<Option<Release>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let res = crate::http()
         .get(&url)
-        .header(reqwest::header::USER_AGENT, user_agent())
+        .header(reqwest::header::USER_AGENT, USER_AGENT)
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .timeout(Duration::from_secs(20))
         .send()
@@ -256,7 +256,7 @@ async fn release_sha256(release: &Release, file: &str) -> Result<String, String>
 async fn download(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
     let res = crate::http()
         .get(url)
-        .header(reqwest::header::USER_AGENT, user_agent())
+        .header(reqwest::header::USER_AGENT, USER_AGENT)
         .timeout(timeout)
         .send()
         .await
@@ -280,12 +280,10 @@ fn install_command() -> String {
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
-#[tauri::command]
 pub fn get_update_status(app: Host) -> Status {
     app.updates.status.lock().unwrap().clone()
 }
 
-#[tauri::command]
 pub async fn check_for_update(app: Host) -> Result<Status, String> {
     if !app.updates.status.lock().unwrap().supported {
         return Err("This build doesn't check for updates.".into());
@@ -297,7 +295,6 @@ pub async fn check_for_update(app: Host) -> Result<Status, String> {
 /// macOS: swap in the update (downloading it first if needed) and restart. Windows: download the
 /// installer, run it once the app has quit. Linux: install the package and restart. Otherwise open
 /// the download link.
-#[tauri::command]
 pub async fn apply_update(app: Host) -> Result<(), String> {
     let status = get_update_status(app.clone());
     match status.action {
@@ -328,7 +325,6 @@ pub async fn apply_update(app: Host) -> Result<(), String> {
 }
 
 /// macOS: copy the running app into /Applications and relaunch from there.
-#[tauri::command]
 pub fn move_to_applications(app: Host) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     return mac::move_to_applications(&app);

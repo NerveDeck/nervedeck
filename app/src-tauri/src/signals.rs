@@ -13,6 +13,7 @@
 //!   re-picks within its own profiles and is told only when its pick moved). A menu tests its
 //!   rules against the bus's values as it opens ([`snapshot_over`]): an in-memory match, no I/O.
 
+use nervedeck_api::Event;
 use nervedeck_events::sources::{WINDOW_APP, WINDOW_TITLE};
 use nervedeck_events::{Bus, Snapshot};
 use serde_json::{json, Value};
@@ -29,7 +30,6 @@ pub fn init(app: &Host) {
         if handle.signals.get().is_some_and(|bus| bus.is_wanted(&c.signal)) {
             crate::deck_views::on_signals(&handle);
         }
-        handle.to_window("signal-changed", json!({ "signal": c.signal, "value": c.value }));
     });
     let _ = app.signals.set(bus);
 }
@@ -66,7 +66,7 @@ pub fn sync_declarations(app: &Host) {
             }
         }
     }
-    app.to_window("signals-changed", Value::Null);
+    app.to_window(Event::SignalsChanged);
     update(app);
 }
 
@@ -120,7 +120,6 @@ pub fn snapshot_over(app: &Host, over: Option<&nervedeck_os::window::Window>) ->
 // ── For the rule editors ────────────────────────────────────────────────────
 
 /// Every signal a rule can use here: the declaration, who reports it and its value now.
-#[tauri::command]
 pub fn list_signals(app: Host) -> Value {
     let bus = bus(&app);
     let values = bus.snapshot();
@@ -147,7 +146,6 @@ pub fn list_signals(app: Host) -> Value {
 }
 
 /// A signal's last reported value, for the editor's "current value" (null: none).
-#[tauri::command]
 pub fn read_signal(id: String, app: Host) -> Value {
     bus(&app).get(&id).unwrap_or(Value::Null)
 }

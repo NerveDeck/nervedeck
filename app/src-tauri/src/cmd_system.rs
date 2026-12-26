@@ -3,7 +3,6 @@
 
 use super::*;
 
-#[tauri::command]
 pub fn get_gateway_info(app: Host) -> serde_json::Value {
     let name = hostname();
     let (port, enabled) = app.gateway.status();
@@ -21,7 +20,6 @@ pub fn get_gateway_info(app: Host) -> serde_json::Value {
 
 /// Devices → a device → Profiles: the profiles it may use (null = all of its type) and its own
 /// default. Its open deck follows at once.
-#[tauri::command]
 pub fn set_web_client_deck(
     client_id: String,
     profiles: Option<Vec<String>>,
@@ -38,24 +36,20 @@ pub fn set_web_client_deck(
 // ── Devices a plugin brought (hardware decks) ────────────────────────────────
 
 /// Every known hardware device, plugged in or not: `{ devices: [...] }`.
-#[tauri::command]
 pub fn list_plugin_devices(app: Host) -> serde_json::Value {
     crate::plugin_devices::list_json(&app)
 }
 
 /// Switch a hardware device on or off (new ones are off).
-#[tauri::command]
 pub fn set_plugin_device_enabled(device: String, enabled: bool, app: Host) -> Result<(), String> {
     if crate::plugin_devices::set_enabled(&app, &device, enabled) { Ok(()) } else { Err(format!("no such device '{device}'")) }
 }
 
-#[tauri::command]
 pub fn rename_plugin_device(device: String, name: String) -> Result<(), String> {
     if crate::plugin_devices::rename(&device, &name) { Ok(()) } else { Err(format!("no such device '{device}'")) }
 }
 
 /// The profiles a hardware device may use (null = all of its type) and its default.
-#[tauri::command]
 pub fn set_plugin_device_deck(device: String, profiles: Option<Vec<String>>, default_profile: Option<String>, app: Host) -> Result<(), String> {
     if !crate::plugin_devices::set_deck_scope(&device, profiles, default_profile) {
         return Err(format!("no such device '{device}'"));
@@ -67,20 +61,17 @@ pub fn set_plugin_device_deck(device: String, profiles: Option<Vec<String>>, def
 
 /// A hardware device's own background: `which` is `full` (its whole display) or `strip` (its display
 /// strip alone); `data` the picked image (base64), or None to take it away.
-#[tauri::command]
 pub fn set_plugin_device_background(device: String, which: String, data: Option<String>, app: Host) -> Result<(), String> {
     let which = crate::device_backgrounds::Which::parse(&which).ok_or("which must be full or strip")?;
     crate::device_backgrounds::set(&app, &device, which, data)
 }
 
 /// A hardware device's own background as a `data:` URL, if it has one.
-#[tauri::command]
 pub fn get_plugin_device_background(device: String, which: String) -> Option<String> {
     crate::device_backgrounds::get(&device, crate::device_backgrounds::Which::parse(&which)?)
 }
 
 /// Forget a hardware device and its settings (only while it is unplugged).
-#[tauri::command]
 pub fn forget_plugin_device(device: String, app: Host) -> Result<(), String> {
     if crate::plugin_devices::forget(&app, &device) { Ok(()) } else { Err("the device is plugged in, or unknown".into()) }
 }
@@ -110,7 +101,6 @@ pub fn read_phone_background(hash: &str) -> Option<Vec<u8>> {
 
 /// Devices → a phone → Background. `data`: a JPEG (base64; the config window crops and resizes
 /// it), or None for no picture. Sent to the phone at once (its `theme` event).
-#[tauri::command]
 pub fn set_device_background(client_id: String, data: Option<String>, app: Host) -> Result<(), String> {
     use base64::Engine as _;
     use sha2::{Digest, Sha256};
@@ -143,7 +133,6 @@ pub fn set_device_background(client_id: String, data: Option<String>, app: Host)
 }
 
 /// The background a phone has (a `data:` URL for the Devices preview), if it has one.
-#[tauri::command]
 pub fn get_device_background(client_id: String) -> Option<String> {
     use base64::Engine as _;
     let hash = crate::web_clients::load_approved().into_iter().find(|c| c.id == client_id)?.background?;
@@ -152,7 +141,6 @@ pub fn get_device_background(client_id: String) -> Option<String> {
 }
 
 /// Devices → a phone → its name.
-#[tauri::command]
 pub fn rename_web_client(client_id: String, label: String, app: Host) -> Result<(), String> {
     if app.clients.rename(&client_id, &label) {
         Ok(())
@@ -161,13 +149,11 @@ pub fn rename_web_client(client_id: String, label: String, app: Host) -> Result<
     }
 }
 
-#[tauri::command]
 pub fn list_web_clients(app: Host) -> serde_json::Value {
     app.clients.list_json()
 }
 
 /// A new phone gets Deck only; its other modes are turned on on its Devices page.
-#[tauri::command]
 pub fn approve_web_client(client_id: String, app: Host) -> Result<(), String> {
     let clients = &app.clients;
     if clients.resolve_pending(&client_id, ApprovalOutcome::Approve) {
@@ -177,7 +163,6 @@ pub fn approve_web_client(client_id: String, app: Host) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
 pub fn deny_web_client(client_id: String, app: Host) -> Result<(), String> {
     let clients = &app.clients;
     if clients.resolve_pending(&client_id, ApprovalOutcome::Deny("denied by user".into())) {
@@ -187,7 +172,6 @@ pub fn deny_web_client(client_id: String, app: Host) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
 pub fn revoke_web_client(client_id: String, app: Host) -> Result<(), String> {
     let clients = &app.clients;
     if clients.revoke(&client_id) {
@@ -200,28 +184,18 @@ pub fn revoke_web_client(client_id: String, app: Host) -> Result<(), String> {
 
 /// The config window's "detect app" button: the app of the frontmost window that isn't
 /// NerveDeck's (exe name, bundle id or window class).
-#[tauri::command]
 pub fn foreground_app_name() -> Option<String> {
     nervedeck_os::window::target().map(|w| w.app_id).filter(|a| !a.is_empty())
 }
 
 /// Why an auto-open condition's `/regex/` won't compile, for the profile editors;
 /// `None` when it's fine. Checked by the same engine that matches it.
-#[tauri::command]
 pub fn check_match_pattern(pattern: String) -> Option<String> {
     nervedeck_core::auto_open::pattern_error(&pattern)
 }
 
-/// `"windows"`, `"macos"` or `"linux"`: the UI hides actions and settings that don't
-/// apply to this OS.
-#[tauri::command]
-pub fn get_platform() -> &'static str {
-    std::env::consts::OS
-}
-
 /// Whether global input works: Accessibility + Input Monitoring on macOS,
 /// always granted on Windows.
-#[tauri::command]
 pub fn get_input_permissions() -> nervedeck_input::InputPermissions {
     nervedeck_input::input_permissions()
 }
@@ -229,7 +203,6 @@ pub fn get_input_permissions() -> nervedeck_input::InputPermissions {
 /// Show the OS permission prompts (macOS shows each one only once; Linux asks
 /// polkit for the password and grants device access). Async: the Linux
 /// prompt blocks until the user answers.
-#[tauri::command(async)]
 pub fn request_input_permissions(app: Host) -> Result<nervedeck_input::InputPermissions, String> {
     crate::blocking(move || {
         nervedeck_input::request_input_permissions()?;
@@ -240,14 +213,12 @@ pub fn request_input_permissions(app: Host) -> Result<nervedeck_input::InputPerm
 
 /// Open System Settings at the privacy pane for `kind`
 /// (`"accessibility"` / `"input_monitoring"`).
-#[tauri::command]
 pub fn open_permission_settings(kind: String) {
     nervedeck_input::open_permission_settings(&kind);
 }
 
 /// Record the next key / button / HID combo for a menu's shortcut. Returns
 /// the binding as JSON; errors on timeout or a lone-Esc cancel.
-#[tauri::command(async)]
 pub fn capture_binding(app: Host) -> Result<String, String> {
     crate::blocking(move || {
         // evdev is read passively: without access to /dev/input the capture
@@ -270,7 +241,6 @@ pub fn capture_binding(app: Host) -> Result<String, String> {
 }
 
 /// Stop a running `capture_binding` (the config window's Clear button); it then reports "cancelled".
-#[tauri::command]
 pub fn cancel_capture_binding(app: Host) {
     crate::menu::cancel_recording(&app);
 }
@@ -417,7 +387,6 @@ mod launch_agent {
 
 /// Show the logs folder. Plain `explorer.exe` (still inside the package) so the
 /// redirected `%APPDATA%\NerveDeck\logs` path resolves.
-#[tauri::command(async)]
 pub fn open_logs_folder() -> Result<(), String> {
     let dir = nervedeck_core::config::logs_dir().map_err(|e| e.to_string())?;
     #[cfg(target_os = "windows")]
@@ -427,7 +396,6 @@ pub fn open_logs_folder() -> Result<(), String> {
 }
 
 /// Open a web or mail link from the config window in the user's own app for it.
-#[tauri::command(async)]
 pub fn open_external(url: String) -> Result<(), String> {
     if !["https://", "http://", "mailto:"].iter().any(|scheme| url.starts_with(scheme)) {
         return Err("Only web and mail links can be opened".into());
@@ -436,8 +404,7 @@ pub fn open_external(url: String) -> Result<(), String> {
 }
 
 /// Facts for a support email. The UI adds the plugin list.
-#[tauri::command]
-pub fn get_diagnostics() -> serde_json::Value {
+pub fn get_diagnostics(app: Host) -> serde_json::Value {
     #[cfg(target_os = "windows")]
     let os = {
         use std::os::windows::process::CommandExt;
@@ -465,24 +432,17 @@ pub fn get_diagnostics() -> serde_json::Value {
         let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         format!("{distro} (kernel {}, {session} {desktop})", kernel.trim())
     };
-    let log_tail = nervedeck_core::config::logs_dir()
-        .ok()
-        .and_then(|d| std::fs::read_to_string(d.join("nervedeck.log")).ok())
-        .map(|t| {
-            let lines: Vec<&str> = t.lines().collect();
-            lines[lines.len().saturating_sub(200)..].join("\n")
-        })
-        .unwrap_or_default();
+    let log = crate::app_log::read_app_log().map(|log| log.text).unwrap_or_default();
+    let lines: Vec<&str> = log.lines().collect();
     serde_json::json!({
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": app.version,
         "os": os,
-        "log_tail": log_tail,
+        "log_tail": lines[lines.len().saturating_sub(200)..].join("\n"),
     })
 }
 
 /// Return `true` if NerveDeck is registered to start on login.
-#[tauri::command]
-pub async fn get_autostart() -> bool {
+pub fn get_autostart() -> bool {
     #[cfg(target_os = "windows")]
     return crate::win_startup::startup_enabled();
     #[cfg(not(target_os = "windows"))]
@@ -490,8 +450,7 @@ pub async fn get_autostart() -> bool {
 }
 
 /// Turn start-on-login on or off.
-#[tauri::command]
-pub async fn set_autostart(enabled: bool) -> Result<(), String> {
+pub fn set_autostart(enabled: bool) -> Result<(), String> {
     // See repair_autostart: the entry belongs to the installed app.
     if !nervedeck_core::config::is_installed_app() {
         return Err("Start at login is not available in dev and test builds".into());
@@ -644,7 +603,6 @@ pub fn lan_ipv4() -> Option<String> {
 
 /// What an AI assistant's MCP config needs to start `nervedeck-app mcp` (`mcp.rs`), and whether the
 /// control API it talks to is on.
-#[tauri::command]
 pub fn get_mcp_setup(app: Host) -> serde_json::Value {
     let command = mcp_command();
     let running = app.control_api.get().is_some_and(|a| a.enabled());

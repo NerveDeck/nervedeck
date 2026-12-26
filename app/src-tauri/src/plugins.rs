@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use nervedeck_api::Event;
 use nervedeck_core::plugin::{self, Manifest, PluginCatalog, MIN_PROTOCOL, PROTOCOL};
 use log::{info, warn};
 use crate::host::Host;
@@ -290,7 +291,7 @@ impl PluginManager {
                 plugin_host::report_error_on_all(&app, id, "plugin crashed");
                 let name = self.lookup(id).map(|(m, _)| m.name).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string());
                 plugin_host::notify(&app, "error", id, format!("{name} stopped working and was turned off. Start it again from Plugins."), Some("restart"));
-                plugin_host::bus_emit(&app, "plugin-catalog-changed", serde_json::Value::Null);
+                app.to_window(Event::PluginCatalogChanged);
             }
         }
     }
@@ -323,7 +324,7 @@ impl PluginManager {
         let message = format!("{name} can't start: it needs {library}, which is not installed. Install it, then start the plugin again.");
         plugin_host::report_error_on_all(app, id, &message);
         plugin_host::notify(app, "error", id, message, Some("restart"));
-        plugin_host::bus_emit(app, "plugin-catalog-changed", serde_json::Value::Null);
+        app.to_window(Event::PluginCatalogChanged);
     }
 
     /// The plugin that owns a catalog action id (first match).
@@ -433,7 +434,7 @@ impl PluginManager {
                 }
             }
         }
-        plugin_host::bus_emit(self.app(), "plugin-catalog-changed", serde_json::Value::Null);
+        self.app().to_window(Event::PluginCatalogChanged);
     }
 
     /// Every installed plugin with its status, for the control API's `list_plugins`.

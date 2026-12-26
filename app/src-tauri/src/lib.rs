@@ -2,20 +2,17 @@
 //! `linux_window.rs`.
 //!
 //! The backend does a handful of narrow jobs:
-//!   1. Action executor   — `execute_slice` runs one or more actions from a
-//!      named slice; the backend resolves the action from the profile store and
-//!      handles both native (built-in fast path) and external (WebSocket) dispatch.
-//!   2. File writer        — `save_settings` / `save_profiles` write raw text.
-//!   3. File reader        — `get_settings` / `get_profiles` return raw text.
-//!   4. Menus              — a shortcut opens a menu that a plugin draws (`menu.rs`).
-//!   5. Plugin host         — spawns/persists plugins, forwards invokes over the
+//!   1. Action executor   — runs what a press of a key holds, native (built-in fast path) or a plugin's.
+//!   2. Requests           — answers the window (`requests.rs`): profiles, settings, plugins, phones, icons.
+//!   3. Menus              — a shortcut opens a menu that a plugin draws (`menu.rs`).
+//!   4. Plugin host         — spawns/persists plugins, forwards invokes over the
 //!      websocket, and holds an in-memory (never on disk) runtime-state cache
 //!      that plugins own and report into.
 //!
-//! Profiles JSON is now also held in memory (ProfileDoc) so `execute_slice`
-//! can look up any slice without the UI having to compile or route actions.
+//! The profiles are held in memory (ProfileDoc), so a press looks nothing up on the disk.
 
 mod host;
+mod requests;
 mod runtime;
 mod shell;
 mod appearance;
@@ -51,8 +48,8 @@ pub fn forward_overlay_command() -> Option<i32> {
 }
 
 /// `nervedeck-app mcp`: serve MCP on stdio (mcp.rs). `None` for a normal launch.
-pub fn mcp_server() -> Option<i32> {
-    mcp::run_from_args()
+pub fn mcp_server(version: &str) -> Option<i32> {
+    mcp::run_from_args(version)
 }
 mod mcp;
 #[cfg(target_os = "macos")]
@@ -115,9 +112,8 @@ pub(crate) fn service_runtime(name: &str) -> Option<tokio::runtime::Runtime> {
         .ok()
 }
 
-/// Run blocking work (a file dialog, a wait on a plugin, a workflow's delays) from a command
-/// Tauri runs as a task: `#[tauri::command(async)]` on a plain `fn` runs it on a runtime
-/// worker. `block_in_place` hands that worker's other tasks to another thread first, so the
+/// Run blocking work (a wait on a plugin, a workflow's delays) inside an async task.
+/// `block_in_place` hands the worker's other tasks to another thread first, so the
 /// small runtime never runs out of workers. Elsewhere (a plain thread, a single-threaded
 /// runtime) `f` just runs.
 pub(crate) fn blocking<T>(f: impl FnOnce() -> T) -> T {
@@ -160,7 +156,7 @@ fn install_panic_hook() {
     }));
 }
 
-fn init_logging() {
+fn init_logging(version: &str) {
     // Debug is allowed here and gated at runtime by Developer mode (app_log::set_debug).
     let default_filter = "warn,nervedeck_app_lib=debug,nervedeck_core=debug,nervedeck_input=debug,nervedeck_events=debug,nervedeck_icons=debug,ui=debug";
     let env_override = std::env::var_os("RUST_LOG").is_some();
@@ -176,7 +172,7 @@ fn init_logging() {
             if app_log::install(builder, env_override).is_ok() {
                 log::info!(
                     "NerveDeck {} starting on {} {} (debug logging {})",
-                    env!("CARGO_PKG_VERSION"),
+                    version,
                     std::env::consts::OS,
                     std::env::consts::ARCH,
                     if app_log::debug_on() { "on" } else { "off" },
@@ -192,9 +188,8 @@ fn init_logging() {
 
 // ── Shared state ────────────────────────────────────────────────────────────
 
-/// In-memory copy of the deck profiles document — populated at startup and refreshed on
-/// every `save_profiles`. The backend reads slices from this store at dispatch
-/// time so the UI only needs to send `(menu_id, slice_id)`.
+/// In-memory copy of the deck profiles document — populated at startup and refreshed by
+/// every edit.
 ///
 /// The deck profiles document as one shared snapshot. A reader takes the `Arc` (a pointer copy) and
 /// reads it as long as it likes, however many saves happen meanwhile; a save replaces the `Arc`, never
@@ -202,12 +197,23 @@ fn init_logging() {
 #[derive(Default)]
 pub struct ProfileDoc {
     current: Mutex<Arc<serde_json::Value>>,
+    editing: Mutex<()>,
 }
 
 impl ProfileDoc {
     /// The document now.
     pub fn snapshot(&self) -> Arc<serde_json::Value> {
         Arc::clone(&self.current.lock().unwrap())
+    }
+
+    /// Change a copy of the document and make it the document; the one it replaces. One edit at a time,
+    /// so none is lost, while readers never wait.
+    pub fn edit(&self, edit: impl FnOnce(&mut serde_json::Value) -> Result<(), String>) -> Result<Arc<serde_json::Value>, String> {
+        let _one = self.editing.lock().unwrap();
+        // The one deep copy.
+        let mut doc = (*self.snapshot()).clone();
+        edit(&mut doc)?;
+        Ok(self.replace(doc))
     }
 
     /// Make `doc` the document; the one it replaces.
@@ -334,6 +340,24 @@ mod profile_doc_tests {
     use serde_json::json;
 
     /// A reader keeps the document it took, whatever is saved after.
+    #[test]
+    fn edits_from_several_threads_are_all_kept() {
+        let store = ProfileDoc::default();
+        store.replace(serde_json::json!(0));
+        std::thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    for _ in 0..500 {
+                        store.edit(|doc| Ok(*doc = (doc.as_u64().unwrap() + 1).into())).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(*store.snapshot(), 2000);
+        assert!(store.edit(|doc| { *doc = 0.into(); Err("no".into()) }).is_err());
+        assert_eq!(*store.snapshot(), 2000, "a refused edit changes nothing");
+    }
+
     #[test]
     fn a_snapshot_is_not_changed_by_a_later_save() {
         let store = ProfileDoc::default();

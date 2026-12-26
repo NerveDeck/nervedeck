@@ -19,7 +19,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-use crate::host::Host;
 
 use crate::cmd_icons::{image_ext, sniff_icon_ext};
 
@@ -262,24 +261,12 @@ fn list_in(root: &Path) -> Vec<Value> {
     out
 }
 
-#[tauri::command]
-pub fn list_icon_packs() -> Vec<Value> {
-    list_packs()
-}
-
-/// Open a file picker for an icon pack ZIP and install it. Returns the pack's id, or "" if the
-/// user cancels.
-#[tauri::command(async)]
-pub fn install_icon_pack(app: Host) -> Result<String, String> {
-    crate::blocking(move || {
-        let picked = app.shell().pick_file("Icon pack", &["zip", "streamDeckIconPack", "nervedeckIconPack"]);
-        let Some(src) = picked else { return Ok(String::new()) };
-        install_into(&src, &packs_root()?, |id| crate::icon_assets::forget_prefix(&format!("packs/{id}/")))
-    })
+/// Install an icon pack ZIP. Returns the pack's id.
+pub fn install_icon_pack(src: PathBuf) -> Result<String, String> {
+    crate::blocking(|| install_into(&src, &packs_root()?, |id| crate::icon_assets::forget_prefix(&format!("packs/{id}/"))))
 }
 
 /// Delete an installed pack and every processed icon (master, map entry) made from it.
-#[tauri::command]
 pub fn remove_icon_pack(id: String) -> Result<(), String> {
     if !valid_id(&id) {
         return Err("invalid pack id".into());
