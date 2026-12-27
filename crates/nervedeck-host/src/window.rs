@@ -6,6 +6,7 @@ use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use nervedeck_api::pipe::{self, ToEngine, ToWindow};
@@ -28,6 +29,8 @@ struct Open {
     process: Child,
     /// A thread of its own writes these, so a window that hangs never holds up the engine.
     to: Sender<ToWindow>,
+    /// The thread that answers it. It ends when everything the window said was heard.
+    hears: JoinHandle<()>,
     /// Asked to come forward and hasn't yet. If it was just closing, a new one is started.
     wanted: bool,
 }
@@ -52,11 +55,12 @@ impl Window {
             slot.over = true;
             slot.open.take()
         };
-        let Some(Open { mut process, to, .. }) = open else { return };
+        let Some(Open { mut process, to, hears, .. }) = open else { return };
         let _ = to.send(ToWindow::Close);
         let end = Instant::now() + CLOSING;
         while Instant::now() < end {
-            if !matches!(process.try_wait(), Ok(None)) {
+            // Its last word may be an edit to save.
+            if !matches!(process.try_wait(), Ok(None)) && hears.is_finished() {
                 return;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -121,11 +125,11 @@ fn start(host: &Host, program: &mut Command) -> std::io::Result<Open> {
         }
     })?;
     let (host, answers) = (host.clone(), to.clone());
-    std::thread::Builder::new().name("nervedeck-window".into()).spawn(move || {
+    let hears = std::thread::Builder::new().name("nervedeck-window".into()).spawn(move || {
         let understood = serve(&host, &mut from, &answers);
         gone(&host, id, understood);
     })?;
-    Ok(Open { process, to, wanted: false })
+    Ok(Open { process, to, hears, wanted: false })
 }
 
 /// Answer the window until it is gone. `false`: it said something that makes no sense.
@@ -282,6 +286,18 @@ mod tests {
         assert_eq!((slot.folder.as_deref(), slot.slot.as_deref()), (Some("stack"), Some("stack")));
         assert_eq!(slot.matrix, [[Control::Strip; 4], [Control::Dial; 4]]);
         assert_eq!((&*slot.tiles[0].title, slot.tiles.len()), ("Volume", 4));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn closing_waits_for_the_last_word_of_the_window() {
+        let host = Host::new("1.2.3".into());
+        // The process ends at once; what it wrote is still coming.
+        let open = start(&host, Command::new("sh").args(["-c", "cat > /dev/null; sleep 0.3 &"])).unwrap();
+        host.window.0.lock().unwrap().open = Some(open);
+        let start = Instant::now();
+        host.window.close();
+        assert!((Duration::from_millis(300)..CLOSING).contains(&start.elapsed()), "{:?}", start.elapsed());
     }
 
     #[cfg(target_os = "linux")]
