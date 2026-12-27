@@ -118,6 +118,11 @@ pub fn plan(settings: &Value, terms: &Value) -> Option<Plan> {
 }
 
 impl Plan {
+    /// They have been through it before.
+    pub fn is_returning(&self) -> bool {
+        self.returning
+    }
+
     fn step(&self) -> Step {
         self.steps[self.at]
     }

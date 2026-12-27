@@ -41,6 +41,7 @@ mod rules;
 mod settings;
 mod shortcut;
 mod tile;
+mod tour;
 #[cfg(test)]
 mod tests;
 

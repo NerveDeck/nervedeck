@@ -271,11 +271,13 @@ impl Settings {
             let switch = Switch::new(key).accessibility_label(name).checked(self.all[key] == true);
             row(name, hint, switch.on_change(cx.listener(move |this, on: &bool, window, cx| this.change(key, json!(on), window, cx))), cx)
         });
+        let tour = Button::new("take-tour").outline().small().label("Take the tour").on_click(|_, window, cx| window.dispatch_action(Box::new(crate::tour::TakeTour), cx));
         let first = [
             row("Appearance", "System is what your desktop is set to.", modes, cx),
             row("Start when you sign in", "Your devices, shortcuts and phone work without opening this window.", start, cx),
         ];
-        rows(first.into_iter().chain(switches), cx)
+        let last = [row("The tour", "A few words on each part of the window.", tour, cx)];
+        rows(first.into_iter().chain(switches).chain(last), cx)
     }
 }
 

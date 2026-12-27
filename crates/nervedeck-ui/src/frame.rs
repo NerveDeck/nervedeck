@@ -9,8 +9,8 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, IconName, Selectable as _, Sizable as _, StyledExt as _, Theme, ThemeMode, TitleBar, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use nervedeck_api::Event;
-use serde_json::Value;
+use nervedeck_api::{Event, Request};
+use serde_json::{json, Value};
 
 use crate::canvas::edit::{self, shortcut, Redo, Undo};
 use crate::devices::{self, Devices, Review};
@@ -24,6 +24,8 @@ use crate::parts;
 use crate::settings::{Section, Settings};
 use crate::notices;
 use crate::tile::lucide;
+use crate::tour::{self, TakeTour};
+use crate::engine::ask;
 
 actions!(nervedeck, [ShowProfiles, ShowDevices, ShowPlugins, ShowSettings]);
 
@@ -71,6 +73,8 @@ pub struct Frame {
     /// Dark or light as set in the settings; `None`: as the system.
     mode: Option<ThemeMode>,
     focus: FocusHandle,
+    /// The tour was taken or skipped once.
+    toured: bool,
 }
 
 impl Frame {
@@ -116,17 +120,22 @@ impl Frame {
         let page = cx.new(|cx| Settings::new(window, cx));
         // The title bar says that there is an update.
         cx.observe(&page, |_, _, cx| cx.notify()).detach();
+        // Someone new gets the tour once the first run is over.
+        let fresh = first_run.as_ref().is_some_and(|plan| !plan.is_returning());
         let first_run = first_run.map(|plan| {
             let first_run = cx.new(|cx| FirstRun::new(plan, settings, profiles.clone(), window, cx));
-            cx.subscribe_in(&first_run, window, |frame, _, _: &Finished, window, cx| {
+            cx.subscribe_in(&first_run, window, move |frame, _, _: &Finished, window, cx| {
                 frame.first_run = None;
                 frame.go(Page::Profiles, window, cx);
+                if fresh && !frame.toured {
+                    frame.take_tour(&TakeTour, window, cx);
+                }
             })
             .detach();
             first_run
         });
         notices::load(cx);
-        let mut frame = Self { page: Page::Profiles, profiles, devices, plugins, settings: page, first_run, mode: None, focus: cx.focus_handle() };
+        let mut frame = Self { page: Page::Profiles, profiles, devices, plugins, settings: page, first_run, mode: None, focus: cx.focus_handle(), toured: false };
         frame.settle(settings, window, cx);
         match &frame.first_run {
             Some(first_run) => first_run.read(cx).keys().focus(window, cx),
@@ -152,6 +161,7 @@ impl Frame {
     /// The settings are these now.
     fn settle(&mut self, settings: &Value, window: &mut Window, cx: &mut Context<Self>) {
         self.mode = mode(settings);
+        self.toured = settings["onboarding_done"] == true;
         self.look(window, cx);
         self.settings.update(cx, |page, cx| page.take(settings, cx));
         // Without the control API there is nothing an assistant could connect to.
@@ -265,6 +275,28 @@ impl Frame {
             self.go(Page::Profiles, window, cx);
         }
         self.profiles.update(cx, |profiles, cx| profiles.new_profile(None, window, cx));
+    }
+
+    /// Show the tour. Once it is over it doesn't follow the first run again.
+    fn take_tour(&mut self, _: &TakeTour, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        self.go(Page::Profiles, window, cx);
+        let this = cx.weak_entity();
+        let over = move |_: &mut Window, cx: &mut App| {
+            let Ok(toured) = this.update(cx, |frame, _| std::mem::replace(&mut frame.toured, true)) else { return };
+            if !toured {
+                let done = ask::<()>(Request::ChangeSettings { changes: json!({ "onboarding_done": true }) }, cx);
+                cx.background_spawn(async move {
+                    if let Err(e) = done.await {
+                        log::warn!("That the tour was taken isn't saved: {e}");
+                    }
+                })
+                .detach();
+            }
+        };
+        tour::open(over, window, cx);
     }
 
     /// Open Go to. Another dialog asks something: that comes first.
@@ -390,6 +422,7 @@ impl Render for Frame {
             .on_action(cx.listener(|frame, _: &ShowSettings, window, cx| frame.go(Page::Settings, window, cx)))
             .on_action(cx.listener(Self::new_profile))
             .on_action(cx.listener(Self::go_to))
+            .on_action(cx.listener(Self::take_tour))
             .on_action(cx.listener(|frame, _: &Undo, window, cx| frame.step(true, window, cx)))
             .on_action(cx.listener(|frame, _: &Redo, window, cx| frame.step(false, window, cx)))
             .bg(cx.theme().background)
