@@ -4,8 +4,7 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::{CommunityPlugin, RegistryPlugin, Request};
@@ -153,7 +152,12 @@ impl Plugins {
     /// Install one, after a question when nobody has looked at it.
     fn want(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         // The button may be gone afterwards, and the keyboard with it.
-        if self.open.is_some() { &self.inside } else { &self.grid }.focus(window, cx);
+        if self.open.is_some() {
+            self.inside.focus(window, cx);
+        } else {
+            self.stand_on(id);
+            self.grid.focus(window, cx);
+        }
         match self.find(id) {
             Some(Plugin { offer: None, community: Some(plugin), .. }) => self.ask_to_trust(plugin, window, cx),
             _ => self.get(vec![id.to_owned()], window, cx),
@@ -179,10 +183,15 @@ impl Plugins {
 
     /// Show a plugin of the page that is open. Its way back leads here.
     pub(super) fn enter(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.on = self.found.iter().position(|found| *found == id).unwrap_or_default();
+        self.stand_on(&id);
         self.choose(id, window, cx);
         self.is_from_store = true;
         self.inside.focus(window, cx);
+    }
+
+    /// The keyboard is on this card, or will be when it comes back to them.
+    fn stand_on(&mut self, id: &str) {
+        self.on = self.found.iter().position(|found| found == id).unwrap_or_default();
     }
 
     pub(super) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -242,14 +251,16 @@ impl Plugins {
         if self.store != Store::Discover || kinds.is_empty() {
             return None;
         }
-        let at = self.kind.as_ref().and_then(|kind| kinds.iter().position(|is| is == kind)).map_or(0, |at| at + 1);
-        let tabs = std::iter::once("All".to_owned()).chain(kinds.iter().cloned()).map(|kind| Tab::new().label(kind));
-        let tabs = TabBar::new("kinds").pill().small().selected_index(at).children(tabs);
-        let tabs = tabs.on_click(cx.listener(move |this, at: &usize, _, cx| {
-            this.kind = at.checked_sub(1).and_then(|at| kinds.get(at)).cloned();
-            this.start_over(cx);
-        }));
-        Some(div().flex_shrink_0().px_6().pt_4().child(tabs))
+        let kinds = std::iter::once(None).chain(kinds.into_iter().map(Some)).enumerate().map(|(n, kind)| {
+            let on = self.kind == kind;
+            let button = Button::new(("kind", n)).small().label(kind.clone().unwrap_or_else(|| "All".into())).selected(on);
+            button.when(on, |button| button.secondary()).when(!on, |button| button.ghost()).on_click(cx.listener(move |this, _, _, cx| {
+                this.kind = kind.clone();
+                this.start_over(cx);
+            }))
+        });
+        // In a small window they take two rows.
+        Some(h_flex().id("kinds").role(Role::Group).aria_label("Kinds of plugins").flex_shrink_0().flex_wrap().gap_1().px_6().pt_4().children(kinds.collect::<Vec<_>>()))
     }
 
     /// The cards, or why there are none.
@@ -327,7 +338,7 @@ impl Plugins {
             .border_color(if on { ring } else { border })
             .hover(|card| card.bg(accent.opacity(0.5)))
             .child(top)
-            .child(div().text_sm().text_color(muted).line_clamp(2).child(plugin.summary().to_owned()))
+            .child(div().text_sm().text_color(muted).line_clamp(2).text_ellipsis().child(plugin.summary().to_owned()))
             .on_click(cx.listener(move |this, _, window, cx| this.enter(open.clone(), window, cx)))
             .test_support()
     }

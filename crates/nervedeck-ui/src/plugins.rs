@@ -505,7 +505,7 @@ impl Plugins {
         let back = Button::new("back").ghost().small().icon(lucide("arrow-left")).accessibility_label("Back").tooltip("Back").on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx)));
         let get = (plugin.installed.is_none() || plugin.update().is_some()).then(|| self.get_button(plugin, "get".into(), true, cx));
         let bar = parts::bar(cx).children(self.is_from_store.then_some(back)).child(title).children(plugin.installed.is_some().then(|| self.run(plugin, cx))).children(get);
-        let about = div().flex_1().min_w_0().text_sm().text_color(muted).line_clamp(3).child(plugin.summary().to_owned());
+        let about = div().flex_1().min_w_0().text_sm().text_color(muted).line_clamp(3).text_ellipsis().child(plugin.summary().to_owned());
         let head = h_flex().flex_shrink_0().p_6().pb_4().gap_4().child(picture(plugin, px(56.), cx)).child(about);
         let parts = self.parts(plugin);
         let at = parts.iter().position(|(part, _)| *part == self.part).unwrap_or_default();

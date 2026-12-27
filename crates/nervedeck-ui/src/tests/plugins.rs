@@ -144,6 +144,11 @@ fn the_store_shows_what_can_be_installed(cx: &mut TestAppContext) {
         let widths = ["obs", "music", "mixer"].map(|id| window.find(SharedString::from(format!("card-{id}"))).bounds().size.width);
         assert!(widths.iter().all(|width| (*width - widths[0]).abs() < gpui_kit::px(1.) && *width > gpui_kit::px(290.)), "{widths:?}");
     });
+    let kinds: Vec<_> = open.doing(cx, |window, _| (0..4usize).filter_map(|n| Some(window.try_find(("kind", n))?.label()?.to_string())).collect());
+    assert_eq!(kinds, ["All", "Audio", "Studio"], "those there are several of");
+    open.click(("kind", 1usize), cx);
+    assert_eq!(open.cards(cx), ["Music", "Mixer"]);
+    open.click(("kind", 0usize), cx);
     open.click("search-plugins", cx);
     open.type_in("ada", cx);
     assert_eq!(open.cards(cx), ["Mixer"]);
@@ -249,6 +254,8 @@ fn a_community_plugin_is_installed_after_a_question(cx: &mut TestAppContext) {
     // The registry has this one too, and what it has was looked at.
     open.click("get-music", cx);
     assert_eq!(open.wanted().last(), Some(&Request::InstallRegistryPlugin { uuid: "com.music".into() }));
+    open.press("enter", cx);
+    assert_eq!(open.label_of("open-plugin", cx).as_deref(), Some("Music"), "the keyboard is on the card whose button it was");
 }
 
 #[gpui_kit::test]

@@ -6,9 +6,9 @@
 //!   printed nor stored, so a normal user's log stays small; on, a reproduction can be shared
 //!   with everything in it. `RUST_LOG` overrides this.
 //! - **UI console output** comes in through `log_ui` (target `ui`), so one file tells both halves.
-//! - Warnings/errors (including WebView2 ones such as "access denied") are also sent to the config
-//!   window as `app-log` so they reach the notification toasts and history. UI records are not:
-//!   the window already knows about them.
+//! - In Developer mode our own warnings, and errors of any library (including WebView2 ones such as "access denied"),
+//!   are also sent to the window (`Event::AppLog`), which shows them. UI records are not: the window already knows
+//!   about them.
 
 use nervedeck_api::Event;
 use std::cell::Cell;
@@ -153,6 +153,16 @@ impl Forward {
     }
 }
 
+/// How a record is shown in the window, if it is. Libraries warn of much that is as it should be, zbus of every desktop
+/// service that isn't there. To wgpu a graphics driver it can't use is an error, though the window has found another.
+fn notice(level: log::Level, target: &str) -> Option<&'static str> {
+    match level {
+        log::Level::Error if target != "ui" && !target.starts_with("wgpu") => Some("error"),
+        log::Level::Warn if target.starts_with("nervedeck") => Some("warning"),
+        _ => None,
+    }
+}
+
 impl log::Log for Forward {
     fn enabled(&self, m: &log::Metadata) -> bool {
         self.0.enabled(m) && self.wanted(m.level())
@@ -165,9 +175,7 @@ impl log::Log for Forward {
         self.0.log(record);
         // Log lines are for us, not for the user: they reach the notification drawer only while
         // Developer options is on. What the user must know is said by the view that failed.
-        if record.level() > log::Level::Warn || record.target() == "ui" || !self.0.matches(record) || !debug_on() {
-            return;
-        }
+        let Some(level) = notice(record.level(), record.target()).filter(|_| debug_on() && self.0.matches(record)) else { return };
         let Some(app) = APP.get() else { return };
         // Emitting can itself log; never recurse.
         if IN_LOG.with(|f| f.replace(true)) {
@@ -185,7 +193,7 @@ impl log::Log for Forward {
             repeat
         };
         if !repeat {
-            app.to_window(Event::AppLog { level: "error".into(), message });
+            app.to_window(Event::AppLog { level: level.into(), message });
         }
         IN_LOG.with(|f| f.set(false));
     }
@@ -264,6 +272,14 @@ pub fn save_app_log(dest: PathBuf) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_library_is_only_heard_when_something_fails() {
+        use log::Level::{Error, Info, Warn};
+        assert_eq!([notice(Error, "zbus::proxy"), notice(Warn, "zbus::proxy"), notice(Error, "wgpu_hal::vulkan::instance")], [Some("error"), None, None]);
+        assert_eq!([notice(Error, "nervedeck_host::plugins"), notice(Warn, "nervedeck_core::plugin"), notice(Info, "nervedeck_host")], [Some("error"), Some("warning"), None]);
+        assert_eq!([notice(Error, "ui"), notice(Warn, "ui")], [None, None], "the window has said it already");
+    }
 
     #[test]
     fn prune_keeps_the_newest_days_and_drops_old_single_files() {
