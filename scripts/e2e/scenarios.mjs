@@ -413,7 +413,9 @@ export const scenarios = {
         const { answer, error } = await phone.next(`${cmd} ${JSON.stringify(params)}`, (e) => e.answer || e.error);
         assert.equal(error, undefined);
         const view = answer.view ?? answer;
-        assert.ok(icons(view).length && icons(view).every((id) => phone.got.some((e) => e.asset === id)), "every image came");
+        assert.ok(icons(view).length, "there are icons");
+        // The fake phone says the answer first, and then the images that came with it.
+        await t.until("every image", () => icons(view).every((id) => phone.got.some((e) => e.asset === id)));
         return { rev: view.rev, icon: icons(view)[0], profile: view.profiles[0].icon.id };
       };
       const says = (appearance) => deck("deck_view_intent", { intent: "set_appearance", appearance });

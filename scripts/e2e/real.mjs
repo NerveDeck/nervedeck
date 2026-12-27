@@ -225,6 +225,8 @@ export const real = {
   /// To the rules that app stays the one in front: a deck next to it keeps its profile.
   radial_fullscreen: {
     real: true,
+    // Which app was in front, for the day the deck does notice.
+    env: { RUST_LOG: "info,nervedeck_events=debug,zbus=warn,tracing=warn" },
     setup(s) {
       rings(s);
       s.plugin("com.example.deck", "Fake Deck", { Devices: { Layouts: [{ id: "keys3x2", label: "Mini", matrix: [["key", "key", "key"], ["key", "key", "key"]] }] } });

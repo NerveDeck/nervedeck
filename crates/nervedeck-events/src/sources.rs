@@ -47,6 +47,8 @@ pub fn window_values(w: Option<&Window>) -> [(&'static str, Option<Value>); 3] {
 }
 
 fn publish_window(bus: &Bus, w: Option<&Window>) {
+    // Not its title: that may say what the user reads or writes.
+    log::debug!("Signals: in front is {}", w.map_or("no app", |w| w.app_id.as_str()));
     for (id, v) in window_values(w) {
         match v {
             Some(v) => {
