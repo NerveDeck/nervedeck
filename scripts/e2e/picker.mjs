@@ -110,18 +110,23 @@ export const picker = {
   },
 };
 
-/// One's own icons, and packs of them.
-export const picker_add = {
+const light = {
   ...window,
   setup(has) {
     window.setup(has);
     has.settings({ appearance: "light" });
   },
+};
+/// Open the icons of the first key, and the nth way to add one.
+const add = (way) => `wait 400 click ${GO} click ${ICON} wait 500 click ${ADD} wait 300 ${`${DOWN} `.repeat(way)}`;
+
+/// One's own icons.
+export const picker_add = {
+  ...light,
   async steps(t) {
     await open(t);
     // From a file, which is picked at once.
     const files = await t.files();
-    const add = (way) => `wait 400 click ${GO} click ${ICON} wait 500 click ${ADD} wait 300 ${`${DOWN} `.repeat(way)}`;
     writeFileSync(`${t.E2E}/blue.svg`, square("#11e"));
     files.pick(`${t.E2E}/blue.svg`);
     t.poke(add(1).trim());
@@ -130,8 +135,12 @@ export const picker_add = {
     await files.next("OpenFile");
     await saved(t, "the icon from the file", () => icon(t, 0) === "imports/blue.svg");
     await t.shows("from_file", (colours) => colours["17,17,238"] > 100);
-    // From the clipboard: its code, its address, a picture.
+    // From the clipboard: its file, its code, its address, a picture.
     const copy = (what, ...args) => execFileSync("wl-copy", args, { input: what, stdio: ["pipe", "ignore", "ignore"] });
+    writeFileSync(`${t.E2E}/my sky.svg`, square("#1ee"));
+    copy(`file://${t.E2E}/my%20sky.svg\n`);
+    t.poke(`${add(2)}${ENTER}`);
+    await saved(t, "the file that was copied", () => /^imports.my.sky.svg$/.test(icon(t, 0)));
     copy(square("#1e1"));
     t.poke(`${add(2)}${ENTER}`);
     await saved(t, "the icon that was code", () => icon(t, 0) === "imports/pasted-icon.svg");
@@ -151,9 +160,17 @@ export const picker_add = {
     await t.shows("wrong", any);
     server.close();
     assert.equal(icon(t, 0), "imports/pasted-icon.png");
-    t.poke(ESC);
+    assert.ok(!/ERROR nervedeck/.test(t.log()), "something went wrong");
+  },
+};
 
-    // A pack: it is shown, one of it is picked, and then it is removed.
+/// Packs of icons.
+export const picker_packs = {
+  ...light,
+  async steps(t) {
+    await open(t);
+    const files = await t.files();
+    // A new one is shown, one of it is picked, and then it is removed.
     const pack = (name, icons) => Object.fromEntries([
       ["manifest.json", JSON.stringify({ Name: name, Author: "Grace", Version: "1.2", URL: "https://example.com" })],
       ["icons.json", JSON.stringify(icons.map((_, n) => ({ name: `${name} ${n}`, path: `${n}.svg` })))],
@@ -182,6 +199,17 @@ export const picker_add = {
     // The key is drawn again without it.
     t.poke(`wait 300 ${ESC} wait 400`);
     await t.shows("without_icon", (colours) => !colours["0,204,204"]);
+    // It comes back with the pack, on the key and beside the title, and changes with it.
+    const both = (colour) => (colours) => colours[colour] > 1750;
+    t.poke(`${add(3)}${ENTER}`);
+    await t.shows("pack_again", sea);
+    t.poke(`${ESC} wait 400`);
+    await t.shows("icon_again", both("0,204,204"));
+    writeFileSync(`${t.E2E}/ocean.zip`, zip(pack("Ocean", ["#c0c"])));
+    t.poke(`${add(3)}${ENTER}`);
+    await t.shows("pack_replaced", (colours) => colours["204,0,204"] > 500);
+    t.poke(`${ESC} wait 400`);
+    await t.shows("icon_replaced", (colours) => both("204,0,204")(colours) && !colours["0,204,204"]);
     assert.ok(!/ERROR nervedeck/.test(t.log()), "something went wrong");
   },
 };

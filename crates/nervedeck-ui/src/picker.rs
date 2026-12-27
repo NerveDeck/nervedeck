@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -10,13 +11,16 @@ use base64::Engine as _;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, v_virtual_list, ActiveTheme as _, Disableable as _, Sizable as _, VirtualListScrollHandle, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::{IconImage, Request};
 use nervedeck_icons::lucide;
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
+use url::Url;
 
 use crate::engine::ask;
 use crate::{files, icons, pictures, tile};
@@ -174,18 +178,37 @@ fn folder(pack: &str) -> String {
     format!("packs/{pack}/")
 }
 
-/// What adds the picture that was copied: itself, its address or its text.
+/// What adds the picture that was copied: itself, its file, its address or its text.
 fn copied(item: &ClipboardItem) -> Option<Request> {
+    let file = item.entries().iter().find_map(|entry| if let ClipboardEntry::ExternalPaths(files) = entry { files.paths().first() } else { None });
+    if let Some(path) = file.cloned() {
+        return Some(Request::ImportIcon { path });
+    }
     let image = item.entries().iter().find_map(|entry| if let ClipboardEntry::Image(image) = entry { Some(&image.bytes) } else { None });
     if let Some(bytes) = image.filter(|bytes| !bytes.is_empty()) {
         return Some(Request::ImportBase64Icon { data: base64::engine::general_purpose::STANDARD.encode(bytes) });
     }
     let text = item.text()?.trim().to_owned();
-    match () {
+    // A file manager says a file's path or address, one in each line.
+    let line = text.lines().next().unwrap_or_default();
+    let file = if line.starts_with("file://") { Url::parse(line).ok()?.to_file_path().ok() } else { Some(PathBuf::from(line)).filter(|path| path.is_absolute()) };
+    match file {
+        Some(path) => Some(Request::ImportIcon { path }),
         _ if text.is_empty() => None,
         _ if text.starts_with("http://") || text.starts_with("https://") => Some(Request::ImportUrlIcon { url: text }),
         _ => Some(Request::ImportBase64Icon { data: text }),
     }
+}
+
+const CANT_ADD: &str = "It can't be added";
+
+async fn answer<T: DeserializeOwned + 'static>(request: Request, cx: &mut AsyncWindowContext) -> Result<T, String> {
+    cx.update(|_, cx| ask::<T>(request, cx)).map_err(|e| e.to_string())?.await
+}
+
+/// The window has pictures of a pack that is another one now, or none, whether the dialog is still there or not.
+fn forget(pack: &str, cx: &mut AsyncWindowContext) -> Result<(), String> {
+    cx.update(|_, cx| icons::forget(&folder(pack), cx)).map_err(|e| e.to_string())
 }
 
 fn sections(listed: Listed) -> Vec<Section> {
@@ -433,43 +456,53 @@ impl Picker {
         cx.emit(Picked(icon));
     }
 
-    /// Have the engine do what `request` says, once that is known, and go on with its answer.
-    fn add(
+    /// Do `work`, and go on with what comes of it. None: there was nothing to do after all. If it fails, that is said
+    /// after `cant`, in the window when the dialog was closed meanwhile.
+    fn work<T: 'static>(
         &mut self,
-        request: impl AsyncFnOnce(&mut AsyncWindowContext) -> Result<Option<Request>, String> + 'static,
-        then: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+        work: impl AsyncFnOnce(&mut AsyncWindowContext) -> Result<Option<T>, String> + 'static,
+        cant: &'static str,
+        then: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         (self.is_busy, self.wrong) = (true, None);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let answer = async {
-                let Some(request) = request(cx).await? else { return Ok(None) };
-                cx.update(|_, cx| ask::<String>(request, cx)).map_err(|e| e.to_string())?.await.map(Some)
-            };
-            let answer: Result<Option<String>, String> = answer.await;
-            this.update_in(cx, |this, window, cx| {
-                this.is_busy = false;
-                match answer {
-                    Ok(Some(answer)) => then(this, answer, window, cx),
-                    Ok(None) => {}
-                    Err(e) => this.wrong = Some(format!("It can't be added: {e}").into()),
-                }
-                cx.notify();
+            let done = work(cx).await.map_err(|e| SharedString::from(format!("{cant}: {e}")));
+            cx.update(|window, cx| match (this.upgrade().filter(|this| !this.read(cx).is_over), done) {
+                (Some(this), done) => this.update(cx, |this, cx| {
+                    this.is_busy = false;
+                    match done {
+                        Ok(Some(done)) => then(this, done, window, cx),
+                        Ok(None) => {}
+                        Err(e) => this.wrong = Some(e),
+                    }
+                    cx.notify();
+                }),
+                (None, Err(e)) => window.push_notification((NotificationType::Error, e), cx),
+                (None, Ok(_)) => {}
             })
         })
         .detach();
     }
 
+    /// Add an icon and pick it.
+    fn add(&mut self, request: impl AsyncFnOnce(&mut AsyncWindowContext) -> Result<Option<Request>, String> + 'static, window: &mut Window, cx: &mut Context<Self>) {
+        let work = async |cx: &mut AsyncWindowContext| match request(cx).await? {
+            Some(request) => answer::<String>(request, cx).await.map(Some),
+            None => Ok(None),
+        };
+        self.work(work, CANT_ADD, |this, icon, _, cx| this.pick(Some(icon), cx), window, cx);
+    }
+
     fn add_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let request = async |cx: &mut AsyncWindowContext| Ok(files::open(cx).await?.map(|path| Request::ImportIcon { path }));
-        self.add(request, |this, icon, _, cx| this.pick(Some(icon), cx), window, cx);
+        self.add(async |cx: &mut AsyncWindowContext| Ok(files::open(cx).await?.map(|path| Request::ImportIcon { path })), window, cx);
     }
 
     fn add_copied(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match cx.read_from_clipboard().as_ref().and_then(copied) {
-            Some(request) => self.add(async |_: &mut AsyncWindowContext| Ok(Some(request)), |this, icon, _, cx| this.pick(Some(icon), cx), window, cx),
+            Some(request) => self.add(async |_: &mut AsyncWindowContext| Ok(Some(request)), window, cx),
             None => {
                 self.wrong = Some("There is no picture in the clipboard. Copy one, or its web address, SVG code or base64 text.".into());
                 cx.notify();
@@ -478,13 +511,18 @@ impl Picker {
     }
 
     fn add_pack(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let request = async |cx: &mut AsyncWindowContext| Ok(files::open(cx).await?.map(|path| Request::InstallIconPack { path }));
+        let work = async |cx: &mut AsyncWindowContext| {
+            let Some(path) = files::open(cx).await? else { return Ok(None) };
+            let id = answer::<String>(Request::InstallIconPack { path }, cx).await?;
+            forget(&id, cx)?;
+            Ok(Some(id))
+        };
         let then = |this: &mut Self, id: String, window: &mut Window, cx: &mut Context<Self>| {
             this.search.update(cx, |search, cx| search.set_value("", window, cx));
             this.closed.remove(&folder(&id));
             this.pack_changed(&id, cx);
         };
-        self.add(request, then, window, cx);
+        self.work(work, CANT_ADD, then, window, cx);
     }
 
     /// A pack was added, replaced or removed.
@@ -492,7 +530,6 @@ impl Picker {
         let folder = folder(id);
         let gone: Vec<_> = self.pictures.extract_if(|icon, _| icon.starts_with(&folder)).filter_map(|(_, image)| image).collect();
         gone.into_iter().for_each(|image| cx.drop_image(image, None));
-        icons::forget(&folder, cx);
         self.list(Some(folder), cx);
     }
 
@@ -506,24 +543,20 @@ impl Picker {
                 .ok_text("Remove")
                 .ok_variant(ButtonVariant::Danger)
                 .show_cancel(true)
-                .on_ok(move |_, _, cx| {
-                    drop(this.update(cx, |this, cx| this.remove_pack(id.clone(), cx)));
+                .on_ok(move |_, window, cx| {
+                    drop(this.update(cx, |this, cx| this.remove_pack(id.clone(), window, cx)));
                     true
                 })
         });
     }
 
-    fn remove_pack(&mut self, id: String, cx: &mut Context<Self>) {
-        self.wrong = None;
-        let answer = ask::<()>(Request::RemoveIconPack { id: id.clone() }, cx);
-        cx.spawn(async move |this, cx| {
-            let answer = answer.await;
-            this.update(cx, |this, cx| {
-                this.wrong = answer.err().map(|e| format!("It can't be removed: {e}").into());
-                this.pack_changed(&id, cx);
-            })
-        })
-        .detach();
+    fn remove_pack(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let work = async move |cx: &mut AsyncWindowContext| {
+            answer::<()>(Request::RemoveIconPack { id: id.clone() }, cx).await?;
+            forget(&id, cx)?;
+            Ok(Some(id))
+        };
+        self.work(work, "It can't be removed", |this, id, _, cx| this.pack_changed(&id, cx), window, cx);
     }
 
     /// The mouse is on a tile, or not any more.
@@ -784,6 +817,10 @@ mod tests {
         assert_eq!(text(" https://example.com/a.png\n"), Some(Request::ImportUrlIcon { url: "https://example.com/a.png".into() }));
         assert_eq!(text("<svg/>"), Some(Request::ImportBase64Icon { data: "<svg/>".into() }));
         assert_eq!(text(" \n"), None);
+        #[cfg(unix)]
+        for copied in ["file:///tmp/my%20cat.png\nfile:///tmp/dog.png", "/tmp/my cat.png\n"] {
+            assert_eq!(text(copied), Some(Request::ImportIcon { path: "/tmp/my cat.png".into() }));
+        }
         let image = |bytes: &[u8]| copied(&ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, bytes.to_vec())));
         assert_eq!((image(b"abc"), image(b"")), (Some(Request::ImportBase64Icon { data: "YWJj".into() }), None));
     }

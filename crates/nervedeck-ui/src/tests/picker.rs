@@ -217,6 +217,33 @@ fn an_icon_that_comes_after_the_dialog_was_closed_changes_nothing(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn a_pack_that_comes_after_the_dialog_was_closed_is_drawn_all_the_same(cx: &mut TestAppContext) {
+    let open = opened(cx);
+    open.pick_for(0, cx);
+    open.type_in("fire", cx);
+    open.click(("icon", 0usize), cx);
+    assert!(!open.is_picking(cx));
+    let drawn = || open.asked_for(|request| if let Request::GetIconImage { icon, .. } = request { Some(icon.clone()) } else { None }).iter().filter(|icon| icon.starts_with("packs/lava/")).count();
+    let messages = |cx: &mut TestAppContext| open.doing(cx, |window, cx| gpui_kit::component::WindowExt::notifications(window, cx).len());
+    let before = drawn();
+    for (refuses, asked, said) in [(None, before + 1, 0), (Some("not a ZIP file".to_owned()), before + 1, 1)] {
+        open.pick_for(0, cx);
+        open.fake.borrow_mut().refuses = refuses;
+        open.add(3, cx);
+        open.fake.borrow_mut().hold = true;
+        cx.simulate_path_prompt_response(|_| Some(vec!["/tmp/lava.zip".into()]));
+        cx.run_until_parked();
+        open.press("escape", cx);
+        assert!(!open.is_picking(cx));
+        let (then, outcome) = open.fake.borrow_mut().held.pop().unwrap();
+        open.fake.borrow_mut().hold = false;
+        then(outcome);
+        cx.run_until_parked();
+        assert_eq!((messages(cx), drawn()), (said, asked));
+    }
+}
+
+#[gpui_kit::test]
 fn a_pack_is_added_and_removed(cx: &mut TestAppContext) {
     let open = opened(cx);
     open.pick_for(0, cx);

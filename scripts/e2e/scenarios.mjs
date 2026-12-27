@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { add } from "./add.mjs";
 import { canvas } from "./canvas.mjs";
-import { picker, picker_add } from "./picker.mjs";
+import { picker, picker_add, picker_packs } from "./picker.mjs";
 import { inspector } from "./inspector.mjs";
 import { list } from "./list.mjs";
 import { real } from "./real.mjs";
@@ -50,7 +50,7 @@ export const scenarios = {
   list,
   inspector,
   add,
-  picker, picker_add,
+  picker, picker_add, picker_packs,
 
   /// A new user installs the menu: there is a ring to start with, and choosing runs.
   first_menu: {
