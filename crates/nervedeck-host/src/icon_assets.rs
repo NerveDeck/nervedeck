@@ -157,7 +157,7 @@ fn decode_data_uri(rest: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(data.trim().trim_end_matches('=')).or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(data.trim().trim_end_matches('='))).ok().filter(|b| b.len() <= MAX_DATA_BYTES)
 }
 
-fn percent_decode_str(s: &str) -> String {
+pub(crate) fn percent_decode_str(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

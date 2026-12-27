@@ -6,8 +6,10 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use base64::Engine as _;
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, v_virtual_list, ActiveTheme as _, Disableable as _, Sizable as _, VirtualListScrollHandle, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -17,7 +19,7 @@ use nervedeck_icons::lucide;
 use serde::Deserialize;
 
 use crate::engine::ask;
-use crate::{icons, pictures, tile};
+use crate::{files, icons, pictures, tile};
 
 /// How many tiles are in a row, and how large each is.
 const ACROSS: usize = 10;
@@ -56,8 +58,12 @@ pub fn open(now: Option<String>, picked: impl Fn(Option<String>, &mut Window, &m
     });
     heard.detach();
     let search = picker.read(cx).search.clone();
-    // Enter picks an icon, which closes it.
-    window.open_dialog(cx, move |dialog, _, _| dialog.w(px(560.)).title("Choose an icon").on_ok(|_, _, _| false).child(picker.clone()));
+    window.open_dialog(cx, move |dialog, _, _| {
+        let closed = picker.downgrade();
+        // Enter picks an icon, which closes it.
+        let dialog = dialog.w(px(560.)).title("Choose an icon").on_ok(|_, _, _| false).child(picker.clone());
+        dialog.on_close(move |_, _, cx| drop(closed.update(cx, |picker, _| picker.is_over = true)))
+    });
     search.update(cx, |search, cx| search.focus(window, cx));
 }
 
@@ -80,6 +86,9 @@ struct Import {
 struct Pack {
     id: String,
     name: String,
+    author: Option<String>,
+    version: Option<String>,
+    url: Option<String>,
     icons: Vec<PackIcon>,
 }
 
@@ -96,6 +105,16 @@ struct Section {
     id: String,
     name: SharedString,
     offers: Vec<Offer>,
+    /// When they are a pack's.
+    pack: Option<About>,
+}
+
+/// What there is to know of a pack.
+#[derive(Clone)]
+struct About {
+    id: String,
+    by: String,
+    url: Option<String>,
 }
 
 #[derive(Clone)]
@@ -150,19 +169,41 @@ fn words(text: &str) -> String {
     name.split(|c: char| c.is_whitespace() || "-_/".contains(c)).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
+/// Where the files of a pack are.
+fn folder(pack: &str) -> String {
+    format!("packs/{pack}/")
+}
+
+/// What adds the picture that was copied: itself, its address or its text.
+fn copied(item: &ClipboardItem) -> Option<Request> {
+    let image = item.entries().iter().find_map(|entry| if let ClipboardEntry::Image(image) = entry { Some(&image.bytes) } else { None });
+    if let Some(bytes) = image.filter(|bytes| !bytes.is_empty()) {
+        return Some(Request::ImportBase64Icon { data: base64::engine::general_purpose::STANDARD.encode(bytes) });
+    }
+    let text = item.text()?.trim().to_owned();
+    match () {
+        _ if text.is_empty() => None,
+        _ if text.starts_with("http://") || text.starts_with("https://") => Some(Request::ImportUrlIcon { url: text }),
+        _ => Some(Request::ImportBase64Icon { data: text }),
+    }
+}
+
 fn sections(listed: Listed) -> Vec<Section> {
     let own = listed.imports.iter().map(|import| Offer::file(&import.value, import.value.strip_prefix("imports/").unwrap_or(&import.value), &[], import.animated));
-    let mut all = vec![Section { id: "own".into(), name: "Your icons".into(), offers: own.collect() }];
+    let mut all = vec![Section { id: "own".into(), name: "Your icons".into(), offers: own.collect(), pack: None }];
     all.extend(listed.packs.into_iter().map(|pack| {
         // A pack's name finds all that is in it.
         let also = |icon: &PackIcon| icon.tags.iter().chain([&pack.name, &pack.id]).cloned().collect::<Vec<_>>();
         let offer = |icon: &PackIcon| Offer::file(&icon.value, &icon.name, &also(icon).iter().map(|text| &**text).collect::<Vec<_>>(), icon.animated);
-        Section { offers: pack.icons.iter().map(offer).collect(), id: format!("pack/{}", pack.id), name: pack.name.into() }
+        let offers = pack.icons.iter().map(offer).collect();
+        let by = [pack.author.map(|author| format!("By {author}")), pack.version.map(|version| format!("Version {version}"))];
+        let about = About { by: by.into_iter().flatten().collect::<Vec<_>>().join(" · "), url: pack.url.filter(|url| url.starts_with("http")), id: pack.id };
+        Section { offers, id: folder(&about.id), name: pack.name.into(), pack: Some(about) }
     }));
-    all.push(Section { id: "lucide".into(), name: "Lucide".into(), offers: of_lucide() });
+    all.push(Section { id: "lucide".into(), name: "Lucide".into(), offers: of_lucide(), pack: None });
     let known = |icon: &String| all.iter().flat_map(|section| &section.offers).find(|offer| offer.is(icon)).cloned();
     let recent = listed.recent.iter().filter_map(known).collect();
-    all.insert(0, Section { id: RECENT.into(), name: "Recently used".into(), offers: recent });
+    all.insert(0, Section { id: RECENT.into(), name: "Recently used".into(), offers: recent, pack: None });
     all.retain(|section| !section.offers.is_empty());
     all
 }
@@ -242,6 +283,11 @@ struct Picker {
     playing: Option<(String, Option<Arc<RenderImage>>)>,
     /// The colour the pictures are for.
     ink: String,
+    /// The engine is adding something, and what was wrong with the last one.
+    is_busy: bool,
+    wrong: Option<SharedString>,
+    /// One is picked, or the dialog was closed: it is fading out.
+    is_over: bool,
 }
 
 impl EventEmitter<Picked> for Picker {}
@@ -280,13 +326,16 @@ impl Picker {
             pictures: HashMap::new(),
             playing: None,
             ink: icons::ink(cx),
+            is_busy: false,
+            wrong: None,
+            is_over: false,
         };
-        this.list(cx);
+        this.list(None, cx);
         this
     }
 
-    /// Ask what there is.
-    fn list(&self, cx: &mut Context<Self>) {
+    /// Ask what there is. `show`: the section to go to.
+    fn list(&self, show: Option<String>, cx: &mut Context<Self>) {
         let answer = ask::<String>(Request::ListIcons {}, cx);
         cx.spawn(async move |this, cx| {
             let answer = answer.await;
@@ -295,6 +344,10 @@ impl Picker {
             this.update(cx, |this, cx| {
                 this.sections = Some(sections);
                 this.fill(cx);
+                let shown = |line: &Line| matches!(line, Line::Heading(n, _) if this.sections.as_ref().is_some_and(|all| Some(&all[*n].id) == show.as_ref()));
+                if let Some(line) = this.lines.iter().position(shown) {
+                    this.scroll.scroll_to_item(line, ScrollStrategy::Center);
+                }
             })
         })
         .detach_and_log_err(cx);
@@ -371,10 +424,106 @@ impl Picker {
     }
 
     fn pick(&mut self, icon: Option<String>, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.is_over, true) {
+            return;
+        }
         if let Some(icon) = icon.clone() {
             drop(ask::<()>(Request::RememberIcon { icon }, cx));
         }
         cx.emit(Picked(icon));
+    }
+
+    /// Have the engine do what `request` says, once that is known, and go on with its answer.
+    fn add(
+        &mut self,
+        request: impl AsyncFnOnce(&mut AsyncWindowContext) -> Result<Option<Request>, String> + 'static,
+        then: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        (self.is_busy, self.wrong) = (true, None);
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = async {
+                let Some(request) = request(cx).await? else { return Ok(None) };
+                cx.update(|_, cx| ask::<String>(request, cx)).map_err(|e| e.to_string())?.await.map(Some)
+            };
+            let answer: Result<Option<String>, String> = answer.await;
+            this.update_in(cx, |this, window, cx| {
+                this.is_busy = false;
+                match answer {
+                    Ok(Some(answer)) => then(this, answer, window, cx),
+                    Ok(None) => {}
+                    Err(e) => this.wrong = Some(format!("It can't be added: {e}").into()),
+                }
+                cx.notify();
+            })
+        })
+        .detach();
+    }
+
+    fn add_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let request = async |cx: &mut AsyncWindowContext| Ok(files::open(cx).await?.map(|path| Request::ImportIcon { path }));
+        self.add(request, |this, icon, _, cx| this.pick(Some(icon), cx), window, cx);
+    }
+
+    fn add_copied(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match cx.read_from_clipboard().as_ref().and_then(copied) {
+            Some(request) => self.add(async |_: &mut AsyncWindowContext| Ok(Some(request)), |this, icon, _, cx| this.pick(Some(icon), cx), window, cx),
+            None => {
+                self.wrong = Some("There is no picture in the clipboard. Copy one, or its web address, SVG code or base64 text.".into());
+                cx.notify();
+            }
+        }
+    }
+
+    fn add_pack(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let request = async |cx: &mut AsyncWindowContext| Ok(files::open(cx).await?.map(|path| Request::InstallIconPack { path }));
+        let then = |this: &mut Self, id: String, window: &mut Window, cx: &mut Context<Self>| {
+            this.search.update(cx, |search, cx| search.set_value("", window, cx));
+            this.closed.remove(&folder(&id));
+            this.pack_changed(&id, cx);
+        };
+        self.add(request, then, window, cx);
+    }
+
+    /// A pack was added, replaced or removed.
+    fn pack_changed(&mut self, id: &str, cx: &mut Context<Self>) {
+        let folder = folder(id);
+        let gone: Vec<_> = self.pictures.extract_if(|icon, _| icon.starts_with(&folder)).filter_map(|(_, image)| image).collect();
+        gone.into_iter().for_each(|image| cx.drop_image(image, None));
+        icons::forget(&folder, cx);
+        self.list(Some(folder), cx);
+    }
+
+    fn ask_to_remove(&mut self, name: SharedString, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (this, id) = (this.clone(), id.clone());
+            alert
+                .title(format!("Remove “{name}”?"))
+                .description("Its icons are gone from here, and tiles that use them lose their icon. This can't be undone.")
+                .ok_text("Remove")
+                .ok_variant(ButtonVariant::Danger)
+                .show_cancel(true)
+                .on_ok(move |_, _, cx| {
+                    drop(this.update(cx, |this, cx| this.remove_pack(id.clone(), cx)));
+                    true
+                })
+        });
+    }
+
+    fn remove_pack(&mut self, id: String, cx: &mut Context<Self>) {
+        self.wrong = None;
+        let answer = ask::<()>(Request::RemoveIconPack { id: id.clone() }, cx);
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            this.update(cx, |this, cx| {
+                this.wrong = answer.err().map(|e| format!("It can't be removed: {e}").into());
+                this.pack_changed(&id, cx);
+            })
+        })
+        .detach();
     }
 
     /// The mouse is on a tile, or not any more.
@@ -451,14 +600,45 @@ impl Picker {
     }
 
     fn heading(&self, section: usize, count: usize, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let Section { id, name, .. } = self.sections.as_ref()?.get(section)?;
+        let Section { id, name, pack, .. } = self.sections.as_ref()?.get(section)?;
         // While something is searched, everything that was found is shown.
         let closed = self.closed.contains(id) && self.tiles.iter().all(|(of, _)| *of != section);
-        let heading = h_flex().id(("section", section)).role(Role::Button).aria_label(name.clone()).aria_expanded(!closed).h(HEADING).w_full().px_2().gap_2().rounded(cx.theme().radius).cursor_pointer();
+        let heading = h_flex().id(("section", section)).role(Role::Button).aria_label(name.clone()).aria_expanded(!closed).h(HEADING).flex_1().min_w_0().px_2().gap_2().rounded(cx.theme().radius).cursor_pointer();
         let heading = heading.text_sm().text_color(cx.theme().muted_foreground).hover(|heading| heading.text_color(cx.theme().foreground));
         let arrow = tile::lucide(if closed { "chevron-right" } else { "chevron-down" }).size(px(16.));
         let heading = heading.child(arrow).child(div().flex_1().min_w_0().truncate().child(name.clone())).child(format!("{count}"));
-        Some(heading.on_click(cx.listener(move |this, _, window, cx| this.turn(section, window, cx))).test_support())
+        let heading = heading.on_click(cx.listener(move |this, _, window, cx| this.turn(section, window, cx))).test_support();
+        let more = pack.clone().map(|pack| {
+            let (this, name) = (cx.weak_entity(), name.clone());
+            let button = Button::new(("pack", section)).ghost().xsmall().icon(tile::lucide("ellipsis")).accessibility_label(format!("More of {name}"));
+            button.dropdown_menu_with_anchor(Anchor::TopRight, move |menu: PopupMenu, _, _| {
+                let About { id, by, url } = pack.clone();
+                let (this, name) = (this.clone(), name.clone());
+                let menu = menu.when(!by.is_empty(), |menu| menu.label(by));
+                let menu = menu.when_some(url, |menu, url| {
+                    menu.item(PopupMenuItem::new("Website").icon(tile::lucide("external-link")).on_click(move |_, _, cx| drop(ask::<()>(Request::OpenExternal { url: url.clone() }, cx))))
+                });
+                let remove = move |_: &ClickEvent, window: &mut Window, cx: &mut App| drop(this.update(cx, |this, cx| this.ask_to_remove(name.clone(), id.clone(), window, cx)));
+                menu.item(PopupMenuItem::new("Remove…").icon(tile::lucide("trash-2")).danger().on_click(remove))
+            })
+        });
+        Some(h_flex().gap_1().child(heading).children(more))
+    }
+
+    /// The ways to bring one's own.
+    fn ways_to_add(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.weak_entity();
+        let button = Button::new("add-icons").ghost().icon(tile::lucide("plus")).label("Add").accessibility_label("Add icons").disabled(self.is_busy).loading(self.is_busy);
+        button.dropdown_menu_with_anchor(Anchor::BottomRight, move |menu: PopupMenu, _, _| {
+            let way = |name: &'static str, icon, does: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+                let this = this.clone();
+                PopupMenuItem::new(name).icon(tile::lucide(icon)).on_click(move |_, window, cx| drop(this.update(cx, |this, cx| does(this, window, cx))))
+            };
+            menu.item(way("Icon from a file…", "image", Self::add_file))
+                .item(way("Icon from the clipboard", "clipboard-paste", Self::add_copied))
+                .separator()
+                .item(way("Icon pack…", "package", Self::add_pack))
+        })
     }
 
     fn tile(&self, tile: usize, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
@@ -508,7 +688,7 @@ impl Render for Picker {
             self.forget_pictures(cx);
             self.ink = ink;
         }
-        let muted = cx.theme().muted_foreground;
+        let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
         let lines = v_virtual_list(cx.entity(), "lines", self.heights.clone(), |this, shown, window, cx| {
             let lines = this.lines.get(shown).unwrap_or_default().to_vec();
             this.fetch(&lines, cx);
@@ -541,10 +721,12 @@ impl Render for Picker {
                         None => list.child(lines.track_scroll(&self.scroll)).vertical_scrollbar(&self.scroll),
                     }),
             )
+            .children(self.wrong.clone().map(|wrong| div().id("wrong").role(Role::Alert).aria_label(wrong.clone()).text_sm().text_color(danger).child(wrong).test_support()))
             .child(
                 h_flex()
                     .gap_2()
                     .child(div().flex_1().min_w_0().truncate().text_sm().text_color(muted).children(name))
+                    .child(self.ways_to_add(cx))
                     .child(Button::new("no-icon").ghost().label("No icon").disabled(self.now.is_none()).on_click(cx.listener(|this, _, _, cx| this.pick(None, cx)))),
             )
     }
@@ -555,7 +737,7 @@ mod tests {
     use serde_json::json;
 
     // Not all of it: GPUI has a `test` too.
-    use super::{find, next, sections, words, Line, Move, Section};
+    use super::{copied, find, next, sections, words, ClipboardItem, Image, ImageFormat, Line, Move, Request, Section};
 
     fn all() -> Vec<Section> {
         let icon = |name: &str, tags: &[&str]| json!({ "value": format!("packs/lava/icons/{name}.gif"), "name": name, "tags": tags, "animated": true });
@@ -593,6 +775,16 @@ mod tests {
         assert_eq!(found("discord mute", 9), is(&[("Your icons", &["discord/mute.svg"])]));
         assert_eq!(found("vocal mic", 9), is(&[("Lucide", &["mic-2, mic-vocal"])]));
         assert!(found("no such icon", 9).is_empty());
+    }
+
+    #[test]
+    fn what_was_copied_is_a_picture_an_address_or_text() {
+        let text = |text: &str| copied(&ClipboardItem::new_string(text.to_owned()));
+        assert_eq!(text(" https://example.com/a.png\n"), Some(Request::ImportUrlIcon { url: "https://example.com/a.png".into() }));
+        assert_eq!(text("<svg/>"), Some(Request::ImportBase64Icon { data: "<svg/>".into() }));
+        assert_eq!(text(" \n"), None);
+        let image = |bytes: &[u8]| copied(&ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, bytes.to_vec())));
+        assert_eq!((image(b"abc"), image(b"")), (Some(Request::ImportBase64Icon { data: "YWJj".into() }), None));
     }
 
     #[test]

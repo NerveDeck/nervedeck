@@ -150,8 +150,9 @@ pub enum Request {
     /// Answers the pack's id.
     InstallIconPack { path: PathBuf },
     RemoveIconPack { id: String },
-    /// Add an image to the custom icons, like each of the three below: answers the new icon.
+    /// Add an image to the custom icons, like each of the four below: answers the new icon.
     ImportIcon { path: PathBuf },
+    /// Also a `data:` URI, or the text of an SVG.
     ImportBase64Icon { data: String },
     ImportUrlIcon { url: String },
     /// The icon in a program's file.

@@ -66,6 +66,14 @@ fn picture(value: &str, cx: &mut App) -> Option<Arc<Image>> {
     None
 }
 
+/// The files whose names begin with `folder` came or went: they are asked for again.
+pub fn forget(folder: &str, cx: &mut App) {
+    let known = &mut cx.default_global::<Pictures>().0;
+    let gone: Vec<_> = known.extract_if(|(value, _), _| value.starts_with(folder)).filter_map(|(_, image)| image).collect();
+    gone.into_iter().for_each(|image| image.remove_asset(cx));
+    cx.refresh_windows();
+}
+
 /// The colour Lucide icons are drawn in, `#rrggbb`: that of the text.
 pub fn ink(cx: &App) -> String {
     let ink = Rgba::from(cx.theme().foreground);

@@ -368,14 +368,20 @@ fn check_icon_header(ext: &str, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Decode a pasted base64 image (raw, or a `data:image/…;base64,` URI) into
+/// Decode a pasted image (base64, a `data:image/…` URI, or an SVG's own text) into
 /// the custom icons. PNG, GIF (animated emotes too), ICO and SVG.
 pub fn import_base64_icon(data: String) -> Result<String, String> {
     crate::blocking(move || {
         use base64::Engine;
         let data = data.trim();
+        if data.starts_with('<') {
+            return import_icon_bytes("pasted-icon", data.as_bytes());
+        }
         let data = match data.strip_prefix("data:") {
-            Some(uri) => uri.split_once(',').map(|(_, b64)| b64).ok_or("malformed data URI")?,
+            Some(uri) => match uri.split_once(',').ok_or("malformed data URI")? {
+                (head, b64) if head.contains(";base64") => b64,
+                (_, text) => return import_icon_bytes("pasted-icon", crate::icon_assets::percent_decode_str(text).as_bytes()),
+            },
             None => data,
         };
         // Base64 is 4/3 of the bytes; refuse oversized pastes before decoding them.
@@ -821,5 +827,7 @@ mod tests {
         // Only the rejection paths: a successful import writes to the real icons dir.
         assert!(import_base64_icon("data:image/png;base64,@@@".into()).is_err());
         assert!(import_base64_icon("aGVsbG8=".into()).is_err()); // "hello", not an image
+        assert!(import_base64_icon("<p>hello</p>".into()).unwrap_err().contains("not a PNG"));
+        assert!(import_base64_icon("data:image/svg+xml,%3Cp%3E".into()).unwrap_err().contains("not a PNG"));
     }
 }

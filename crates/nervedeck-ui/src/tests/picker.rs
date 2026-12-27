@@ -47,6 +47,18 @@ impl Opened {
         self.doing(cx, |window, _| window.try_find("no-icon").is_some())
     }
 
+    /// The nth way to add icons.
+    fn add(&self, way: usize, cx: &mut TestAppContext) {
+        self.click("add-icons", cx);
+        self.press(&vec!["down"; way].join(" "), cx);
+        self.press("enter", cx);
+    }
+
+    /// The headings in view.
+    fn sections(&self, cx: &mut TestAppContext) -> Vec<String> {
+        self.doing(cx, |window, _| (0..9usize).filter_map(|n| Some(window.try_find(("section", n))?.label()?.to_owned())).collect())
+    }
+
     fn asked_for(&self, what: impl Fn(&Request) -> Option<String>) -> Vec<String> {
         self.fake.borrow().asked.iter().filter_map(what).collect()
     }
@@ -143,4 +155,95 @@ fn pictures_are_asked_for_once_and_only_what_is_in_view(cx: &mut TestAppContext)
     assert!(played().is_empty());
     open.doing(cx, |window, cx| window.hover(("icon", 0usize), cx));
     assert_eq!(played(), ["packs/lava/icons/fire.gif"]);
+}
+
+#[gpui_kit::test]
+fn an_own_icon_is_added_and_picked_at_once(cx: &mut TestAppContext) {
+    let open = opened(cx);
+    open.pick_for(0, cx);
+    open.add(1, cx);
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.multiple);
+        None
+    });
+    assert!(open.is_picking(cx), "thought better of it");
+    open.add(1, cx);
+    cx.simulate_path_prompt_response(|_| Some(vec!["/tmp/cat.png".into()]));
+    assert!(!open.is_picking(cx));
+    assert_eq!(open.tile(0)["icon"], "imports/cat.png");
+    assert_eq!(open.asked_for(|request| if let Request::RememberIcon { icon } = request { Some(icon.clone()) } else { None }), ["imports/cat.png"]);
+
+    // Copied: an address, then the text of one.
+    for (text, icon) in [("https://example.com/a.png", "imports/loaded.png"), ("<svg/>", "imports/pasted-icon.svg")] {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.into()));
+        open.pick_for(0, cx);
+        open.add(2, cx);
+        assert!(!open.is_picking(cx));
+        assert_eq!(open.tile(0)["icon"], icon);
+    }
+
+    // What can't be added is said, and the next one is tried all the same.
+    open.pick_for(0, cx);
+    open.fake.borrow_mut().refuses = Some("not a picture".into());
+    open.add(2, cx);
+    let wrong = |cx: &mut TestAppContext| open.doing(cx, |window, _| window.try_find("wrong").map(|line| line.label().unwrap().to_owned()));
+    assert!(open.is_picking(cx) && wrong(cx).unwrap().contains("not a picture"));
+    open.fake.borrow_mut().refuses = None;
+    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(" ".into()));
+    open.add(2, cx);
+    assert!(wrong(cx).unwrap().contains("no picture"));
+    open.add(1, cx);
+    assert_eq!(wrong(cx), None);
+    cx.simulate_path_prompt_response(|_| Some(vec!["/tmp/dog.png".into()]));
+    assert!(!open.is_picking(cx));
+    assert_eq!(open.tile(0)["icon"], "imports/dog.png");
+}
+
+#[gpui_kit::test]
+fn an_icon_that_comes_after_the_dialog_was_closed_changes_nothing(cx: &mut TestAppContext) {
+    let open = opened(cx);
+    open.pick_for(0, cx);
+    open.add(1, cx);
+    open.fake.borrow_mut().hold = true;
+    cx.simulate_path_prompt_response(|_| Some(vec!["/tmp/cat.png".into()]));
+    cx.run_until_parked();
+    open.press("escape", cx);
+    // The dialog is still fading out.
+    let (then, outcome) = open.fake.borrow_mut().held.pop().unwrap();
+    open.fake.borrow_mut().hold = false;
+    then(outcome);
+    assert!(!open.is_picking(cx));
+    assert_eq!(open.tile(0)["icon"], "square-terminal");
+}
+
+#[gpui_kit::test]
+fn a_pack_is_added_and_removed(cx: &mut TestAppContext) {
+    let open = opened(cx);
+    open.pick_for(0, cx);
+    open.type_in("mic", cx);
+    open.add(3, cx);
+    cx.simulate_path_prompt_response(|_| Some(vec!["/tmp/glow.zip".into()]));
+    assert!(open.is_picking(cx), "there is something to pick from now");
+    assert_eq!(open.sections(cx)[..4], ["Recently used", "Your icons", "lava", "glow"], "all is shown again");
+    let pictures = || open.asked_for(|request| if let Request::GetIconThumbnails { icons, .. } = request { Some(icons.join(" ")) } else { None });
+    assert!(pictures().last().unwrap().contains("packs/glow/icons/fire.gif"));
+
+    // Asked first; Enter alone is Cancel.
+    let removed = || open.asked_for(|request| if let Request::RemoveIconPack { id } = request { Some(id.clone()) } else { None });
+    open.click(("pack", 2usize), cx);
+    open.press("up enter", cx);
+    open.wait(cx);
+    open.click("cancel", cx);
+    open.wait(cx);
+    assert!(removed().is_empty());
+    open.click(("pack", 2usize), cx);
+    open.press("up enter", cx);
+    open.wait(cx);
+    open.click("ok", cx);
+    assert!(open.is_picking(cx));
+    assert_eq!((removed(), &open.sections(cx)[..3]), (vec!["lava".to_owned()], &["Recently used".to_owned(), "Your icons".to_owned(), "glow".to_owned()][..]));
+
+    open.click(("pack", 2usize), cx);
+    open.press("down enter", cx);
+    assert_eq!(open.asked_for(|request| if let Request::OpenExternal { url } = request { Some(url.clone()) } else { None }), ["https://example.com"]);
 }

@@ -107,6 +107,9 @@ struct Fake {
     refuses: Option<String>,
     /// The plugin isn't set up yet.
     needs_setup: bool,
+    /// The icon packs there are besides Lava, or without it.
+    packs: Vec<String>,
+    no_lava: bool,
 }
 
 /// A PNG with one pixel.
@@ -215,8 +218,22 @@ impl Fake {
             }
             Request::GetIconImage { .. } => json!({ "mime": "image/png", "base64": DOT, "forever": true }),
             Request::ListIcons {} => {
-                let pack = json!({ "id": "lava", "name": "Lava", "icons": [{ "value": "packs/lava/icons/fire.gif", "name": "Fire", "tags": [], "animated": true }] });
-                json!(json!({ "lucide": [], "recent": ["mic"], "imports": [{ "value": "imports/logo.png", "animated": false }], "packs": [pack] }).to_string())
+                let pack = |id: &str| json!({ "id": id, "name": id, "author": "Ada", "version": null, "url": "https://example.com", "icons": [{ "value": format!("packs/{id}/icons/fire.gif"), "name": "Fire", "tags": [], "animated": true }] });
+                let packs: Vec<_> = (!self.no_lava).then(|| pack("lava")).into_iter().chain(self.packs.iter().map(|id| pack(id))).collect();
+                json!(json!({ "lucide": [], "recent": ["mic"], "imports": [{ "value": "imports/logo.png", "animated": false }], "packs": packs }).to_string())
+            }
+            Request::ImportIcon { .. } | Request::ImportBase64Icon { .. } | Request::ImportUrlIcon { .. } | Request::InstallIconPack { .. } if self.refuses.is_some() => return Err(self.refuses.clone().unwrap()),
+            Request::ImportIcon { path } => json!(format!("imports/{}", path.file_name().unwrap().display())),
+            Request::ImportBase64Icon { .. } => json!("imports/pasted-icon.svg"),
+            Request::ImportUrlIcon { .. } => json!("imports/loaded.png"),
+            Request::InstallIconPack { path } => {
+                let id = path.file_stem().unwrap().display().to_string();
+                self.packs.push(id.clone());
+                json!(id)
+            }
+            Request::RemoveIconPack { id } => {
+                self.no_lava |= id == "lava";
+                Value::Null
             }
             Request::GetIconThumbnails { icons, .. } => json!(vec![DOT; icons.len()]),
             Request::RememberIcon { .. } => Value::Null,

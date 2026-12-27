@@ -610,6 +610,19 @@ pub fn refresh_ink(app: &Host) {
     }
 }
 
+/// Files that icons are came or went (an icon pack): everything that is open is drawn again, though it names the
+/// same icons as before.
+pub fn refresh_icons(app: &Host) {
+    let doc = app.profiles.snapshot();
+    let rt = runtime(app);
+    let mut guard = app.views.inner.lock().unwrap();
+    let inner = &mut *guard;
+    for (device, entry) in inner.devices.iter_mut() {
+        entry.sent = None;
+        push(app, device, entry, &mut inner.snap, &doc, &rt);
+    }
+}
+
 /// A runtime state changed: devices showing that instance get its tile. Called from every state
 /// write (plugin reader threads, actions), so it only queues: a thread of its own takes the
 /// profile and view locks (never while an emitter holds one) and folds a burst into one push.
