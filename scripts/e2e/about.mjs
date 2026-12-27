@@ -147,18 +147,18 @@ export const about_rules = {
     assert.equal(await opened(), "ring");
 
     // The app under this window is one of those that are open.
-    t.poke("click 1050 632");
+    t.poke("click 1050 750");
     await saved("a condition", (rule) => rule.conditions[0].value === "");
     t.poke(`${AWAY} wait 300`);
     await t.shows("one", any);
-    t.poke("click 1232 672 wait 400");
+    t.poke("click 1232 752 wait 400");
     await t.shows("open_apps", any);
     t.poke(`${DOWN} ${ENTER}`);
     await saved("the app", (rule) => rule.conditions[0].value);
     assert.equal(await opened(), "late", `not over ${rule().conditions[0].value}`);
 
     // Its window is as large as the screen.
-    t.poke(`click 1050 716 wait 300 ${AWAY}`);
+    t.poke(`click 1050 795 wait 300 ${AWAY}`);
     await saved("another condition", (rule) => rule.conditions[1]?.kind === "title");
     await t.shows("two", any);
     t.poke(`click 1105 715 wait 400 ${STATE} wait 300`);
