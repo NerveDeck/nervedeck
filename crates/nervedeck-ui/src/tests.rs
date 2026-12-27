@@ -10,6 +10,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, WindowO
 use nervedeck_api::{Event, Outcome, ProfileEntry, Request};
 use nervedeck_core::deck;
 use nervedeck_core::deck_view::ViewState;
+use nervedeck_core::profile_io::{self, ImportReport};
 use nervedeck_core::profile_types::{self, Control, LayoutDecl, ProfileType};
 use serde_json::{json, Value};
 
@@ -107,6 +108,16 @@ impl Fake {
         self.doc["deck_profiles"].as_array().unwrap().iter().find(|profile| profile["id"] == id).unwrap()
     }
 
+    /// What the engine says after each change.
+    fn changed(&mut self) {
+        let clients: Vec<String> = self.views.keys().cloned().collect();
+        for client in clients {
+            let view = self.view(&client);
+            self.news.push(Event::DeckPreview { client, view });
+        }
+        self.news.push(Event::ProfilesChanged);
+    }
+
     fn view(&mut self, client: &str) -> Value {
         let (state, rev) = self.views.get_mut(client).unwrap();
         *rev += 1;
@@ -129,12 +140,43 @@ impl Fake {
                     return Err(why.clone());
                 }
                 deck::put_profile(&mut self.doc, profile)?;
-                let clients: Vec<String> = self.views.keys().cloned().collect();
-                for client in clients {
-                    let view = self.view(&client);
-                    self.news.push(Event::DeckPreview { client, view });
-                }
+                self.changed();
                 Value::Null
+            }
+            Request::NewDeckProfile { layout } => {
+                let id = deck::new_profile(&mut self.doc, &layout, self.asked.len() as u128)?;
+                self.changed();
+                json!(id)
+            }
+            Request::CopyDeckProfile { id } => {
+                let copy = profile_io::copy(&self.doc, self.profile(&id), self.asked.len() as u128);
+                let copied = copy["id"].clone();
+                deck::put_after(&mut self.doc, &id, copy)?;
+                self.changed();
+                copied
+            }
+            Request::DeleteDeckProfile { id } => {
+                if let Some(why) = &self.refuses {
+                    return Err(why.clone());
+                }
+                deck::remove_profile(&mut self.doc, &id)?;
+                self.changed();
+                Value::Null
+            }
+            Request::SaveDeckIndex { index } => {
+                if let Some(why) = &self.refuses {
+                    return Err(why.clone());
+                }
+                deck::apply_index(&mut self.doc, &index);
+                self.changed();
+                Value::Null
+            }
+            Request::ExportFileName { profile_id } => json!(profile_id.map_or("NerveDeck profiles.json".into(), |id| format!("{id}.json"))),
+            Request::ExportProfiles { path, .. } => json!(path),
+            Request::ImportProfiles { .. } => {
+                deck::put_profile(&mut self.doc, profile("theirs", "Theirs", "radial", &[], Vec::new()))?;
+                self.changed();
+                json!(ImportReport { imported: vec!["Theirs".into()], ids: vec!["theirs".into()], ..Default::default() })
             }
             Request::DeckPreviewOpen { client, profile, container, .. } => {
                 let rev = self.views.get(&client).map_or(0, |(_, rev)| *rev);
@@ -178,6 +220,8 @@ fn window(cx: &mut TestAppContext, settings: Value, profiles: Vec<Value>) -> Ope
     });
     cx.run_until_parked();
     let (window, frame) = cx.foreground_executor().block_test(opened).unwrap();
+    // Only in the window in front does a field hear that it lost the keyboard.
+    cx.update_window(window, |_, window, _| window.activate_window()).unwrap();
     cx.run_until_parked();
     Opened { window, frame, fake }
 }
@@ -245,6 +289,30 @@ impl Opened {
             assert!(on.len() < 2, "{on:?}");
             (filled, on.pop())
         })
+    }
+
+    /// The list: headings, then the names under them; the open one is marked.
+    fn list(&self, cx: &mut TestAppContext) -> Vec<String> {
+        let ids: Vec<String> = self.fake.borrow().doc["deck_profiles"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_owned()).collect();
+        self.doing(cx, |window, _| {
+            let rows = ids.into_iter().filter_map(|id| window.try_find(gpui_kit::SharedString::from(id)));
+            let mut rows: Vec<_> = rows.map(|row| (row.bounds().top(), format!("{}{}", if row.selected() == Some(true) { "> " } else { "" }, row.label().unwrap()))).collect();
+            rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+            rows.into_iter().map(|(_, name)| name).collect()
+        })
+    }
+
+    /// The names the engine has, in its order.
+    fn names(&self) -> Vec<String> {
+        self.fake.borrow().doc["deck_profiles"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect()
+    }
+
+    fn is_naming(&self, cx: &mut TestAppContext) -> bool {
+        self.doing(cx, |window, _| window.try_find("rename").is_some())
+    }
+
+    fn type_in(&self, text: &str, cx: &mut TestAppContext) {
+        self.doing(cx, |window, cx| window.input(text, cx));
     }
 
     /// What the canvas was asked to show: profile and container.
@@ -659,4 +727,237 @@ fn a_quick_hand_is_ahead_of_the_picture(cx: &mut TestAppContext) {
     assert_eq!(open.canvas(cx), (named(&[(0, "Back"), (1, "Mail, Key"), (9, "Chat, Key")]), Some(1)));
     open.press("escape", cx);
     assert_eq!(open.canvas(cx), (named(&[(0, "Mute, Key"), (2, "More, Folder"), (9, "Clip, Key")]), Some(2)));
+}
+
+#[gpui_kit::test]
+fn a_new_profile_is_named_right_away(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    open.click("search", cx);
+    open.type_in("cod", cx);
+    open.click("code", cx);
+    assert_eq!(open.list(cx), ["> Coding"]);
+    open.press(&ctrl("n"), cx);
+    assert!(open.is_naming(cx));
+    open.type_in("  Second  ", cx);
+    open.press("enter", cx);
+    assert_eq!(open.list(cx), ["Everyday", "Coding", "> Second", "Quick actions", "Studio", "Hardware"], "the search would hide it");
+    assert_eq!(open.names()[5], "Second");
+    assert_eq!(open.fake.borrow().doc["deck_profiles"][5]["type"], "grid", "the layout of the one that was open");
+    open.press("up", cx);
+    assert_eq!(open.list(cx)[1], "> Coding", "the list has the keyboard again");
+
+    // Of any layout, by the button. The first entry is the heading's first layout: Grid, Radial, Plus.
+    open.click("add", cx);
+    open.press("down down enter", cx);
+    assert!(open.is_naming(cx));
+    open.press("escape", cx);
+    assert_eq!(open.list(cx), ["Everyday", "Coding", "Second", "Quick actions", "> New profile", "Studio", "Hardware"]);
+    let fake = open.fake.borrow();
+    let ring = fake.doc["deck_profiles"].as_array().unwrap().last().unwrap();
+    assert_eq!((&ring["type"], &ring["show_labels"]), (&json!("radial"), &json!(true)));
+    drop(fake);
+    // From any page, and with no layout to go by: that of the open one is gone.
+    open.click("gone", cx);
+    open.press(&ctrl("2 n"), cx);
+    open.press("enter", cx);
+    assert_eq!(open.fake.borrow().doc["deck_profiles"].as_array().unwrap().last().unwrap()["type"], "grid");
+    assert_eq!(open.list(cx)[3], "> New profile 2");
+}
+
+#[gpui_kit::test]
+fn a_new_name_is_an_edit_like_the_others(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    let crumb = |cx: &mut TestAppContext| open.doing(cx, |window, _| window.find(("crumb", 0usize)).label().map(|name| name.to_string()));
+    open.click(("cell", 0usize), cx);
+    open.press("delete", cx);
+    open.click("day", cx);
+    open.press("f2", cx);
+    open.type_in("Daily", cx);
+    open.press("enter", cx);
+    assert_eq!((open.names()[1].as_str(), open.list(cx)[0].as_str()), ("Daily", "> Daily"));
+    assert_eq!(crumb(cx).as_deref(), Some("Daily"));
+    // The canvas saves the whole profile.
+    open.click(("cell", 1usize), cx);
+    open.press("delete", cx);
+    assert_eq!((open.names()[1].as_str(), open.saved("day", None)), ("Daily", named(&[(9, "Clip")])));
+    open.press(&ctrl("z z"), cx);
+    assert_eq!((open.names()[1].as_str(), open.saved("day", None), open.list(cx)[0].as_str()), ("Everyday", named(&[(1, "More"), (9, "Clip")]), "> Everyday"));
+    open.press(&ctrl("z"), cx);
+    assert_eq!(open.saved("day", None).len(), 3, "and what was before it");
+
+    // Escape leaves it, and so does nothing typed. A click elsewhere keeps what is typed.
+    open.click("day", cx);
+    for (typed, keys) in [("Other", "escape"), (" ", "enter")] {
+        open.press("f2", cx);
+        open.type_in(typed, cx);
+        open.press(keys, cx);
+        assert!(!open.is_naming(cx) && open.names()[1] == "Everyday");
+    }
+    open.doing(cx, |window, cx| window.double_click("day", cx));
+    assert!(open.is_naming(cx));
+    open.type_in("Mine", cx);
+    open.click("code", cx);
+    // The field hears that it lost the keyboard with the next picture.
+    open.doing(cx, |_, _| ());
+    assert_eq!((open.names()[1].as_str(), open.is_naming(cx)), ("Mine", false));
+    assert_eq!(open.list(cx)[..2], ["Mine", "> Coding"]);
+
+    // The keys are the text's while a name is typed, and another window in front doesn't end it.
+    open.press("f2", cx);
+    gpui_kit::VisualTestContext::from_window(open.window, cx).deactivate_window();
+    open.doing(cx, |_, _| ());
+    assert!(open.is_naming(cx));
+    open.doing(cx, |window, _| window.activate_window());
+    open.press(&ctrl("d"), cx);
+    open.press("end delete backspace up down", cx);
+    assert!(open.is_naming(cx));
+    open.press("enter", cx);
+    assert_eq!((open.names().len(), open.names()[3].as_str()), (5, "Codin"));
+}
+
+#[gpui_kit::test]
+fn a_copy_is_next_to_its_original(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    open.press(&ctrl("d"), cx);
+    assert_eq!(open.names().len(), 5, "that is about a tile, and none has the keyboard");
+    open.click("day", cx);
+    open.press(&ctrl("d"), cx);
+    assert!(open.is_naming(cx));
+    open.press("enter", cx);
+    assert_eq!(open.list(cx)[..3], ["Everyday", "> Everyday copy", "Coding"]);
+    assert_eq!(open.canvas(cx).0, named(&[(0, "Mute, Key"), (1, "More, Folder"), (9, "Clip, Key")]));
+    // Of the one under the mouse.
+    open.doing(cx, |window, cx| window.right_click("code", cx));
+    open.press("down down enter enter", cx);
+    assert_eq!(open.list(cx)[..4], ["Everyday", "Everyday copy", "Coding", "> Coding copy"]);
+}
+
+#[gpui_kit::test]
+fn profiles_are_put_in_order_within_their_layout(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    open.click("day", cx);
+    open.press(&ctrl("up"), cx);
+    assert_eq!(open.names(), ["Quick actions", "Everyday", "Hardware", "Coding", "Studio"], "it is the first one");
+    open.press(&ctrl("down"), cx);
+    assert_eq!(open.names(), ["Quick actions", "Hardware", "Coding", "Everyday", "Studio"], "past the one below, whatever is between them");
+    assert_eq!(open.list(cx)[..3], ["Coding", "> Everyday", "Quick actions"]);
+    open.press(&ctrl("down"), cx);
+    assert_eq!(open.list(cx)[..3], ["Coding", "> Everyday", "Quick actions"]);
+    open.press(&ctrl("up"), cx);
+    assert_eq!(open.names(), ["Quick actions", "Hardware", "Everyday", "Coding", "Studio"]);
+
+    // Two at once, before the engine has answered the first.
+    open.press(&ctrl("d"), cx);
+    open.press("enter up", cx);
+    open.fake.borrow_mut().hold = true;
+    open.press(&ctrl("down down"), cx);
+    assert_eq!(open.list(cx)[..3], ["Everyday copy", "Coding", "> Everyday"]);
+    let held = std::mem::take(&mut open.fake.borrow_mut().held);
+    open.fake.borrow_mut().hold = false;
+    held.into_iter().for_each(|(then, outcome)| then(outcome));
+    open.press("tab", cx);
+    assert_eq!(open.names(), ["Quick actions", "Hardware", "Everyday copy", "Coding", "Everyday", "Studio"]);
+    assert_eq!(open.list(cx)[..3], ["Everyday copy", "Coding", "> Everyday"]);
+
+    open.click("day", cx);
+    open.fake.borrow_mut().refuses = Some("The disk is full.".into());
+    open.press(&ctrl("up"), cx);
+    assert_eq!(open.list(cx)[..3], ["Everyday copy", "Coding", "> Everyday"], "as the engine has it");
+}
+
+#[gpui_kit::test]
+fn a_profile_is_deleted_after_a_question(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    open.click("day", cx);
+    open.press("delete", cx);
+    open.press("escape", cx);
+    assert_eq!(open.names().len(), 5);
+    open.press("delete", cx);
+    open.click("ok", cx);
+    assert_eq!(open.names(), ["Quick actions", "Hardware", "Coding", "Studio"]);
+    assert_eq!(open.list(cx), ["> Coding", "Quick actions", "Studio", "Hardware"], "the next one of the layout is open");
+    open.press("down", cx);
+    assert_eq!(open.list(cx)[1], "> Quick actions", "the list has the keyboard again");
+
+    // One with an edit that couldn't be saved doesn't come back with the next thing that is.
+    open.click(("cell", 0usize), cx);
+    open.fake.borrow_mut().refuses = Some("The disk is full.".into());
+    open.press("delete", cx);
+    open.click("ring", cx);
+    open.press("delete", cx);
+    open.click("ok", cx);
+    assert_eq!(open.names().len(), 4, "it is still there");
+    open.click("ring", cx);
+    assert!(open.doing(cx, |window, _| window.try_find("save").is_some()), "with its edit");
+    open.fake.borrow_mut().refuses = None;
+    open.press("delete", cx);
+    open.click("ok", cx);
+    open.click(("cell", 3usize), cx);
+    open.press("delete", cx);
+    assert_eq!(open.names(), ["Hardware", "Coding", "Studio"]);
+
+    // The last one stays.
+    for left in [2, 1, 1] {
+        let id = open.fake.borrow().doc["deck_profiles"][0]["id"].as_str().unwrap().to_owned();
+        open.click(gpui_kit::SharedString::from(id), cx);
+        open.press("delete", cx);
+        if open.doing(cx, |window, _| window.try_find("ok").is_some()) {
+            open.click("ok", cx);
+        }
+        assert_eq!(open.names().len(), left);
+    }
+}
+
+#[gpui_kit::test]
+fn profiles_are_shared_and_imported(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    let saved = |open: &Opened| open.fake.borrow().asked.iter().filter_map(|r| if let Request::ExportProfiles { profile_id, path } = r { Some((profile_id.clone(), path.clone())) } else { None }).collect::<Vec<_>>();
+    let messages = |open: &Opened, cx: &mut TestAppContext| open.doing(cx, |window, cx| gpui_kit::component::WindowExt::notifications(window, cx).len());
+    let share = |open: &Opened, cx: &mut TestAppContext| {
+        open.doing(cx, |window, cx| window.right_click("code", cx));
+        open.press("up up enter", cx);
+        assert!(cx.did_prompt_for_new_path());
+    };
+    share(&open, cx);
+    cx.simulate_new_path_selection(|_| None);
+    cx.run_until_parked();
+    assert_eq!((saved(&open), messages(&open, cx)), (vec![], 0), "thought better of it");
+    share(&open, cx);
+    cx.simulate_new_path_selection(|_| Some("/tmp/shared.json".into()));
+    cx.run_until_parked();
+    assert_eq!((saved(&open), messages(&open, cx)), (vec![(Some("code".into()), "/tmp/shared.json".into())], 1));
+    open.click("add", cx);
+    open.press("up enter", cx);
+    cx.simulate_new_path_selection(|_| Some("/tmp/all.json".into()));
+    cx.run_until_parked();
+    assert_eq!(saved(&open)[1], (None, "/tmp/all.json".into()));
+
+    open.click("add", cx);
+    open.press("up up enter", cx);
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.multiple);
+        Some(vec!["/tmp/theirs.json".into()])
+    });
+    cx.run_until_parked();
+    assert_eq!(open.list(cx), ["Everyday", "Coding", "Quick actions", "> Theirs", "Studio", "Hardware"]);
+    assert!(!open.is_naming(cx));
+}
+
+#[gpui_kit::test]
+fn what_was_saved_at_last_is_saved_once(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    open.fake.borrow_mut().refuses = Some("The disk is full.".into());
+    open.click(("cell", 0usize), cx);
+    open.press("delete", cx);
+    // Something else changes: no reason to try again by itself.
+    open.fake.borrow_mut().asked.clear();
+    open.hear(Event::ProfilesChanged, cx);
+    let saves = |open: &Opened| open.fake.borrow().asked.iter().filter(|r| matches!(r, Request::SaveDeckProfile { .. })).count();
+    assert_eq!((saves(&open), open.canvas(cx).0.len()), (0, 3), "and what is on the canvas is the engine's");
+    open.fake.borrow_mut().refuses = None;
+    open.click("save", cx);
+    assert_eq!((saves(&open), open.saved("day", None).len()), (1, 2));
+    assert!(open.doing(cx, |window, _| window.try_find("save").is_none()));
+    open.press(&ctrl("z"), cx);
+    assert_eq!(open.saved("day", None).len(), 3, "the way back is still there");
 }

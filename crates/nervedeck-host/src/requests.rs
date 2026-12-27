@@ -47,6 +47,8 @@ pub fn answer(host: Host, request: Request) -> Answer {
         SaveDeckProfile { profile } => now(cmd_config::save_deck_profile(profile, host)),
         SaveDeckIndex { index } => now(cmd_config::save_deck_index(index, host)),
         DeleteDeckProfile { id } => now(cmd_config::delete_deck_profile(id, host)),
+        NewDeckProfile { layout } => now(cmd_profiles::new_deck_profile(layout, host)),
+        CopyDeckProfile { id } => now(cmd_profiles::copy_deck_profile(id, host)),
         ExportFileName { profile_id } => now(cmd_profiles::export_file_name(profile_id, host)),
         ExportProfiles { profile_id, path } => later(async move { cmd_profiles::export_profiles(profile_id, path, host) }),
         ImportProfiles { path } => later(async move { cmd_profiles::import_profiles(path, host) }),

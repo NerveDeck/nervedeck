@@ -89,7 +89,7 @@ pub fn referenced_actions(profiles: &[Value]) -> (BTreeSet<String>, BTreeSet<Str
 }
 
 /// What an import did, for the message the app shows.
-#[derive(Debug, Default, Clone, serde::Serialize, PartialEq)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct ImportReport {
     /// Names of the imported profiles, in order.
     pub imported: Vec<String>,
@@ -160,11 +160,7 @@ pub fn prepare_import(text: &str, existing: &Existing, stamp: u128) -> Result<(V
     profiles.retain(Value::is_object);
     ensure!(!profiles.is_empty(), "the file has no profiles");
 
-    let mut counter = 0u64;
-    let mut fresh = |prefix: &str| {
-        counter += 1;
-        format!("{prefix}-i{stamp:x}-{counter:x}")
-    };
+    let mut fresh = fresh_ids(stamp);
 
     // New profile ids first, so links can follow them.
     let id_map: HashMap<String, String> = profiles
@@ -219,6 +215,32 @@ pub fn prepare_import(text: &str, existing: &Existing, stamp: u128) -> Result<(V
         report.imported.push(name);
     }
     Ok((profiles, report))
+}
+
+fn fresh_ids(stamp: u128) -> impl FnMut(&str) -> String {
+    let mut counter = 0u64;
+    move |prefix| {
+        counter += 1;
+        format!("{prefix}-i{stamp:x}-{counter:x}")
+    }
+}
+
+/// A copy of a profile of `doc`, to keep next to it: with a name and ids of its own. The shortcut stays with the
+/// original, since one shortcut opens one profile.
+pub fn copy(doc: &Value, profile: &Value, stamp: u128) -> Value {
+    let mut fresh = fresh_ids(stamp);
+    let mut copy = profile.clone();
+    let id = fresh("deck");
+    let name = profile["name"].as_str().unwrap_or_default();
+    // A copy of a copy is the original's next one.
+    let of = name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end().strip_suffix(" copy").unwrap_or(name);
+    copy["name"] = json!(crate::deck::free_name(doc, format!("{of} copy").trim()));
+    copy["keybind"] = Value::Null;
+    let here = doc["deck_profiles"].as_array().into_iter().flatten().filter_map(|p| p["id"].as_str().map(str::to_owned)).collect();
+    let itself = profile["id"].as_str().map(|old| (old.to_owned(), id.clone())).into_iter().collect();
+    copy["id"] = json!(id);
+    renew_tree(&mut copy["slices"], &mut fresh, &itself, &here, &mut 0);
+    copy
 }
 
 /// Fresh ids for every item (and step) at any depth; links remapped.
@@ -316,6 +338,41 @@ mod tests {
         assert_eq!(all.len(), 7, "items at every depth and their steps");
         assert!(all.iter().all(|id| id.contains("-iabc-")), "{all:?}");
         assert_eq!(all.iter().collect::<HashSet<_>>().len(), all.len(), "no id twice");
+    }
+
+    #[test]
+    fn a_copy_shares_nothing_with_its_original() {
+        let file: Value = serde_json::from_str(&shared_file()).unwrap();
+        let mut original = file["profiles"][0].clone();
+        original["slices"][1]["kind"]["profile_id"] = json!("p-a");
+        original["slices"][0]["kind"]["toggles"] = json!([{ "cid": "t1" }]);
+        original["auto_open"] = json!({ "any": [] });
+        let doc = json!({ "deck_profiles": [original, { "id": "p-b", "name": "Code" }] });
+        let copied = copy(&doc, &doc["deck_profiles"][0], 5);
+
+        assert_eq!((copied["name"].as_str(), copied["keybind"].is_null()), (Some("Main copy"), true));
+        assert_eq!(copied["auto_open"], original["auto_open"]);
+        assert_eq!(copied["slices"][0]["label"], "Go");
+        assert_eq!(copied["slices"][0]["kind"]["profile_id"], "p-b", "a link stays");
+        assert_eq!(copied["slices"][1]["kind"]["profile_id"], copied["id"], "a link to itself is one to the copy");
+        assert_ne!(copied["slices"][0]["kind"]["toggles"][0]["cid"], "t1");
+        let (mut was, mut is) = (vec!["p-a".to_owned()], vec![copied["id"].as_str().unwrap().to_owned()]);
+        ids(&original["slices"], &mut was);
+        ids(&copied["slices"], &mut is);
+        assert_eq!(was.len(), is.len());
+        is.extend(was);
+        assert_eq!(is.iter().collect::<HashSet<_>>().len(), is.len(), "{is:?}");
+    }
+
+    #[test]
+    fn copies_are_numbered() {
+        let named = |names: &[&str]| json!({ "deck_profiles": names.iter().map(|name| json!({ "id": name, "name": name })).collect::<Vec<_>>() });
+        let copied = |names: &[&str], of: usize| copy(&named(names), &named(names)["deck_profiles"][of], 1)["name"].as_str().unwrap().to_owned();
+        assert_eq!(copied(&["Main", "Main copy"], 0), "Main copy 2");
+        assert_eq!(copied(&["Main", "Main copy"], 1), "Main copy 2");
+        assert_eq!(copied(&["Main", "Main copy", "Main copy 2"], 2), "Main copy 3");
+        assert_eq!(copied(&["Route 66"], 0), "Route 66 copy");
+        assert_eq!(copied(&[""], 0), "copy");
     }
 
     #[test]

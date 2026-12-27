@@ -131,6 +131,35 @@ fn profiles_to_export(id: Option<&str>, app: &Host) -> Result<Vec<serde_json::Va
     Ok(profiles)
 }
 
+/// Makes the ids of new profiles unique.
+fn stamp() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default()
+}
+
+pub fn new_deck_profile(layout: String, app: Host) -> Result<String, String> {
+    if nervedeck_core::profile_types::get(&layout).is_none() {
+        return Err(format!("no plugin here brings the layout '{layout}'"));
+    }
+    let mut id = Err("nothing was added".into());
+    edit_deck_doc(&app, |doc| {
+        id = deck::new_profile(doc, &layout, stamp());
+        id.clone().map(drop)
+    })?;
+    id
+}
+
+/// What Stream Deck plugins keep for the profile's tiles is copied too.
+pub fn copy_deck_profile(id: String, app: Host) -> Result<String, String> {
+    let mut original = profiles_to_export(Some(&id), &app)?;
+    attach_tile_settings(&app, &mut original);
+    let mut copies = [profile_io::copy(&app.profiles.snapshot(), &original[0], stamp())];
+    let _ = take_tile_settings(&app, &mut copies);
+    let [copy] = copies;
+    let copied = copy["id"].as_str().unwrap_or_default().to_owned();
+    edit_deck_doc(&app, |doc| deck::put_after(doc, &id, copy))?;
+    Ok(copied)
+}
+
 /// The name to suggest for an export's file.
 pub fn export_file_name(profile_id: Option<String>, app: Host) -> Result<String, String> {
     let Some(id) = profile_id else { return Ok("NerveDeck profiles.json".into()) };
@@ -290,11 +319,10 @@ fn import_embedded_images(text: &str) -> String {
 /// Add an export file's profiles next to the existing ones (profile_io's rules).
 fn add_profiles(app: &Host, text: &str) -> Result<ImportReport, String> {
     let text = &import_embedded_images(text);
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
     let index = deck::deck_index(&app.profiles.snapshot());
     let devices = crate::plugin_devices::load();
     let existing = Existing::from_index(&index, devices.iter().filter_map(|d| d.keybind.as_ref()));
-    let (mut profiles, report) = profile_io::prepare_import(text, &existing, stamp).map_err(|e| format!("{e:#}"))?;
+    let (mut profiles, report) = profile_io::prepare_import(text, &existing, stamp()).map_err(|e| format!("{e:#}"))?;
     let _ = take_tile_settings(app, &mut profiles);
     edit_deck_doc(app, |doc| profiles.into_iter().try_for_each(|p| deck::put_profile(doc, p)))?;
     Ok(report)

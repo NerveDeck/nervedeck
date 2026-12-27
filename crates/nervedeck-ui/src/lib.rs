@@ -18,6 +18,7 @@ mod canvas;
 mod cells;
 mod document;
 mod engine;
+mod files;
 mod frame;
 mod icons;
 mod pictures;

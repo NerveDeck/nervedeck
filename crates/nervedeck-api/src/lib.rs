@@ -41,6 +41,13 @@ pub enum Request {
     /// Order and the default profile.
     SaveDeckIndex { index: Value },
     DeleteDeckProfile { id: String },
+    /// Add an empty profile of a type. Answers its id.
+    NewDeckProfile {
+        #[serde(rename = "type")]
+        layout: String,
+    },
+    /// Add a copy of a profile, right after it. Answers the copy's id.
+    CopyDeckProfile { id: String },
     /// The file name to suggest for [`Request::ExportProfiles`].
     ExportFileName { profile_id: Option<String> },
     /// Save one profile (Share) or all of them (Backup). Answers the path written.
@@ -228,6 +235,8 @@ pub enum Event {
     PluginConnected { plugin: String },
     /// A plugin has something to say. `action`: a button to offer.
     PluginNotice { level: String, plugin: String, message: String, action: Option<String> },
+    /// Something about the profiles changed: what is in one, which there are, or their order.
+    ProfilesChanged,
     SettingsChanged(Value),
     /// The list of signals changed, not their values.
     SignalsChanged,

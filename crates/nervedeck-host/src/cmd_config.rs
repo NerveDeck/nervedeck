@@ -39,6 +39,7 @@ pub(crate) fn edit_deck_doc(
     })?;
     push_plugin_instances_from_profiles(app);
     crate::deck_views::on_profiles(app, crate::deck_views::DeckChange::Doc(old));
+    app.to_window(Event::ProfilesChanged);
     plugin_host::emit_plugin_event(app, nervedeck_protocol::events::PROFILES_CHANGED, serde_json::json!({}));
     crate::signals::update(app);
     crate::menu::update(app);

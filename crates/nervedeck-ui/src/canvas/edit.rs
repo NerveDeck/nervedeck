@@ -67,14 +67,18 @@ impl Canvas {
         self.place()?.item(self.at?)
     }
 
-    /// Read the open profile. One the engine doesn't have as it is here is saved instead.
+    /// Read the open profile, or save it when that has failed before.
+    pub(super) fn read_or_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.open.as_ref().map(|open| open.id.clone()) {
+            Some(id) if self.document().is_some_and(|document| document.problem().is_some()) => self.save(&id, window, cx),
+            _ => self.read(window, cx),
+        }
+    }
+
+    /// Read the open profile. It never saves: this is what follows on every save.
     pub(super) fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.open.as_ref().map(|open| open.id.clone()) else { return };
-        let document = self.documents.get(&id);
-        if document.is_some_and(|document| document.problem().is_some()) {
-            return self.save(&id, window, cx);
-        }
-        let sent = document.map(Document::sent);
+        let sent = self.documents.get(&id).map(Document::sent);
         let answer = ask::<Value>(Request::GetDeckProfile { id: id.clone() }, cx);
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
@@ -200,12 +204,45 @@ impl Canvas {
     /// Undo the last edit or do it again, and go where it was.
     pub fn step(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.open.as_ref().map(|open| open.id.clone()) else { return };
-        let Some((path, at)) = self.documents.get_mut(&id).and_then(|document| if back { document.undo() } else { document.redo() }) else { return };
+        let Some(led) = self.documents.get_mut(&id).and_then(|document| if back { document.undo() } else { document.redo() }) else { return };
         // Before the engine is asked to show a folder that is only there again now.
         self.save(&id, window, cx);
-        (self.path, self.at) = (path, Some(at));
-        self.point(window, cx);
+        if let Some((path, at)) = led {
+            (self.path, self.at) = (path, Some(at));
+            self.point(window, cx);
+        }
         cx.notify();
+    }
+
+    pub fn rename(&mut self, id: &str, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.documents.get_mut(id) else {
+            return window.push_notification((NotificationType::Error, "The profile couldn't be read, so its name can't be changed."), cx);
+        };
+        document.set("name", name.into());
+        self.save(id, window, cx);
+        cx.notify();
+    }
+
+    /// Its name as it is here, when that may be ahead of the engine's.
+    pub fn name(&self, id: &str) -> Option<&str> {
+        let document = self.documents.get(id)?;
+        let is_open = self.open.as_ref().is_some_and(|open| open.id == id);
+        (is_open || !document.is_saved()).then(|| document.profile()["name"].as_str().unwrap_or_default())
+    }
+
+    /// Forget the profiles that aren't there any more.
+    pub fn keep(&mut self, is_there: impl Fn(&str) -> bool) {
+        self.documents.retain(|id, _| is_there(id));
+    }
+
+    /// Take a profile that is going to be deleted away from here: saving it once more would bring it back.
+    pub fn take_away(&mut self, id: &str) -> Option<Document> {
+        self.documents.remove(id)
+    }
+
+    /// It wasn't deleted.
+    pub fn give_back(&mut self, id: String, document: Document) {
+        self.documents.insert(id, document);
     }
 
     pub(super) fn dragged(&self, cell: usize) -> Option<Dragged> {

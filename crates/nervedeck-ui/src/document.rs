@@ -9,13 +9,15 @@ use crate::cells::{self, Change, Inside};
 const MOST_STEPS: usize = 100;
 
 /// An edit that can be undone, or done again.
-struct Step {
-    path: Vec<Inside>,
-    change: Change,
-    /// The cells that were selected before and after the edit.
-    was: usize,
-    is: usize,
+enum Step {
+    /// `was` and `is`: the cells that were selected before and after it.
+    Cells { path: Vec<Inside>, change: Change, was: usize, is: usize },
+    /// Something of the profile itself, like its name.
+    Field(&'static str, Value),
 }
+
+/// Where a step leads to: a place and the cell that is selected there. None when it is about no place.
+pub type Led = Option<(Vec<Inside>, usize)>;
 
 pub struct Document {
     profile: Value,
@@ -54,34 +56,49 @@ impl Document {
     /// Do `change` to the cells `path` leads to. `was` is selected now, `is` will be.
     pub fn edit(&mut self, path: &[Inside], change: Change, was: usize, is: usize) {
         let Some(change) = cells::apply(&mut self.profile, path, change) else { return };
+        self.did(Step::Cells { path: path.to_vec(), change, was, is });
+    }
+
+    /// Set something of the profile itself.
+    pub fn set(&mut self, field: &'static str, value: Value) {
+        let was = std::mem::replace(&mut self.profile[field], value);
+        self.did(Step::Field(field, was));
+    }
+
+    fn did(&mut self, step: Step) {
         self.redo.clear();
-        self.undo.push(Step { path: path.to_vec(), change, was, is });
+        self.undo.push(step);
         if self.undo.len() > MOST_STEPS {
             self.undo.remove(0);
         }
     }
 
-    /// Undo the last edit: where it was, and the cell that was selected.
-    pub fn undo(&mut self) -> Option<(Vec<Inside>, usize)> {
+    /// Undo the last edit. None when there is none.
+    pub fn undo(&mut self) -> Option<Led> {
         let step = self.undo.pop()?;
         let step = self.go(step)?;
-        let at = (step.path.clone(), step.was);
+        let led = if let Step::Cells { path, was, .. } = &step { Some((path.clone(), *was)) } else { None };
         self.redo.push(step);
-        Some(at)
+        Some(led)
     }
 
-    pub fn redo(&mut self) -> Option<(Vec<Inside>, usize)> {
+    pub fn redo(&mut self) -> Option<Led> {
         let step = self.redo.pop()?;
         let step = self.go(step)?;
-        let at = (step.path.clone(), step.is);
+        let led = if let Step::Cells { path, is, .. } = &step { Some((path.clone(), *is)) } else { None };
         self.undo.push(step);
-        Some(at)
+        Some(led)
     }
 
     /// Take the step. What it is then takes it back.
     fn go(&mut self, step: Step) -> Option<Step> {
-        let change = cells::apply(&mut self.profile, &step.path, step.change)?;
-        Some(Step { change, ..step })
+        Some(match step {
+            Step::Cells { path, change, was, is } => {
+                let change = cells::apply(&mut self.profile, &path, change)?;
+                Step::Cells { path, change, was, is }
+            }
+            Step::Field(field, value) => Step::Field(field, std::mem::replace(&mut self.profile[field], value)),
+        })
     }
 
     pub fn can_undo(&self) -> bool {
@@ -111,7 +128,8 @@ impl Document {
         number == self.sent && self.problem.is_some()
     }
 
-    fn is_saved(&self) -> bool {
+    /// Whether the engine has it as it is now.
+    pub fn is_saved(&self) -> bool {
         self.answered == self.sent && self.problem.is_none()
     }
 
@@ -156,8 +174,8 @@ mod tests {
         assert!(!document.can_undo() && document.undo().is_none());
         swap(&mut document);
         assert_eq!(ids(&document), ["b", "a"]);
-        assert_eq!((document.undo(), ids(&document)), (Some((vec![], 0)), ["a", "b"]));
-        assert_eq!((document.redo(), ids(&document)), (Some((vec![], 1)), ["b", "a"]));
+        assert_eq!((document.undo(), ids(&document)), (Some(Some((vec![], 0))), ["a", "b"]));
+        assert_eq!((document.redo(), ids(&document)), (Some(Some((vec![], 1))), ["b", "a"]));
         document.undo();
         document.edit(&[], vec![(0, key("c"))], 0, 0);
         assert!(!document.can_redo(), "another way was taken");
@@ -165,6 +183,21 @@ mod tests {
             document.edit(&[], vec![(0, key("d"))], 0, 0);
         }
         assert_eq!(std::iter::from_fn(|| document.undo()).count(), 100);
+    }
+
+    #[test]
+    fn a_new_name_is_one_of_the_steps() {
+        let mut document = document();
+        swap(&mut document);
+        document.set("name", json!("Second"));
+        document.set("name", json!("Third"));
+        swap(&mut document);
+        document.undo();
+        assert_eq!((document.undo(), &document.profile()["name"]), (Some(None), &json!("Second")), "it leads nowhere else");
+        assert_eq!((document.undo(), &document.profile()["name"]), (Some(None), &Value::Null));
+        assert_eq!(ids(&document), ["b", "a"]);
+        document.redo();
+        assert_eq!((document.redo(), &document.profile()["name"]), (Some(None), &json!("Third")));
     }
 
     #[test]

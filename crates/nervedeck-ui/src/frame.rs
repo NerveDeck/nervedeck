@@ -9,7 +9,8 @@ use nervedeck_api::Event;
 use serde_json::Value;
 
 use crate::canvas::edit::{self, shortcut, Redo, Undo};
-use crate::profiles::Profiles;
+use crate::profiles::edit::NewProfile;
+use crate::profiles::{self, Profiles};
 
 actions!(nervedeck, [ShowProfiles, ShowDevices, ShowPlugins]);
 
@@ -25,6 +26,7 @@ const TABS: [(Page, &str); 3] = [(Page::Profiles, "Profiles"), (Page::Devices, "
 
 pub fn init(cx: &mut App) {
     edit::init(cx);
+    profiles::edit::init(cx);
     // At the top it would be over the buttons there.
     Theme::global_mut(cx).notification.placement = Anchor::BottomRight;
     cx.bind_keys([shortcut("cmd-1", "ctrl-1", ShowProfiles, None), shortcut("cmd-2", "ctrl-2", ShowDevices, None), shortcut("cmd-3", "ctrl-3", ShowPlugins, None)]);
@@ -65,7 +67,9 @@ impl Frame {
                 let canvas = self.profiles.read(cx).canvas().clone();
                 canvas.update(cx, |canvas, cx| canvas.hear(&client, view, window, cx));
             }
-            Event::PluginCatalogChanged => self.profiles.update(cx, |profiles, cx| profiles.load(window, cx)),
+            // A plugin may have brought a layout.
+            Event::PluginCatalogChanged => self.profiles.update(cx, |profiles, cx| profiles.load(true, window, cx)),
+            Event::ProfilesChanged => self.profiles.update(cx, |profiles, cx| profiles.load(false, window, cx)),
             Event::AppLog { level, message } => {
                 let kind = if level == "error" { NotificationType::Error } else { NotificationType::Warning };
                 window.push_notification((kind, SharedString::from(message)), cx);
@@ -80,6 +84,13 @@ impl Frame {
             let canvas = self.profiles.read(cx).canvas().clone();
             canvas.update(cx, |canvas, cx| canvas.step(back, window, cx));
         }
+    }
+
+    fn new_profile(&mut self, _: &NewProfile, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page != Page::Profiles {
+            self.go(Page::Profiles, window, cx);
+        }
+        self.profiles.update(cx, |profiles, cx| profiles.new_profile(None, window, cx));
     }
 
     fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
@@ -126,6 +137,7 @@ impl Render for Frame {
             .on_action(cx.listener(|frame, _: &ShowProfiles, window, cx| frame.go(Page::Profiles, window, cx)))
             .on_action(cx.listener(|frame, _: &ShowDevices, window, cx| frame.go(Page::Devices, window, cx)))
             .on_action(cx.listener(|frame, _: &ShowPlugins, window, cx| frame.go(Page::Plugins, window, cx)))
+            .on_action(cx.listener(Self::new_profile))
             .on_action(cx.listener(|frame, _: &Undo, window, cx| frame.step(true, window, cx)))
             .on_action(cx.listener(|frame, _: &Redo, window, cx| frame.step(false, window, cx)))
             .bg(cx.theme().background)

@@ -1,6 +1,8 @@
 //! The profiles: the list of them, and the open one.
 
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _};
@@ -9,9 +11,12 @@ use gpui_kit::*;
 use nervedeck_api::{DeckIndex, ProfileEntry, Request};
 use nervedeck_core::profile_types::{self, ProfileType};
 
-use crate::canvas::{Canvas, Open};
+use crate::canvas::{profile_name, Canvas, Open};
 use crate::engine::ask;
 use crate::icons::icon;
+
+pub mod edit;
+use edit::{Added, MoveDown, MoveUp, NewProfile, Rename, Renaming};
 
 const LIST_W: Pixels = px(220.);
 /// In place of a layout's name, when the plugin that brings the layout is gone.
@@ -26,6 +31,10 @@ pub struct Profiles {
     search: Entity<InputState>,
     keys: FocusHandle,
     scroll: ScrollHandle,
+    /// How often the list was asked for, or changed here. Only the answer to the last time counts.
+    asked: usize,
+    added: Option<Added>,
+    renaming: Option<Renaming>,
 }
 
 impl Profiles {
@@ -37,26 +46,45 @@ impl Profiles {
             }
         })
         .detach();
-        let mut profiles = Self { types: Vec::new(), list: Vec::new(), open: None, canvas: cx.new(|cx| Canvas::new(window, cx)), search, keys: cx.focus_handle(), scroll: ScrollHandle::new() };
-        profiles.load(window, cx);
+        let canvas = cx.new(|cx| Canvas::new(window, cx));
+        // A name may have been changed or changed back.
+        cx.observe(&canvas, |_, _, cx| cx.notify()).detach();
+        let mut profiles = Self {
+            types: Vec::new(),
+            list: Vec::new(),
+            open: None,
+            canvas,
+            search,
+            keys: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            asked: 0,
+            added: None,
+            renaming: None,
+        };
+        profiles.load(true, window, cx);
         profiles
     }
 
-    /// Read the list and the layouts again.
-    pub fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let types = ask::<Vec<ProfileType>>(Request::GetProfileTypes {}, cx);
+    /// Read the list again, and the layouts if there may be other ones.
+    pub fn load(&mut self, layouts: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let types = layouts.then(|| ask::<Vec<ProfileType>>(Request::GetProfileTypes {}, cx));
         let index = ask::<DeckIndex>(Request::GetDeckIndex {}, cx);
+        self.asked += 1;
+        let number = self.asked;
         cx.spawn_in(window, async move |this, cx| {
-            let answers = async { Ok::<_, String>((types.await?, index.await?)) }.await;
+            let answers = async {
+                let types = if let Some(types) = types { Some(types.await?) } else { None };
+                Ok::<_, String>((types, index.await?))
+            };
+            let answers = answers.await;
             this.update_in(cx, |this, window, cx| match answers {
                 Ok((types, index)) => {
-                    this.types = types;
-                    this.list = index.profiles;
-                    if !this.list.iter().any(|p| Some(&p.id) == this.open.as_ref()) {
-                        this.open = this.listed(cx).first().map(|(_, id)| id.clone());
+                    if let Some(types) = types {
+                        this.types = types;
                     }
-                    this.show(window, cx);
-                    cx.notify();
+                    if number == this.asked {
+                        this.take(index.profiles, window, cx);
+                    }
                 }
                 Err(e) => window.push_notification((NotificationType::Error, SharedString::from(e)), cx),
             })
@@ -64,14 +92,52 @@ impl Profiles {
         .detach();
     }
 
-    /// The list as it is on the screen now.
-    fn lines(&self, cx: &App) -> Vec<Line<'_>> {
-        lines(&self.types, &self.list, &self.search.read(cx).value())
+    fn take(&mut self, list: Vec<ProfileEntry>, window: &mut Window, cx: &mut Context<Self>) {
+        self.list = list;
+        let is_there = |id: &str| self.list.iter().any(|p| p.id == id);
+        self.canvas.update(cx, |canvas, _| canvas.keep(is_there));
+        self.renaming.take_if(|renaming| !is_there(&renaming.id));
+        let added = self.added.take_if(|added| is_there(&added.id));
+        let open = self.open.take_if(|open| is_there(open));
+        self.open = added.as_ref().map(|added| added.id.clone()).or(open);
+        if let Some(Added { id, .. }) = &added {
+            if self.listed(cx).iter().all(|(_, listed)| listed != id) {
+                self.search.update(cx, |search, cx| search.set_value("", window, cx));
+            }
+            let at = self.listed(cx).into_iter().find(|(_, listed)| listed == id);
+            self.scroll.scroll_to_item(at.map_or(0, |(line, _)| line));
+        }
+        if self.open.is_none() {
+            let first = self.listed(cx).into_iter().next().map(|(_, id)| id);
+            self.open = first.or_else(|| Some(self.list.first()?.id.clone()));
+        }
+        self.show(window, cx);
+        if added.is_some_and(|added| added.rename) {
+            self.rename(&Rename, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The profiles, with a name that was just changed.
+    fn live(&self, cx: &App) -> Vec<ProfileEntry> {
+        let mut list = self.list.clone();
+        for profile in &mut list {
+            if let Some(name) = self.canvas.read(cx).name(&profile.id) {
+                profile.name = Some(name.to_owned());
+            }
+        }
+        list
+    }
+
+    /// The list as it is on the screen now, of [`Self::live`].
+    fn lines<'a>(&'a self, live: &'a [ProfileEntry], cx: &App) -> Vec<Line<'a>> {
+        lines(&self.types, live, &self.search.read(cx).value())
     }
 
     /// The profiles in it: the line and the id of each.
     fn listed(&self, cx: &App) -> Vec<(usize, String)> {
-        let lines = self.lines(cx).into_iter().enumerate();
+        let live = self.live(cx);
+        let lines = self.lines(&live, cx).into_iter().enumerate();
         lines.filter_map(|(at, line)| if let Line::Profile(profile) = line { Some((at, profile.id.clone())) } else { None }).collect()
     }
 
@@ -81,10 +147,14 @@ impl Profiles {
         cx.notify();
     }
 
+    /// The open profile.
+    fn entry(&self) -> Option<&ProfileEntry> {
+        self.list.iter().find(|p| Some(&p.id) == self.open.as_ref())
+    }
+
     /// Have the canvas show the open profile.
     fn show(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let profile = self.list.iter().find(|p| Some(&p.id) == self.open.as_ref());
-        let open = profile.map(|profile| Open {
+        let open = self.entry().map(|profile| Open {
             id: profile.id.clone(),
             name: name_of(profile),
             layout_name: SharedString::from(layout_of(&self.types, profile).to_owned()),
@@ -99,6 +169,15 @@ impl Profiles {
 
     /// The arrow keys, Home and End go through the profiles that are listed.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.renaming.is_some() {
+            // The other keys are the text field's.
+            if event.keystroke.key == "escape" {
+                self.named(false, window, cx);
+                self.keys.focus(window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         let mut listed = self.listed(cx);
         let Some(last) = listed.len().checked_sub(1) else { return };
         let at = listed.iter().position(|(_, id)| Some(id) == self.open.as_ref());
@@ -117,24 +196,22 @@ impl Profiles {
         cx.stop_propagation();
     }
 
-    fn row(&self, profile: &ProfileEntry, focused: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn row(&self, profile: &ProfileEntry, focused: bool, cx: &mut Context<Self>) -> AnyElement {
         let on = self.open.as_ref() == Some(&profile.id);
-        let id = profile.id.clone();
+        let (id, right, menu) = (profile.id.clone(), profile.id.clone(), cx.entity());
         let picture = icon(profile.icon.as_deref(), "layout-grid", px(16.), cx);
         let theme = cx.theme();
-        h_flex()
-            .id(SharedString::from(&id))
-            .test_support()
+        let row = h_flex().h_8().pl_2().gap_2().flex_shrink_0().border_1().border_color(if on && focused { theme.ring } else { transparent_black() });
+        if let Some(renaming) = self.renaming.as_ref().filter(|renaming| renaming.id == id) {
+            let name = Input::new(&renaming.input).id("rename").small().aria_label("Profile name");
+            return row.child(picture).child(div().flex_1().min_w_0().child(name)).into_any_element();
+        }
+        row.id(SharedString::from(&id))
             .role(Role::ListBoxOption)
             .aria_label(name_of(profile))
             .aria_selected(on)
-            .h_8()
-            .px_2()
-            .gap_2()
-            .flex_shrink_0()
+            .pr_2()
             .rounded(theme.radius)
-            .border_1()
-            .border_color(if on && focused { theme.ring } else { transparent_black() })
             .text_sm()
             .map(|row| match on {
                 true => row.font_medium().bg(theme.sidebar_accent).text_color(theme.sidebar_accent_foreground),
@@ -142,22 +219,38 @@ impl Profiles {
             })
             .child(picture)
             .child(div().flex_1().min_w_0().truncate().child(name_of(profile)))
-            .on_click(cx.listener(move |this, _, window, cx| this.open(id.clone(), window, cx)))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match event.click_count() {
+                2 => this.rename(&Rename, window, cx),
+                _ => this.open(id.clone(), window, cx),
+            }))
+            // Before the menu opens: it is about the profile that is open.
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, window, cx| this.open(right.clone(), window, cx)))
+            .test_support()
+            .context_menu(move |popup, _, cx| menu.read(cx).menu(popup, cx))
+            .into_any_element()
     }
 
     fn list(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.keys.is_focused(window) && window.last_input_was_keyboard();
         let muted = cx.theme().muted_foreground;
-        let lines = self.lines(cx);
+        let live = self.live(cx);
+        let lines = self.lines(&live, cx);
         let nothing = (lines.is_empty() && !self.list.is_empty()).then(|| div().px_2().text_sm().text_color(muted).child("No profile matches."));
         let lines = lines.into_iter().enumerate().map(|(at, line)| match line {
             Line::Layout(name) => {
                 let name = SharedString::from(name.to_owned());
                 h_flex().h_8().flex_shrink_0().px_2().when(at > 0, |line| line.mt_3()).text_xs().text_color(muted).child(name).into_any_element()
             }
-            Line::Profile(profile) => self.row(profile, focused, cx).into_any_element(),
+            Line::Profile(profile) => self.row(profile, focused, cx),
         });
         let lines: Vec<_> = lines.collect();
+        let this = cx.entity();
+        let add = Button::new("add")
+            .ghost()
+            .icon(IconName::Plus)
+            .accessibility_label("New profile or import")
+            .tooltip_with_action("New profile", &NewProfile, None)
+            .dropdown_menu(move |menu, _, cx| Self::ways_to_add(&this, menu, cx));
         v_flex()
             .w(LIST_W)
             .h_full()
@@ -166,7 +259,7 @@ impl Profiles {
             .text_color(cx.theme().sidebar_foreground)
             .border_r_1()
             .border_color(cx.theme().sidebar_border)
-            .child(div().p_3().child(Input::new(&self.search).id("search").cleanable(true).prefix(Icon::new(IconName::Search).small())))
+            .child(h_flex().p_3().gap_1().child(Input::new(&self.search).id("search").cleanable(true).prefix(Icon::new(IconName::Search).small())).child(add))
             .child(
                 v_flex()
                     .id("profiles")
@@ -174,7 +267,14 @@ impl Profiles {
                     .aria_label("Profiles")
                     .track_focus(&self.keys)
                     .tab_index(0)
+                    .key_context(edit::KEYS)
                     .on_key_down(cx.listener(Self::on_key))
+                    .on_action(cx.listener(Self::rename))
+                    .on_action(cx.listener(Self::copy))
+                    .on_action(cx.listener(|this, _: &MoveUp, window, cx| this.move_by(-1, window, cx)))
+                    .on_action(cx.listener(|this, _: &MoveDown, window, cx| this.move_by(1, window, cx)))
+                    .on_action(cx.listener(Self::share))
+                    .on_action(cx.listener(Self::ask_to_delete))
                     .flex_1()
                     .min_h_0()
                     .px_3()
@@ -200,7 +300,7 @@ impl Render for Profiles {
 }
 
 fn name_of(profile: &ProfileEntry) -> SharedString {
-    profile.name.clone().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "Unnamed".into()).into()
+    profile_name(profile.name.as_deref().unwrap_or_default())
 }
 
 /// The name of its layout.

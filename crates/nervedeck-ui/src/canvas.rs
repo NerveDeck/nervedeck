@@ -91,13 +91,17 @@ impl Canvas {
         }
     }
 
+    /// Show another profile, or the same one again because something about it may have changed.
     pub fn show(&mut self, open: Option<Open>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open.as_ref().map(|open| &open.id) != open.as_ref().map(|open| &open.id) {
+        let another = self.open.as_ref().map(|open| &open.id) != open.as_ref().map(|open| &open.id);
+        self.open = open;
+        if another {
             self.path.clear();
             self.at = None;
+            self.read_or_save(window, cx);
+        } else {
+            self.read(window, cx);
         }
-        self.open = open;
-        self.read(window, cx);
         self.settle(window, cx);
         self.point(window, cx);
         cx.notify();
@@ -275,7 +279,8 @@ impl Canvas {
     /// The names of what is open, from the profile inwards.
     fn names(&self, open: &Open) -> Vec<SharedString> {
         let containers = self.documents.get(&open.id).and_then(|document| cells::along(document.profile(), &self.path)).unwrap_or_default();
-        std::iter::once(open.name.clone()).chain(containers.into_iter().map(name_of)).collect()
+        let name = self.name(&open.id).map_or_else(|| open.name.clone(), profile_name);
+        std::iter::once(name).chain(containers.into_iter().map(name_of)).collect()
     }
 
     fn header(&self, open: &Open, cx: &mut Context<Self>) -> impl IntoElement {
@@ -284,8 +289,9 @@ impl Canvas {
             let arrow = (depth > 0).then(|| tile::lucide("chevron-right").size(px(14.)).flex_shrink_0().text_color(cx.theme().muted_foreground).into_any_element());
             let last = depth == self.path.len();
             let crumb = div().id(("crumb", depth)).min_w_0().truncate().font_semibold().child(name.clone());
+            let crumb = crumb.role(if last { Role::Heading } else { Role::Link }).aria_label(name.clone());
             let crumb = crumb.when(!last, |crumb| {
-                crumb.role(Role::Link).aria_label(name.clone()).cursor_pointer().hover(|crumb| crumb.underline()).on_click(cx.listener(move |this, _, window, cx| this.leave(depth, window, cx)))
+                crumb.cursor_pointer().hover(|crumb| crumb.underline()).on_click(cx.listener(move |this, _, window, cx| this.leave(depth, window, cx)))
             });
             arrow.into_iter().chain([crumb.test_support().into_any_element()])
         });
@@ -485,6 +491,10 @@ fn placed(at: Rect, scale: f32) -> Div {
 }
 
 /// The name of a tile in the document, or what it is.
+pub fn profile_name(name: &str) -> SharedString {
+    if name.trim().is_empty() { "Unnamed".into() } else { name.to_owned().into() }
+}
+
 fn name_of(item: &Value) -> SharedString {
     match cells::name(item) {
         "" => cells::kind_name_of(item).into(),

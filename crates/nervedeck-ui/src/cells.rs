@@ -225,9 +225,11 @@ fn copy_of(item: &Value) -> Value {
     if is_container(&copy) {
         copy["kind"]["slices"].as_array_mut().into_iter().flatten().for_each(|cell| *cell = copy_of(cell));
     }
-    // Not by index: that would add what isn't there.
-    let steps = copy["kind"].get_mut("actions").and_then(Value::as_array_mut);
-    steps.into_iter().flatten().for_each(|step| step["cid"] = json!(fresh("step")));
+    for steps in ["actions", "toggles"] {
+        // Not by index: that would add what isn't there.
+        let steps = copy["kind"].get_mut(steps).and_then(Value::as_array_mut);
+        steps.into_iter().flatten().for_each(|step| step["cid"] = json!(fresh("step")));
+    }
     copy
 }
 

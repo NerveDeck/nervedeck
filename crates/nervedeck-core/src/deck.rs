@@ -127,6 +127,33 @@ pub fn put_profile(doc: &mut Value, mut profile: Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Append an empty profile of a type. Returns its id. `stamp` makes that its own (the caller passes the time).
+pub fn new_profile(doc: &mut Value, type_id: &str, stamp: u128) -> Result<String, String> {
+    let id = format!("deck-{stamp:x}");
+    let mut slices = Vec::new();
+    fill_grid(&mut slices, &id);
+    let name = free_name(doc, "New profile");
+    put_profile(doc, json!({ "id": id, "name": name, "icon": "layout-grid", "type": type_id, "auto_open": null, "slices": slices }))?;
+    Ok(id)
+}
+
+/// `name`, or the first of `name 2`, `name 3`, … when a profile is called that already.
+pub fn free_name(doc: &Value, name: &str) -> String {
+    let taken = |name: &String| doc["deck_profiles"].as_array().into_iter().flatten().any(|p| p["name"].as_str() == Some(name));
+    let names = std::iter::once(name.to_owned()).chain((2..).map(|n| format!("{name} {n}")));
+    names.into_iter().find(|name| !taken(name)).expect("there is always another number")
+}
+
+/// Put a new profile right after the one with `id`.
+pub fn put_after(doc: &mut Value, id: &str, mut profile: Value) -> Result<(), String> {
+    check_folder_depth(&profile)?;
+    tidy(&mut profile);
+    let list = profiles_mut(doc);
+    let at = list.iter().position(|p| p["id"].as_str() == Some(id)).ok_or_else(|| format!("deck profile '{id}' not found"))?;
+    list.insert(at + 1, profile);
+    Ok(())
+}
+
 /// Apply an index: profile order (unknown ids ignored, unlisted ones kept at the end).
 pub fn apply_index(doc: &mut Value, index: &Value) {
     let order: Vec<&str> = index["profiles"].as_array().into_iter().flatten().filter_map(|p| p["id"].as_str()).collect();
@@ -359,6 +386,29 @@ mod tests {
         let folder = ring["slices"].as_array().unwrap().iter().find(|c| is_folder(c)).unwrap();
         assert!(used(&ring["slices"]) <= 8 && used(&folder["kind"]["slices"]) <= 8, "it fits a ring");
         assert_eq!(folder["kind"]["slices"][0]["kind"]["type"], "back");
+    }
+
+    #[test]
+    fn a_new_profile_is_empty_and_has_a_name_of_its_own() {
+        let mut doc = json!({ "deck_profiles": [{ "id": "a", "name": "New profile" }] });
+        let id = new_profile(&mut doc, "radial", 1).unwrap();
+        new_profile(&mut doc, GRID_TYPE, 2).unwrap();
+        let [_, ring, grid] = &doc["deck_profiles"].as_array().unwrap()[..] else { panic!("{doc}") };
+        assert_eq!((&ring["id"], &ring["name"], &ring["type"]), (&json!(id), &json!("New profile 2"), &json!("radial")));
+        assert_eq!((&ring["show_labels"], &grid["show_labels"]), (&json!(true), &Value::Null), "a ring starts with titles");
+        assert_eq!(grid["name"], "New profile 3");
+        let cells = grid["slices"].as_array().unwrap();
+        assert!(cells.len() == GRID && cells.iter().all(|cell| cell["kind"]["type"] == "empty"));
+    }
+
+    #[test]
+    fn a_copy_goes_after_its_original() {
+        let mut doc = json!({ "deck_profiles": [{ "id": "a" }, { "id": "b" }] });
+        put_after(&mut doc, "a", json!({ "id": "c", "tags": [" x "] })).unwrap();
+        let ids: Vec<_> = doc["deck_profiles"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["a", "c", "b"]);
+        assert_eq!(doc["deck_profiles"][1]["tags"], json!(["x"]));
+        assert!(put_after(&mut doc, "gone", json!({ "id": "d" })).is_err());
     }
 
     #[test]

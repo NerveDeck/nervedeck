@@ -86,6 +86,15 @@ const t = {
     await until("the window under the menu", () => it.all().some((e) => e.what === "focus" && e.on), 8000);
     return { ...it, count: (what) => it.all().filter((e) => e.what === what).length, close: () => child.kill() };
   },
+  /// The system's file dialogs (portal.py). `pick` says what the next ones answer; nothing closes them.
+  async files() {
+    const pick = (path = "") => writeFileSync(`${E2E}/pick`, path);
+    pick();
+    spawn("python3", [join(import.meta.dirname, "portal.py")], { stdio: ["ignore", log, log] });
+    const portal = device("portal");
+    await portal.next("ready");
+    return { ...portal, pick };
+  },
   kill: (name) => execFileSync("pkill", ["-KILL", "-f", name]),
   picture: (name) => execFileSync("spectacle", ["-b", "-n", "-f", "-o", `${E2E}/${name}.png`], { stdio: "ignore", env: { ...process.env, QT_QPA_PLATFORM: "wayland" } }),
   /// A picture of the screen once `test` likes its colours (`{ "r,g,b": how many points }`) and it has stopped changing.
