@@ -1,7 +1,8 @@
 //! Mouse and keyboard for a hidden KWin session (KWIN_WAYLAND_NO_PERMISSION_CHECKS=1), to test windows
 //! without touching the desktop: `poke move 100 200 wheel 1 click 100 200 wait 500 key 30`.
 //!
-//! Buttons are `left`, `right` and `middle`; `wheel` counts notches, away from you is positive. Keys are
+//! Buttons are `left`, `right` and `middle`; `wheel` counts notches, away from you is positive (the window GPUI draws
+//! ignores it: KWin does not say that it comes from a wheel). Keys are
 //! Linux key codes; `shift+30` holds shift, `ctrl+30` holds Ctrl.
 use wayland_client::{globals::registry_queue_init, protocol::wl_registry, Connection, Dispatch, QueueHandle};
 use wayland_protocols_plasma::fake_input::client::org_kde_kwin_fake_input::OrgKdeKwinFakeInput as Fake;

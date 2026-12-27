@@ -147,8 +147,9 @@ export const about_rules = {
     await saved("an area", ({ conditions }) => conditions[1].kind === "screen" && !conditions[1].not && conditions[1].x1 === 0.5);
     t.poke(`wait 300 click 1120 751 wait 400 key 30 key 49 key 24 key 20 key 35 wait 300 ${DOWN} ${ENTER}`);
     await saved("another area", ({ conditions }) => conditions[1].x0 === 0.1);
-    t.poke(`${AWAY} wheel -20 wait 300 ${AWAY}`);
-    t.poke(`move 1120 700 wheel -20 wait 300 ${AWAY}`);
+    // Without the first condition there's room for all of it.
+    t.poke(`click 1241 631 wait 300 ${AWAY}`);
+    await saved("one of them", ({ conditions }) => conditions.length === 1 && conditions[0].x0 === 0.1);
     await t.shows("area", any);
     assert.ok(!/ERROR nervedeck/.test(t.log()), "something went wrong");
   },
