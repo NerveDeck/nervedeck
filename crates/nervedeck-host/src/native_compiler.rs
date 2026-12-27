@@ -450,6 +450,18 @@ mod tests {
     }
 
     #[test]
+    fn every_action_that_is_offered_does_something() {
+        let actions = nervedeck_core::actions::Actions::default();
+        for (kind, trigger) in [("key", "press"), ("dial", "left")] {
+            for action in actions.choices(kind).flat_map(|(_, actions)| actions) {
+                let inputs = action.filled_in(&Value::Null);
+                let does = compile_native_dial(&action.id, trigger, &inputs).or_else(|| compile_native(&action.id, &inputs));
+                assert!(does.is_some(), "{}", action.id);
+            }
+        }
+    }
+
+    #[test]
     fn the_volume_dial_steps_by_ticks_and_presses_mute() {
         let step = |trigger: &str, inputs: Value| compile_native_dial("volume-dial", trigger, &inputs).unwrap().params;
         assert_eq!(step("right", json!({"ticks": 3})), ["6"], "2 % per tick by default");

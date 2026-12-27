@@ -12,7 +12,7 @@ the unsigned NSIS installer on Windows).
 ## Rule 1: keystrokes are the last resort
 
 Built-in actions (`crates/nervedeck-host/src/native_compiler.rs`, `crates/nervedeck-core/src/action.rs`,
-the `app/src/lib/nervedeck-actions.js` catalog) and every plugin must not be implemented as a keyboard
+listed in `crates/nervedeck-core/src/actions.json`, for both windows) and every plugin must not be implemented as a keyboard
 shortcut when a stable route exists. The app in focus can capture a chord, users remap or disable
 shortcuts, layouts move keys, and injected keys differ from hardware ones.
 

@@ -6,7 +6,7 @@
  * `api.getPlugins()` and are initialized via `initPlugins(catalog)`.
  *
  * An action definition carries:
- *   { id, label, icon, inputs, type ("key" | "dial"), native?,
+ *   { id, label, icon, inputs, type ("key" | "dial"),
  *     states?,                    // a key's states
  *     min?, max?, step?, unit?,   // a dial's bounds
  *     platforms?, supported,      // OS filter (see lib/platform.js)
@@ -64,7 +64,6 @@ function buildDef(raw, pluginId, pluginName, pluginIcon, pluginPlatforms, plugin
     itemIcon: resolveIconRef(pluginId, a.itemIcon),
     inputs: a.inputs ?? [],
     type: a.type ?? "key",
-    native: a.native ?? null,
     // A key's states (the look of each, by the state number the plugin reports).
     states: Array.isArray(a.states) ? a.states.map(s => resolveEntryIcon(pluginId, s)) : null,
     // A dial's bounds (the feedback bar's range) — declared once by the plugin, read-only in the UI.

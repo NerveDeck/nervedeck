@@ -8,6 +8,7 @@
 //! appear here.
 
 pub mod action;
+pub mod actions;
 pub mod auto_open;
 pub mod canvas_view;
 pub mod config;

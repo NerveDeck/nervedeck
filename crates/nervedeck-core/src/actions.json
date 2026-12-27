@@ -1,0 +1,155 @@
+[
+  { "id": "launch", "label": "Launch App", "icon": "rocket", "type": "key", "inputs": [
+      { "key": "path", "label": "App", "type": "combobox", "source": "installed_apps", "placeholder": "An installed app or a path", "overrides": {"linux": {"placeholder": "An installed app or a program"}} },
+      { "key": "cwd", "label": "Start in (working directory)", "type": "readonly" },
+      { "key": "args", "label": "Arguments (one per line)", "type": "textarea", "placeholders": true },
+      { "key": "focus_if_open", "label": "Focus if already open", "type": "checkbox" }
+    ] },
+  { "id": "windows-settings", "label": "Windows Settings", "icon": "settings", "type": "key", "overrides": {"macos": {"label": "System Settings"}, "linux": {"label": "System Settings"}} },
+  { "id": "open-terminal", "label": "Open Terminal", "icon": "square-terminal", "type": "key" },
+  { "id": "open-path", "label": "Open File / Folder", "icon": "folder-open", "type": "key", "inputs": [
+      { "key": "path", "label": "Path", "type": "text", "placeholder": "C:\\Users\\me\\Documents", "overrides": {"macos": {"placeholder": "~/Documents"}, "linux": {"placeholder": "~/Documents"}} },
+      { "key": "isDirectory", "label": "This is a directory", "type": "checkbox" }
+    ] },
+  { "id": "open-explorer", "label": "Open Explorer (This PC)", "icon": "folder-open", "type": "key", "overrides": {"macos": {"label": "Open Finder"}, "linux": {"label": "Open Files (Home)"}} },
+  { "id": "keybind", "label": "Keyboard Shortcut", "icon": "keyboard", "type": "key", "inputs": [
+      { "key": "preset", "label": "Shortcut", "type": "select", "default": "ctrl c", "overrides": {"macos": {"default": "cmd c"}}, "options": [
+        { "value": "ctrl c", "label": "Copy (Ctrl+C)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl x", "label": "Cut (Ctrl+X)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl v", "label": "Paste (Ctrl+V)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl z", "label": "Undo (Ctrl+Z)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl y", "label": "Redo (Ctrl+Y)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl s", "label": "Save (Ctrl+S)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl a", "label": "Select All (Ctrl+A)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl f", "label": "Find (Ctrl+F)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl n", "label": "New (Ctrl+N)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl o", "label": "Open (Ctrl+O)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl p", "label": "Print (Ctrl+P)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl b", "label": "Bold (Ctrl+B)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl i", "label": "Italic (Ctrl+I)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl d", "label": "Bookmark / Duplicate (Ctrl+D)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl t", "label": "New Tab (Ctrl+T)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl shift t", "label": "Reopen Tab (Ctrl+Shift+T)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl w", "label": "Close Tab (Ctrl+W)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl r", "label": "Refresh (Ctrl+R)", "platforms": ["windows", "linux"] },
+        { "value": "ctrl l", "label": "Address Bar (Ctrl+L)", "platforms": ["windows", "linux"] },
+        { "value": "alt left", "label": "Back (Alt+←)", "platforms": ["windows", "linux"] },
+        { "value": "alt right", "label": "Forward (Alt+→)", "platforms": ["windows", "linux"] },
+        { "value": "alt f4", "label": "Close Window (Alt+F4)", "platforms": ["windows", "linux"] },
+        { "value": "f5", "label": "Refresh (F5)", "platforms": ["windows", "linux"] },
+        { "value": "f11", "label": "Full Screen (F11)", "platforms": ["windows", "linux"] },
+        { "value": "printscreen", "label": "Screenshot (Print Screen)", "platforms": ["windows", "linux"] },
+        { "value": "win shift s", "label": "Snip & Sketch (Win+Shift+S)", "platforms": ["windows"] },
+        { "value": "win v", "label": "Clipboard History (Win+V)", "platforms": ["windows"] },
+        { "value": "win e", "label": "File Explorer (Win+E)", "platforms": ["windows"] },
+        { "value": "win r", "label": "Run Dialog (Win+R)", "platforms": ["windows"] },
+        { "value": "win i", "label": "Settings (Win+I)", "platforms": ["windows"] },
+        { "value": "win d", "label": "Show Desktop (Win+D)", "platforms": ["windows"] },
+        { "value": "win tab", "label": "Task View (Win+Tab)", "platforms": ["windows"] },
+        { "value": "win a", "label": "Action Center (Win+A)", "platforms": ["windows"] },
+        { "value": "win x", "label": "Quick Link Menu (Win+X)", "platforms": ["windows"] },
+        { "value": "win h", "label": "Voice Typing (Win+H)", "platforms": ["windows"] },
+        { "value": "win p", "label": "Project / Display (Win+P)", "platforms": ["windows"] },
+        { "value": "win period", "label": "Emoji Picker (Win+.)", "platforms": ["windows"] },
+        { "value": "win space", "label": "Switch Input Language (Win+Space)", "platforms": ["windows"] },
+        { "value": "win l", "label": "Lock Screen (Win+L)", "platforms": ["windows"] },
+        { "value": "cmd c", "label": "Copy (⌘C)", "platforms": ["macos"] },
+        { "value": "cmd x", "label": "Cut (⌘X)", "platforms": ["macos"] },
+        { "value": "cmd v", "label": "Paste (⌘V)", "platforms": ["macos"] },
+        { "value": "cmd z", "label": "Undo (⌘Z)", "platforms": ["macos"] },
+        { "value": "cmd shift z", "label": "Redo (⇧⌘Z)", "platforms": ["macos"] },
+        { "value": "cmd s", "label": "Save (⌘S)", "platforms": ["macos"] },
+        { "value": "cmd a", "label": "Select All (⌘A)", "platforms": ["macos"] },
+        { "value": "cmd f", "label": "Find (⌘F)", "platforms": ["macos"] },
+        { "value": "cmd n", "label": "New (⌘N)", "platforms": ["macos"] },
+        { "value": "cmd o", "label": "Open (⌘O)", "platforms": ["macos"] },
+        { "value": "cmd p", "label": "Print (⌘P)", "platforms": ["macos"] },
+        { "value": "cmd b", "label": "Bold (⌘B)", "platforms": ["macos"] },
+        { "value": "cmd i", "label": "Italic (⌘I)", "platforms": ["macos"] },
+        { "value": "cmd t", "label": "New Tab (⌘T)", "platforms": ["macos"] },
+        { "value": "cmd shift t", "label": "Reopen Tab (⇧⌘T)", "platforms": ["macos"] },
+        { "value": "cmd w", "label": "Close Tab / Window (⌘W)", "platforms": ["macos"] },
+        { "value": "cmd r", "label": "Refresh (⌘R)", "platforms": ["macos"] },
+        { "value": "cmd l", "label": "Address Bar (⌘L)", "platforms": ["macos"] },
+        { "value": "cmd lbracket", "label": "Back (⌘[)", "platforms": ["macos"] },
+        { "value": "cmd rbracket", "label": "Forward (⌘])", "platforms": ["macos"] },
+        { "value": "cmd q", "label": "Quit App (⌘Q)", "platforms": ["macos"] },
+        { "value": "cmd h", "label": "Hide App (⌘H)", "platforms": ["macos"] },
+        { "value": "cmd m", "label": "Minimize (⌘M)", "platforms": ["macos"] },
+        { "value": "ctrl cmd f", "label": "Full Screen (⌃⌘F)", "platforms": ["macos"] },
+        { "value": "cmd space", "label": "Spotlight (⌘Space)", "platforms": ["macos"] },
+        { "value": "cmd shift 3", "label": "Screenshot Screen (⇧⌘3)", "platforms": ["macos"] },
+        { "value": "cmd shift 4", "label": "Screenshot Area (⇧⌘4)", "platforms": ["macos"] },
+        { "value": "cmd shift 5", "label": "Screenshot Toolbar (⇧⌘5)", "platforms": ["macos"] },
+        { "value": "f11", "label": "Show Desktop (F11)", "platforms": ["macos"] },
+        { "value": "ctrl up", "label": "Mission Control (⌃↑)", "platforms": ["macos"] },
+        { "value": "ctrl down", "label": "App Windows (⌃↓)", "platforms": ["macos"] },
+        { "value": "ctrl cmd space", "label": "Emoji Picker (⌃⌘Space)", "platforms": ["macos"] },
+        { "value": "cmd alt esc", "label": "Force Quit (⌥⌘Esc)", "platforms": ["macos"] },
+        { "value": "ctrl cmd q", "label": "Lock Screen (⌃⌘Q)", "platforms": ["macos"] },
+        { "value": "alt tab", "label": "Switch Windows (Alt+Tab)", "platforms": ["linux"] },
+        { "value": "super", "label": "Activities / App Menu (Super)", "platforms": ["linux"] },
+        { "value": "ctrl alt t", "label": "Terminal (Ctrl+Alt+T)", "platforms": ["linux"] },
+        { "value": "__custom__", "label": "Custom…" }
+      ] },
+      { "key": "keys", "label": "Custom keys", "type": "keybind", "showIf": {"key": "preset", "equals": "__custom__"} }
+    ] },
+  { "id": "play-pause", "label": "Play / Pause", "icon": "play", "type": "key" },
+  { "id": "next-track", "label": "Next Track", "icon": "skip-forward", "type": "key" },
+  { "id": "prev-track", "label": "Previous Track", "icon": "skip-back", "type": "key" },
+  { "id": "seek-forward", "platforms": ["windows", "linux"], "label": "Skip Ahead", "icon": "skip-forward", "type": "key", "inputs": [
+      { "key": "preset", "label": "Seconds", "type": "select", "default": "10", "options": [
+        { "value": "5", "label": "5 seconds" },
+        { "value": "10", "label": "10 seconds" },
+        { "value": "15", "label": "15 seconds" },
+        { "value": "30", "label": "30 seconds" },
+        { "value": "60", "label": "60 seconds" },
+        { "value": "__custom__", "label": "Custom…" }
+      ] },
+      { "key": "custom", "label": "Custom seconds", "type": "text", "placeholder": "10", "showIf": {"key": "preset", "equals": "__custom__"} }
+    ] },
+  { "id": "seek-backward", "platforms": ["windows", "linux"], "label": "Skip Back", "icon": "skip-back", "type": "key", "inputs": [
+      { "key": "preset", "label": "Seconds", "type": "select", "default": "10", "options": [
+        { "value": "5", "label": "5 seconds" },
+        { "value": "10", "label": "10 seconds" },
+        { "value": "15", "label": "15 seconds" },
+        { "value": "30", "label": "30 seconds" },
+        { "value": "60", "label": "60 seconds" },
+        { "value": "__custom__", "label": "Custom…" }
+      ] },
+      { "key": "custom", "label": "Custom seconds", "type": "text", "placeholder": "10", "showIf": {"key": "preset", "equals": "__custom__"} }
+    ] },
+  { "id": "vol-up", "label": "Volume Up", "icon": "volume-2", "type": "key" },
+  { "id": "vol-down", "label": "Volume Down", "icon": "volume-1", "type": "key" },
+  { "id": "mute", "label": "Mute", "icon": "volume-x", "type": "key" },
+  { "id": "volume-dial", "label": "Volume", "icon": "volume-2", "type": "dial", "min": 0, "max": 100, "unit": "%", "inputs": [
+      { "key": "step", "label": "Change per step (%)", "type": "text", "default": "2", "placeholder": "2" }
+    ] },
+  { "id": "run", "label": "Run Command", "icon": "square-terminal", "type": "key", "inputs": [
+      { "key": "command", "label": "Command", "type": "text", "placeholder": "echo {selection}", "placeholders": true },
+      { "key": "visible", "label": "Show console window", "type": "checkbox", "overrides": {"macos": {"label": "Run in a Terminal window"}, "linux": {"label": "Run in a terminal window"}} }
+    ] },
+  { "id": "delay", "label": "Delay", "icon": "timer", "type": "key", "inputs": [
+      { "key": "ms", "label": "Wait (milliseconds)", "type": "text", "default": "500", "placeholder": "500" }
+    ] },
+  { "id": "lock", "label": "Lock", "icon": "lock", "type": "key" },
+  { "id": "sleep", "label": "Sleep", "icon": "moon-star", "type": "key" },
+  { "id": "shutdown", "label": "Shut Down", "icon": "power", "type": "key" },
+  { "id": "restart", "label": "Restart", "icon": "rotate-cw", "type": "key" },
+  { "id": "signout", "label": "Sign Out", "icon": "log-out", "type": "key", "overrides": {"macos": {"label": "Log Out"}, "linux": {"label": "Log Out"}} },
+  { "id": "empty-recycle", "label": "Empty Recycle Bin", "icon": "trash-2", "type": "key", "overrides": {"macos": {"label": "Empty Trash"}, "linux": {"label": "Empty Trash"}} },
+  { "id": "screenshot", "label": "Screenshot", "icon": "camera", "type": "key" },
+  { "id": "open-url", "label": "Open URL", "icon": "globe", "type": "key", "inputs": [
+      { "key": "preset", "label": "Site", "type": "select", "default": "https://www.google.com", "options": [
+        { "value": "https://www.google.com", "label": "Google" },
+        { "value": "https://github.com", "label": "GitHub" },
+        { "value": "https://www.youtube.com", "label": "YouTube" },
+        { "value": "__custom__", "label": "Custom…" }
+      ] },
+      { "key": "url", "label": "Custom URL", "type": "text", "placeholder": "https://www.google.com/search?q={selection}", "placeholders": true, "showIf": {"key": "preset", "equals": "__custom__"} }
+    ] },
+  { "id": "launch-shortcut", "platforms": ["windows"], "label": "Launch Shortcut", "icon": "link-2", "type": "key", "inputs": [
+      { "key": "shortcut_path", "label": "Shortcut file (.lnk or .url)", "type": "file", "placeholder": "C:\\Users\\me\\Desktop\\App.lnk" },
+      { "key": "resolved_target", "label": "Resolves to", "type": "readonly" }
+    ] }
+]
