@@ -1,9 +1,9 @@
 # Maintainer: NerveDeck contributors (https://github.com/NerveDeck/nervedeck)
 #
 # Arch package built from the release .deb: the same binary, udev rules and
-# desktop entry, linked against the system WebKitGTK (so ~4 MB, not the ~80 MB
-# AppImage that carries its own). The release workflow builds it in an Arch
-# container; it can also go to the AUR as-is.
+# desktop entry. The window is drawn with Vulkan (GPUI); nothing of WebKitGTK
+# or GTK. The release workflow builds it in an Arch container; it can also go
+# to the AUR as-is.
 pkgname=nervedeck-bin
 pkgver=0.2.1
 pkgrel=1
@@ -11,8 +11,9 @@ pkgdesc='Radial launcher and control deck'
 arch=('x86_64')
 url='https://github.com/NerveDeck/nervedeck'
 license=('AGPL-3.0-or-later')
-depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'gdk-pixbuf2' 'libsoup3' 'dbus' 'systemd-libs'
-         'xdg-utils' 'libxkbcommon-x11')
+depends=('glib2' 'systemd-libs' 'xdg-utils' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11'
+         'vulkan-icd-loader' 'libglvnd' 'wayland')
+optdepends=('vulkan-driver: the window needs a Vulkan driver, such as vulkan-radeon, vulkan-intel or nvidia-utils')
 provides=('nervedeck')
 conflicts=('nervedeck')
 install=nervedeck.install
@@ -22,5 +23,5 @@ source=("NerveDeck_${pkgver}_amd64.deb::https://github.com/NerveDeck/nervedeck/r
 sha256sums=('6d4490f70f3d59510739e22005f529e40aa09bc3488f25e91565bb9ca01bfd45')
 
 package() {
-  bsdtar -xf data.tar.gz -C "$pkgdir"
+  bsdtar -xf data.tar.* -C "$pkgdir"
 }

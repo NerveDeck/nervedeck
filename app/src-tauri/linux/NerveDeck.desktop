@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=Utility;
+Comment=Radial launcher and control deck
+Exec=nervedeck-app
+StartupWMClass=nervedeck-app
+Icon=nervedeck-app
+Name=NerveDeck
+Terminal=false
+Type=Application

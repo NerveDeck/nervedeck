@@ -115,7 +115,7 @@ NerveDeck/
 │   └── src-tauri/          # The program: the engine with its tray icon, the window (a second process), packaging (Tauri)
 ├── crates/
 │   ├── nervedeck-host/        # The engine: profiles, plugins, phones, devices, menus
-│   ├── nervedeck-ui/          # The new window, drawn with GPUI (the default on Linux; NERVEDECK_WINDOW=web opens the old page)
+│   ├── nervedeck-ui/          # The new window, drawn with GPUI (the only one on Linux)
 │   ├── nervedeck-api/         # What the window asks the engine and what it is told
 │   ├── nervedeck-core/        # config I/O, plugin registry, action execution
 │   └── nervedeck-input/       # Windows hotkey / raw-input backend
@@ -194,17 +194,17 @@ XWayland.
    Arch:
 
    ```bash
-   sudo pacman -S --needed base-devel rustup nodejs npm webkit2gtk-4.1 gtk3 librsvg openssl \
-     systemd-libs libxkbcommon-x11
+   sudo pacman -S --needed base-devel rustup openssl systemd-libs libxkbcommon-x11 fontconfig vulkan-icd-loader
    rustup default stable
    ```
 
    Debian / Ubuntu 24.04+ (same list as CI):
 
    ```bash
-   sudo apt install build-essential libwebkit2gtk-4.1-dev libgtk-3-dev \
-     librsvg2-dev libxdo-dev libssl-dev libudev-dev libxkbcommon-x11-dev
+   sudo apt install build-essential libxdo-dev libssl-dev libudev-dev libxkbcommon-x11-dev libfontconfig1-dev
    ```
+
+   The window is drawn with Vulkan, so the PC needs a Vulkan driver (Mesa's, or NVIDIA's own).
 
    The tray icon needs a panel that shows such icons (GNOME: with the AppIndicator extension). Without
    one, NerveDeck opens its window instead of starting hidden; starting it again shows the window too.
@@ -212,17 +212,15 @@ XWayland.
 2. **Run in development**
 
    ```bash
-   cd app
-   npm install
-   npm run dev          # tauri dev: Vite on :3000 + target/debug/nervedeck-app
+   NERVEDECK_HOME=/tmp/nd-test cargo run -p nervedeck-app    # NERVEDECK_HOME: a copy, not your real setup
    ```
 
 3. **Release build**
 
    ```bash
-   cd app
-   npx tauri build --no-bundle            # just the binary: target/release/nervedeck-app
-   npm run build                          # every target in tauri.linux.conf.json (deb, rpm)
+   cargo build --release -p nervedeck-app                    # just the binary: target/release/nervedeck-app
+   cargo deb -p nervedeck-app --no-build                     # the deb (cargo install cargo-deb)
+   cargo generate-rpm -p app/src-tauri                       # the rpm (cargo install cargo-generate-rpm)
    ```
 
 4. **Allow input access on first run.** Overlay keybinds read `/dev/input` and keyboard actions write
