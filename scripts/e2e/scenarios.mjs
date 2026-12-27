@@ -1,7 +1,7 @@
 // The scenarios of run.mjs: what is in the app's folder before it starts (`setup`, outside the sandbox)
 // and what happens (`steps`, inside it, with the tools of inside.mjs).
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -82,39 +82,9 @@ export const scenarios = {
     },
   },
 
-  /// Starting the app a second time opens the window of the one that runs, and its page gets its data. The
-  /// window is a process of its own: the app outlives its crash and opens another.
-  window: {
-    env: { NERVEDECK_WINDOW: "web" },
-    async steps(t) {
-      await t.menu.next("attach");
-      // A debug build takes its page from here (`devUrl`).
-      spawn("python3", ["-m", "http.server", "3000", "-d", join(import.meta.dirname, "../../app/dist")], { stdio: "ignore" });
-      const drawn = () => t.shows("window", (colours) => Object.keys(colours).length > 1000);
-      assert.deepEqual(t.windows(), [], "started hidden");
-      t.open();
-      await drawn();
-      const [first, ...more] = t.windows();
-      assert.deepEqual(more, []);
-      t.open();
-      await t.sleep(500);
-      assert.deepEqual(t.windows(), [first], "the one that is open comes to the front");
-
-      process.kill(first, "SIGKILL");
-      await t.until("the app to notice", () => t.log().includes("The window ended by itself"));
-      t.picture("closed");
-      await opens(t);
-      t.open();
-      await drawn();
-      assert.notEqual(t.windows()[0], first);
-      assert.equal(t.log().match(/nervedeck_app_lib::window\] The window is open/g).length, 2, "its log lines are in the app's log");
-      assert.ok(!/ (ERROR|WARN) +ui/.test(t.log()), "the page complained");
-    },
-  },
-
-  /// The same for the window GPUI draws.
+  /// Starting the app a second time opens the window of the one that runs. The window is a process of its own:
+  /// the app outlives its crash and opens another.
   window_gpui: {
-    env: { NERVEDECK_WINDOW: "gpui" },
     mouse: true,
     setup({ write }) {
       const profile = (type) => ([id, name, icon, tags]) => ({ id, name, icon, type, tags, show_labels: true, slices: [] });

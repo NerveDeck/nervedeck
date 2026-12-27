@@ -46,7 +46,6 @@ const MOVING = "412 435", OWN = "464 435", ADD = "800 752", NONE = "876 752";
 const ENTER = "key 28", DOWN = "key 108", UP = "key 103", TAB = "key 15", RIGHT = "key 106", ESC = "key 1", UNDO = "key ctrl+44", MIC = "key 50 key 23 key 46";
 
 const window = {
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup({ write, settings, plugin }) {
     settings({ appearance: "dark" });

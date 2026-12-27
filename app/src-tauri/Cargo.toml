@@ -1,6 +1,8 @@
 [package]
 name    = "nervedeck-app"
 version = "0.6.0"
+description = "Radial launcher and control deck"
+homepage = "https://github.com/NerveDeck/nervedeck"
 license.workspace = true
 edition = "2021"
 
@@ -17,8 +19,6 @@ tauri-build = { version = "2", features = [] }
 serde_json  = "1"
 
 [dependencies]
-tauri              = { version = "2", features = ["macos-private-api"] }
-tauri-plugin-dialog = "2"
 base64             = "0.22"
 serde_json         = "1"
 log                = "0.4"
@@ -26,14 +26,57 @@ nervedeck-api       = { workspace = true }
 nervedeck-core      = { workspace = true }
 nervedeck-host      = { workspace = true }
 
+# Linux has nothing of Tauri: the engine is nervedeck-host's, the window nervedeck-ui's.
 [target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2"
-# Already in the tree through wry (which enables the 2.40 API): ends a closed
-# window's web process (`linux_window::destroy_webview_window`).
-webkit2gtk = "2.0"
 nervedeck-ui = { workspace = true }
 
-# The engine's process goes through Tauri there for now (src/engine.rs).
+# The engine's process and the window go through Tauri there for now (src/engine.rs, src/window.rs).
 [target.'cfg(not(target_os = "linux"))'.dependencies]
-tauri                        = { version = "2", features = ["tray-icon"] }
+tauri                        = { version = "2", features = ["macos-private-api", "tray-icon"] }
+tauri-plugin-dialog          = "2"
 tauri-plugin-single-instance = "2"
+
+# The Linux packages (`cargo deb`, `cargo generate-rpm`; see .github/workflows/release.yml). The package name is
+# 0.6.0's, so they replace it. The graphics and window libraries are loaded while the program runs, so they are named
+# here, besides what the program is linked to.
+[package.metadata.deb]
+name = "nerve-deck"
+maintainer = "nervedeck"
+copyright = "NerveDeck contributors"
+section = "utils"
+priority = "optional"
+depends = "$auto, xdg-utils, libglib2.0-bin, libxkbcommon-x11-0, libvulkan1, libegl1, libwayland-client0, libwayland-egl1"
+recommends = "mesa-vulkan-drivers"
+maintainer-scripts = "linux/debian/"
+assets = [
+    ["target/release/nervedeck-app", "usr/bin/", "755"],
+    ["linux/NerveDeck.desktop", "usr/share/applications/", "644"],
+    ["icons/32x32.png", "usr/share/icons/hicolor/32x32/apps/nervedeck-app.png", "644"],
+    ["icons/128x128.png", "usr/share/icons/hicolor/128x128/apps/nervedeck-app.png", "644"],
+    ["icons/128x128@2x.png", "usr/share/icons/hicolor/256x256/apps/nervedeck-app.png", "644"],
+    ["linux/60-nervedeck-input.rules", "usr/lib/udev/rules.d/", "644"],
+    ["linux/60-nervedeck-uinput.rules", "usr/lib/udev/rules.d/", "644"],
+    ["linux/nervedeck-uinput.conf", "usr/lib/modules-load.d/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "nerve-deck"
+post_install_script = "linux/debian/postinst"
+assets = [
+    { source = "target/release/nervedeck-app", dest = "/usr/bin/nervedeck-app", mode = "755" },
+    { source = "linux/NerveDeck.desktop", dest = "/usr/share/applications/NerveDeck.desktop", mode = "644" },
+    { source = "icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/nervedeck-app.png", mode = "644" },
+    { source = "icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/nervedeck-app.png", mode = "644" },
+    { source = "icons/128x128@2x.png", dest = "/usr/share/icons/hicolor/256x256/apps/nervedeck-app.png", mode = "644" },
+    { source = "linux/60-nervedeck-input.rules", dest = "/usr/lib/udev/rules.d/60-nervedeck-input.rules", mode = "644" },
+    { source = "linux/60-nervedeck-uinput.rules", dest = "/usr/lib/udev/rules.d/60-nervedeck-uinput.rules", mode = "644" },
+    { source = "linux/nervedeck-uinput.conf", dest = "/usr/lib/modules-load.d/nervedeck-uinput.conf", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+xdg-utils = "*"
+glib2 = "*"
+"libvulkan.so.1()(64bit)" = "*"
+"libEGL.so.1()(64bit)" = "*"
+"libwayland-client.so.0()(64bit)" = "*"
+"libwayland-egl.so.1()(64bit)" = "*"

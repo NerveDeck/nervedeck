@@ -13,7 +13,6 @@ const ENTER = "key 28", DOWN = "key 108", MUTE = "key 50 key 22 key 20 key 18", 
 const drawn = (colours) => Object.keys(colours).length > 50;
 
 export const add = {
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup({ write, settings, plugin }) {
     settings({ appearance: "light" });

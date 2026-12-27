@@ -50,7 +50,6 @@ const start = async (t) => {
 };
 
 export const devices = {
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup: setup("dark"),
   async steps(t) {

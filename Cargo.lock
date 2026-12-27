@@ -5992,7 +5992,6 @@ name = "nervedeck-app"
 version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
- "libc",
  "log",
  "nervedeck-api",
  "nervedeck-core",
@@ -6003,7 +6002,6 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
- "webkit2gtk",
 ]
 
 [[package]]

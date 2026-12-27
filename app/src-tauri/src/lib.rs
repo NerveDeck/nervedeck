@@ -1,14 +1,12 @@
-//! The program around the engine: the window's process, through Tauri, and on Windows and macOS the engine's too.
+//! The program around the engine on Windows and macOS: the engine's process and the window's, through Tauri. Linux has
+//! none of it: there the engine is nervedeck-host's and the window nervedeck-ui's.
+#![cfg(not(target_os = "linux"))]
 
-#[cfg(not(target_os = "linux"))]
 mod engine;
-#[cfg(target_os = "linux")]
-mod linux_window;
 #[cfg(target_os = "macos")]
 mod macos_window;
 mod window;
 
-#[cfg(not(target_os = "linux"))]
 pub use engine::run;
 pub use window::run as run_window;
 

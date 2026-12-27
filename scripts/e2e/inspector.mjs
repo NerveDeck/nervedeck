@@ -21,7 +21,6 @@ const SAY = "371 333", KEYS = "530 333", APP = "689 333", MULTI = "848 333", DIA
 const DOWN = "key 108", ENTER = "key 28", ABC = "key 30 key 48 key 46", CUSTOM = "key 46 key 22 key 31 key 20 key 24 key 50";
 
 export const inspector = {
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   quits: true,
   setup({ dir, write, settings, plugin }) {

@@ -11,7 +11,6 @@ const share = (colours, is) => Object.entries(colours).reduce((sum, [colour, n])
 const light = (colours) => share(colours, (part) => part > 225) > 0.6, dark = (colours) => share(colours, (part) => part < 60) > 0.6;
 
 export const settings = {
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup: ({ settings, ...rest }) => {
     settings({ appearance: "dark" });

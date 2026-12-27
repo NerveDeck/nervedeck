@@ -9,7 +9,6 @@ const ENTER = "key 28", ESC = "key 1", UP = "key 103", TAB = "key 15", ABC = "ke
 const SETTINGS = "plugin-data/oa-com-example-dial/plugin-settings.json";
 
 export const list = {
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup({ write, settings, ...rest }) {
     settings({ appearance: "dark" });

@@ -41,7 +41,6 @@ const DOWN = "key 108", ENTER = "key 28", ESC = "key 1", RIGHT = "key 106";
 
 /// Every layout, a folder and two dials that are open.
 const looks = (appearance) => ({
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup({ write, settings, ...rest }) {
     settings({ appearance });
@@ -79,7 +78,6 @@ const KEPT = "plugin-data/oa-com-example-dial/plugin-settings.json";
 
 /// Tiles are moved with the mouse and with the keyboard; the file has the same ones after it, elsewhere.
 const canvas_edit = {
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup({ write, settings, ...rest }) {
     settings({ appearance: "dark" });

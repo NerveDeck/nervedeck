@@ -19,7 +19,6 @@ function setup(appearance) {
 const red = (colours) => colours["238,17,17"] > 100, any = () => true;
 
 export const about = {
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup: setup("dark"),
   async steps(t) {
@@ -66,7 +65,6 @@ export const about = {
 };
 
 export const about_light = {
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup: setup("light"),
   async steps(t) {
@@ -88,7 +86,6 @@ export const about_light = {
 
 /// The shortcut of a profile. Nothing can be recorded here: there is no keyboard the engine could read.
 const shortcut = (appearance) => ({
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup({ write, settings, ...rest }) {
     settings({ appearance, controlApi: { enabled: false } });
@@ -119,7 +116,6 @@ export const about_shortcut = shortcut("dark");
 export const about_shortcut_light = shortcut("light");
 
 export const about_rules = {
-  env: { NERVEDECK_WINDOW: "gpui" },
   mouse: true,
   setup({ write, settings, ...rest }) {
     settings({ appearance: "dark", controlApi: { enabled: false } });
