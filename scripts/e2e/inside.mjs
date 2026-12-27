@@ -33,10 +33,11 @@ function device(name) {
   };
 }
 
-/// A phone (fake-phone/) that is paired already.
-function phone(key) {
+/// A phone (fake-phone/) that is paired already, or one with this `name` that asks to be. `scanned`: it knows the PC's
+/// key. `at`: the address of the PC it goes to; only one phone from the same address may ask at a time.
+function phone(key, { name, scanned = !name, at = "127.0.0.1" } = {}) {
   const port = readFileSync(join(process.env.NERVEDECK_HOME, "control-port.txt"), "utf8").trim();
-  const child = spawn(E2E_PHONE, [`ws://127.0.0.1:${port}/ws`, key, join(process.env.NERVEDECK_HOME, "link-key")], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(E2E_PHONE, [`ws://${at}:${port}/ws`, key, scanned ? join(process.env.NERVEDECK_HOME, "link-key") : "-", ...(name ? [name] : [])], { stdio: ["pipe", "pipe", "inherit"] });
   const got = [];
   createInterface({ input: child.stdout }).on("line", (l) => got.push(JSON.parse(l)));
   let read = 0;

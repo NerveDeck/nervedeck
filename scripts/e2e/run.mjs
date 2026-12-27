@@ -28,6 +28,9 @@ const BIN = {
   poke: join(ROOT, "target/poke/debug/poke"), radial: join(PLUGINS, "target/debug/radial"),
 };
 const LIMIT_S = 50;
+/// Around the sandbox, which may not make it itself: a network that leads nowhere, so that phones have an address to go
+/// to. The sandbox refuses to start with the right to do so, which ends here.
+const NETWORK = "ip link add nd0 type veth peer name nd1 && ip addr add 192.168.77.5/24 dev nd0 && ip link set nd0 up && ip link set nd1 up && ip route add default dev nd0 && exec setpriv --inh-caps=-all --ambient-caps=-all \"$@\"";
 /// A D-Bus without this PC's services. With them the app's start waits for the desktop portal, which has no
 /// desktop to talk to here: 2 s as a rule, and more than 13 s now and then.
 const BUS = `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -91,7 +94,7 @@ function run(name) {
   };
   const settings = (more = {}) => write("settings.json", { language: "en", start_minimized: true, terms_accepted: { version: "2026-12-19" }, onboarding_done: true, first_run_done: true, controlApi: { enabled: true }, ...more });
   settings();
-  const { setup, menu = true, real, screens = 1 } = scenarios[name];
+  const { setup, menu = true, real, screens = 1, network } = scenarios[name];
   const plugins = real ? [radial(home)] : menu ? [plugin(home, "com.nervedeck.radial", "Fake Radial", { Devices: { HostLayouts: ["radial"], OnDemand: true } })] : [];
   setup?.({ dir, home, write, settings, plugins, plugin: (...a) => plugins.push(plugin(home, ...a)), phone: BIN.phone });
   write("plugin-registry.json", plugins);
@@ -111,16 +114,17 @@ function run(name) {
     ...(existsSync("/dev/dri") ? ["--dev-bind", "/dev/dri", "/dev/dri"] : []),
     ...(existsSync(join(homedir(), ".config/NerveDeck")) ? ["--tmpfs", join(homedir(), ".config/NerveDeck")] : []),
     ...own.flatMap((d) => [d === dir ? "--bind" : "--ro-bind", d, d]),
-    "--unshare-net", "--unshare-pid", "--die-with-parent",
+    ...(network ? [] : ["--unshare-net"]), "--unshare-pid", "--die-with-parent",
     ...["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"].flatMap((v) => ["--unsetenv", v]),
     ...Object.entries(env).flatMap(([k, v]) => ["--setenv", k, v]),
   ];
   writeFileSync(join(dir, "inside.sh"), `#!/bin/sh\nexec "${process.execPath}" "${join(HERE, "inside.mjs")}" ${name} > "${dir}/out" 2>&1\n`, { mode: 0o755 });
+  const around = network ? ["bwrap", "--dev-bind", "/", "/", "--unshare-user", "--unshare-net", "--die-with-parent", "--cap-add", "CAP_NET_ADMIN", "sh", "-c", NETWORK, "sh"] : [];
   const kwin = ["kwin_wayland", "--virtual", "--no-lockscreen", "--no-global-shortcuts", "--width", "1300", "--height", "1000", "--socket", "nd-e2e", ...(real ? ["--xwayland", "--output-count", String(screens)] : []), "--exit-with-session", join(dir, "inside.sh")];
   const started = Date.now();
   const desktop = openSync(join(dir, "desktop.log"), "w");
   return new Promise((done) => {
-    const child = spawn("timeout", ["-k", "3", String(LIMIT_S), "bwrap", ...box, "dbus-run-session", `--config-file=${join(dir, "bus.conf")}`, "--", ...kwin], { stdio: ["ignore", desktop, desktop] });
+    const child = spawn("timeout", ["-k", "3", String(LIMIT_S), ...around, "bwrap", ...box, "dbus-run-session", `--config-file=${join(dir, "bus.conf")}`, "--", ...kwin], { stdio: ["ignore", desktop, desktop] });
     child.on("exit", () => {
       if (keep && real) console.log(`       pictures: ${dir}/*.png`);
       const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : "");

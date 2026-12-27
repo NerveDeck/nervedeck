@@ -586,7 +586,9 @@ impl Form {
                 let on = texts(value);
                 let lines = choices.iter().enumerate().map(|(n, choice)| {
                     let (of, this_one, checked) = (key.clone(), choice.value.clone(), on.contains(&choice.value));
-                    let check = Checkbox::new(SharedString::from(format!("{key}.{n}"))).label(choice.label.clone()).checked(checked);
+                    // Its own label is cut off at the bottom of the line, and with it the tail of a "g".
+                    let label = div().pb_0p5().child(choice.label.clone());
+                    let check = Checkbox::new(SharedString::from(format!("{key}.{n}"))).child(label).accessibility_label(choice.label.clone()).checked(checked);
                     // The last one stays.
                     let check = check.disabled(checked && choices.iter().filter(|choice| on.contains(&choice.value)).count() == 1);
                     check.on_change(cx.listener(move |this, _: &bool, _, cx| this.check(&of, &this_one, cx)))

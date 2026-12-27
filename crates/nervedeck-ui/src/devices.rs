@@ -480,8 +480,8 @@ impl Devices {
         };
         let backgrounds: Vec<_> = backgrounds.iter().map(|background| self.background(device, background, what(background.behind), cx).into_any_element()).collect();
         let icon = backgrounds.is_empty().then(|| lucide(device.icon()).size(px(64.)).text_color(muted));
-        let facts = device.facts().into_iter().map(|(name, is)| {
-            let line = h_flex().h_9().gap_4().justify_between().text_sm().border_b_1().border_color(border);
+        let facts = device.facts().into_iter().enumerate().map(|(n, (name, is))| {
+            let line = h_flex().h_9().gap_4().justify_between().text_sm().when(n > 0, |line| line.border_t_1().border_color(border));
             line.child(div().flex_shrink_0().text_color(muted).child(name)).child(div().min_w_0().truncate().child(is))
         });
         let facts = v_flex().w_full().max_w(px(360.)).children(facts);

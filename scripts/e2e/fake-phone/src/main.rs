@@ -2,8 +2,10 @@
 //! host sends, one JSON object per line.
 //!
 //!   fake-phone key                     a new key: `{ "private", "public" }`
-//!   fake-phone <ws url> <key> <pc key> connects as the paired phone with that private key (hex); the
-//!                                      host's own key file is the last argument
+//!   fake-phone <ws url> <key> <pc key> [name]
+//!       connects as the phone with that private key (hex) and that name. `pc key` is the host's own key
+//!       file, which a phone knows that was paired or has scanned the code, or `-`: it asks to be paired
+//!       then and prints the code it shows as `pending`, and `refused` when it isn't let in.
 //!
 //! Every line on stdin is a command (`{ "cmd", "params" }`) and is answered by a line with `answer` or
 //! `error`; the end of stdin ends it.
@@ -22,15 +24,22 @@ async fn main() {
         println!("{}", json!({ "private": key.private_hex(), "public": key.public_b64() }));
         return;
     }
-    let [url, key, pc_key] = args.as_slice() else { panic!("usage: fake-phone key | <ws url> <key> <the host's key file>") };
-    let pc = std::fs::read_to_string(pc_key).expect("the host's key file");
-    let mut opts = ConnectOptions::new("Fake phone", StaticKey::from_hex(key).expect("a key in hex"));
-    opts.phone_id = Some("fake-phone-0001".into());
-    opts.pinned_pc_key = Some(StaticKey::from_hex(pc.trim()).expect("the host's key in hex").public_b64());
+    let (Some(url), Some(key), Some(pc_key)) = (args.first(), args.get(1), args.get(2)) else { panic!("usage: fake-phone key | <ws url> <key> <the host's key file> [name]") };
+    let name = args.get(3);
+    let mut opts = ConnectOptions::new(name.map_or("Fake phone", |name| name), StaticKey::from_hex(key).expect("a key in hex"));
+    opts.phone_id = Some(name.map_or("fake-phone-0001".into(), |name| format!("fake-phone-{}", name.to_lowercase().replace(' ', "-"))));
+    if pc_key != "-" {
+        let pc = std::fs::read_to_string(pc_key).expect("the host's key file");
+        opts.pinned_pc_key = Some(StaticKey::from_hex(pc.trim()).expect("the host's key in hex").public_b64());
+    }
+    opts.on_pending = Some(Box::new(|code| println!("{}", json!({ "pending": true, "code": code }))));
     opts.announce = Some(Announce { layers: Some(vec![Layer::Deck, Layer::Theme]), deck_view: true, binary: true, icon_atlas: true, push: true, have: Vec::new() });
 
     let socket = WsSocket::connect(url).await.expect("connect");
-    let link = Link::connect(socket, opts).await.expect("the host takes the phone");
+    let link = match Link::connect(socket, opts).await {
+        Ok(link) => link,
+        Err(e) => return println!("{}", json!({ "refused": format!("{e:?}") })),
+    };
     println!("{}", json!({ "connected": true }));
     let (mut events, mut assets) = (link.events(), link.assets());
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -46,7 +55,10 @@ async fn main() {
                     Err(e) => println!("{}", json!({ "error": e.to_string() })),
                 }
             }
-            () = link.closed() => break,
+            () = link.closed() => {
+                println!("{}", json!({ "closed": true }));
+                break;
+            }
         }
     }
 }
