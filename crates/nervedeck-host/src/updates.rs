@@ -84,7 +84,7 @@ fn set(app: &Host, f: impl FnOnce(&mut Status)) {
     app.to_window(Event::UpdateStatus(serde_json::json!(snapshot)));
 }
 
-/// `1.2.10` > `1.2.9`; pre-release suffixes are ignored.
+/// `1.2.10` > `1.2.9`; a pre-release comes before its release.
 fn newer(candidate: &str, current: &str) -> bool {
     nervedeck_core::plugin::version_newer(candidate, current)
 }

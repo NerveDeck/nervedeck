@@ -23,7 +23,7 @@ use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::config;
 
@@ -289,11 +289,26 @@ pub fn load_registry() -> Result<Vec<RegistryEntry>> {
 }
 
 /// Persist the plugin registry.
-pub fn save_registry(entries: &[RegistryEntry]) -> Result<()> {
-    let path = config::plugin_registry_path()?;
+fn save_registry(entries: &[RegistryEntry]) -> Result<()> {
     let text = serde_json::to_string_pretty(entries).context("failed to serialize registry")?;
-    std::fs::write(&path, text).with_context(|| format!("failed to write {path:?}"))?;
-    Ok(())
+    config::atomic_write_text(config::plugin_registry_path()?, &text)
+}
+
+/// Held while a plugin is installed, loaded or removed: each reads the registry, changes it and writes it back, and
+/// installs unpack into the same place.
+static CHANGING: Mutex<()> = Mutex::new(());
+
+fn changing() -> MutexGuard<'static, ()> {
+    CHANGING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A folder that is gone when it is done with, also after an error.
+struct Staging(PathBuf);
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// Insert or replace a registry entry (matched by id).
@@ -502,19 +517,19 @@ pub fn install_plugin_bundle(
 
     // Extract to a temp folder first so we can read the manifest id, then move
     // it into place under the real id (bundles need not be zipped id-first).
+    let _alone = changing();
     let plugins_root = config::plugins_dir()?;
-    let staging = plugins_root.join(format!(".staging-{}", std::process::id()));
-    if staging.exists() {
-        let _ = std::fs::remove_dir_all(&staging);
+    let staging = Staging(plugins_root.join(format!(".staging-{}", std::process::id())));
+    if staging.0.exists() {
+        let _ = std::fs::remove_dir_all(&staging.0);
     }
-    extract_zip(&mut archive, &staging)?;
+    extract_zip(&mut archive, &staging.0)?;
 
     // The manifest may be at the archive root or inside a single top folder.
-    let manifest_dir = find_manifest_dir(&staging)
+    let manifest_dir = find_manifest_dir(&staging.0)
         .ok_or_else(|| anyhow!("no manifest.json found in {bundle_path:?}"))?;
     let manifest = read_manifest(&manifest_dir)?;
     if !manifest.supports_this_os() {
-        let _ = std::fs::remove_dir_all(&staging);
         return Err(anyhow!("'{}' is not for {}; nothing was installed", manifest.id, std::env::consts::OS));
     }
 
@@ -523,16 +538,12 @@ pub fn install_plugin_bundle(
         // Let the host stop the old version's running process first — on Windows
         // a running plugin locks its own dir/exe and the removal below would fail.
         on_replace(&manifest.id);
-        if let Err(e) = remove_dir_all_retry(&dest) {
-            let _ = std::fs::remove_dir_all(&staging);
-            return Err(e)
-                .with_context(|| format!("failed to replace existing plugin '{}'", manifest.id));
-        }
+        remove_dir_all_retry(&dest).with_context(|| format!("failed to replace existing plugin '{}'", manifest.id))?;
     }
-    // Move the manifest dir into its final location, then clean up staging.
+    // Move the manifest dir into its final location.
     copy_dir_recursive(&manifest_dir, &dest)?;
     crate::sd_manifest::save_uuid(&manifest_dir, &dest);
-    let _ = std::fs::remove_dir_all(&staging);
+    drop(staging);
 
     mark_executables(&dest, &manifest);
     copy_icons_to_cache(&dest, &manifest.id)?;
@@ -564,16 +575,19 @@ pub fn bundle_manifest(bundle_path: &Path) -> Result<Manifest> {
     serde_json::from_str(&text).with_context(|| format!("invalid manifest.json in {bundle_path:?}"))
 }
 
-/// Whether version `candidate` is newer than `current` (major.minor.patch; a leading `v` and
-/// any pre-release suffix are ignored, a missing part counts as 0).
+/// Whether version `candidate` is newer than `current`. A leading `v` and what follows a `+` don't count, a missing
+/// part is 0 (Stream Deck plugins have four), and a pre-release comes before its release.
 pub fn version_newer(candidate: &str, current: &str) -> bool {
-    let parts = |v: &str| -> Vec<u64> {
-        let mut p: Vec<u64> =
-            v.trim().trim_start_matches('v').split(['.', '-', '+']).take(3).map(|p| p.parse().unwrap_or(0)).collect();
-        p.resize(3, 0);
-        p
+    let read = |v: &str| {
+        let v = v.trim().trim_start_matches('v').split('+').next().unwrap_or_default().to_owned();
+        let (numbers, before) = v.split_once('-').map_or((v.as_str(), None), |(numbers, before)| (numbers, Some(before.to_owned())));
+        let mut parts: Vec<u64> = numbers.split('.').map(|part| part.parse().unwrap_or(0)).collect();
+        while parts.last() == Some(&0) {
+            parts.pop();
+        }
+        (parts, before.is_none(), before)
     };
-    parts(candidate) > parts(current)
+    read(candidate) > read(current)
 }
 
 /// Register a plugin folder in-place as an "unpacked" plugin (dev mode).
@@ -588,6 +602,7 @@ pub fn version_newer(candidate: &str, current: &str) -> bool {
 /// registry entry (not the folder).
 pub fn load_unpacked_plugin(dir: &Path) -> Result<PluginCatalog> {
     let manifest = read_manifest(dir)?;
+    let _alone = changing();
 
     // Cache icons so the icon picker can resolve `icon:<id>/...` refs.
     copy_icons_to_cache(dir, &manifest.id)?;
@@ -611,6 +626,7 @@ pub fn load_unpacked_plugin(dir: &Path) -> Result<PluginCatalog> {
 /// its working directory) is locked and can't be removed while running, which is
 /// why the folder used to linger in `%APPDATA%` after a "remove".
 pub fn remove_plugin(id: &str, on_remove: impl FnOnce(&str)) -> Result<()> {
+    let _alone = changing();
     let mut list = load_registry()?;
     let entry = list
         .iter()
@@ -843,6 +859,11 @@ mod tests {
         assert!(version_newer("1.1", "1.0.9"));
         assert!(!version_newer("1.0", "1.0.0"));
         assert!(!version_newer("1.0.0-beta", "1.0.0"));
+        assert!(version_newer("1.0.0", "1.0.0-beta"));
+        assert!(version_newer("1.0.0-rc", "1.0.0-beta"));
+        assert!(!version_newer("2.0.0", "2.0.0.0"), "the registry has three parts, a manifest four");
+        assert!(version_newer("2.0.0.1", "2.0.0"));
+        assert!(!version_newer("1.0.0+5", "1.0.0"));
         assert!(!version_newer("0.9.0", "1.0.0"));
     }
 
