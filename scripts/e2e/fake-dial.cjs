@@ -14,6 +14,6 @@ socket.onmessage = (message) => {
   if (event === "dialRotate") level = Math.min(100, Math.max(0, level + payload.ticks * 5));
   else if (event === "dialDown") level = 50;
   else if (event !== "willAppear" && event !== "dialUp") return;
-  note(event, { level, ticks: payload.ticks });
+  note(event, { level, ticks: payload.ticks, ...(event === "willAppear" ? { context, settings: payload.settings } : {}) });
   socket.send(JSON.stringify({ event: "setFeedback", context, payload: { indicator: level, value: `${level}%` } }));
 };

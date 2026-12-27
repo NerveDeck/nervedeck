@@ -45,6 +45,7 @@ pub fn answer(host: Host, request: Request) -> Answer {
         GetDeckIndex {} => now(Ok(cmd_config::get_deck_index(host))),
         GetDeckProfile { id } => now(cmd_config::get_deck_profile(id, host)),
         SaveDeckProfile { profile } => now(cmd_config::save_deck_profile(profile, host)),
+        CopyTileSettings { copies } => now(Ok(cmd_profiles::copy_tile_settings(&copies, &host))),
         SaveDeckIndex { index } => now(cmd_config::save_deck_index(index, host)),
         DeleteDeckProfile { id } => now(cmd_config::delete_deck_profile(id, host)),
         NewDeckProfile { layout } => now(cmd_profiles::new_deck_profile(layout, host)),

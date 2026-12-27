@@ -268,7 +268,14 @@ impl Canvas {
     fn put(&mut self, item: &Value, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(at), Some(place)) = (self.at, self.place()) else { return };
         match place.put(at, item) {
-            Ok((to, change)) => self.change(to, Ok(change), window, cx),
+            Ok((to, change)) => {
+                let copies = change.iter().flat_map(|(_, copy)| cells::copied(item, copy)).collect::<Vec<_>>();
+                if !copies.is_empty() {
+                    // Asked now, answered whenever: the save comes after it.
+                    drop(ask::<()>(Request::CopyTileSettings { copies }, cx));
+                }
+                self.change(to, Ok(change), window, cx);
+            }
             Err(why) => self.change(at, Err(why), window, cx),
         }
     }

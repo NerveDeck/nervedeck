@@ -6,6 +6,7 @@
 
 use crate::cmd_config::edit_deck_doc;
 use crate::plugins::PluginManager;
+use nervedeck_api::TileCopy;
 use nervedeck_core::profile_io::{self, Existing, ImportReport, PluginRef};
 use nervedeck_core::deck;
 use std::path::PathBuf;
@@ -16,11 +17,25 @@ fn all_profiles(app: &Host) -> Vec<serde_json::Value> {
     app.profiles.snapshot()["deck_profiles"].as_array().cloned().unwrap_or_default()
 }
 
-/// The plugin a tile runs, if it is one.
+/// The Stream Deck plugin a tile runs, if it is one of those.
 fn sd_plugin_of(mgr: &PluginManager, tile: &serde_json::Value) -> Option<String> {
-    let action = tile["kind"]["action_type"].as_str()?;
+    sd_plugin_for(mgr, tile["kind"]["action_type"].as_str()?)
+}
+
+fn sd_plugin_for(mgr: &PluginManager, action: &str) -> Option<String> {
     let plugin = mgr.plugin_for_action(action)?;
     mgr.lookup(&plugin).filter(|(m, _)| m.runtime.is_sd_plugin()).map(|_| plugin)
+}
+
+/// A copied tile starts with the settings of the one it is a copy of, as they are now. That one may be gone: a
+/// plugin keeps them.
+pub fn copy_tile_settings(copies: &[TileCopy], app: &Host) {
+    for TileCopy { action, from, to } in copies {
+        let Some(plugin) = sd_plugin_for(&app.plugins, action) else { continue };
+        if let Some(settings) = crate::plugin_runtime::tile_settings(&plugin, from) {
+            crate::plugin_runtime::set_tile_settings(&plugin, to, settings);
+        }
+    }
 }
 
 /// Export: put each Stream Deck tile's settings in the tile (`kind.inputs.sd_settings`), so they

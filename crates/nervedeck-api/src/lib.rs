@@ -10,6 +10,15 @@ pub mod client;
 pub mod files;
 pub mod pipe;
 
+/// An action in a tile, or a step in one, that is a copy of another.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TileCopy {
+    /// The action's id, the same in both.
+    pub action: String,
+    pub from: String,
+    pub to: String,
+}
+
 /// What a request comes back with: the answer, or an error text for the user.
 pub type Outcome = Result<Value, String>;
 
@@ -38,6 +47,9 @@ pub enum Request {
     GetDeckProfile { id: String },
     /// Replace or append one profile; a folder inside a folder is refused.
     SaveDeckProfile { profile: Value },
+    /// Give new tiles the settings that plugins keep for the ones they are copies of. Comes before the save that
+    /// brings the tiles, so that a plugin has the settings when they appear.
+    CopyTileSettings { copies: Vec<TileCopy> },
     /// Order and the default profile.
     SaveDeckIndex { index: Value },
     DeleteDeckProfile { id: String },

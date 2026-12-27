@@ -164,6 +164,7 @@ impl Fake {
                 self.changed();
                 Value::Null
             }
+            Request::CopyTileSettings { .. } => Value::Null,
             Request::NewDeckProfile { layout } => {
                 let id = deck::new_profile(&mut self.doc, &layout, self.asked.len() as u128)?;
                 self.changed();
@@ -650,6 +651,22 @@ fn tiles_are_copied_moved_and_removed_with_the_keyboard(cx: &mut TestAppContext)
     open.press(&ctrl("v"), cx);
     assert_eq!(open.canvas(cx), (named(&[(0, "Hall, Dial"), (1, "Attic, Dial"), (2, "Volume, Dial")]), Some(2)), "a dial's action, on a dial with several");
     assert_eq!(open.saved("plus", Some(10)), named(&[(0, "Hall"), (1, "Attic"), (2, "Volume")]));
+}
+
+#[gpui_kit::test]
+fn a_copy_gets_what_a_plugin_keeps_for_the_tile(cx: &mut TestAppContext) {
+    let mut lamp = key("lamp", "sun");
+    lamp["kind"]["action_type"] = json!("light");
+    let open = window(cx, json!({}), vec![profile("day", "Day", "grid", &[], vec![(0, lamp)])]);
+    open.click(("cell", 0usize), cx);
+    open.press(&ctrl("x"), cx);
+    open.fake.borrow_mut().asked.clear();
+    open.press(&ctrl("v"), cx);
+    let fake = open.fake.borrow();
+    let to = fake.profile("day")["slices"][0]["id"].as_str().unwrap().to_owned();
+    let copy = nervedeck_api::TileCopy { action: "light".into(), from: "lamp".into(), to };
+    let [Request::CopyTileSettings { copies }, Request::SaveDeckProfile { .. }, ..] = &fake.asked[..] else { panic!("{:?}", fake.asked) };
+    assert_eq!(copies, &[copy], "the plugin has them before the tile is there");
 }
 
 #[gpui_kit::test]

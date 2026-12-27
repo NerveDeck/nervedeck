@@ -3,6 +3,7 @@
 
 use std::hash::{BuildHasher as _, Hasher as _, RandomState};
 
+use nervedeck_api::TileCopy;
 use nervedeck_core::deck::GRID;
 use nervedeck_core::deck_view::slot_cells;
 use nervedeck_core::profile_types::{ProfileType, ALL_KINDS, DIAL, DIAL_SLOT, FOLDER, KEY, LINK, MULTI};
@@ -333,6 +334,22 @@ fn copy_of(item: &Value) -> Value {
     copy
 }
 
+/// The actions in `copy` and those of `item` they are copies of. A plugin keeps settings under their ids.
+pub fn copied(item: &Value, copy: &Value) -> Vec<TileCopy> {
+    let pairs = actions_in(item).into_iter().zip(actions_in(copy));
+    pairs.filter(|((action, from), (same, _))| action == same && !from.is_empty()).map(|((action, from), (_, to))| TileCopy { action: action.into(), from: from.into(), to: to.into() }).collect()
+}
+
+/// Every action in a tile, its steps and what it holds, with its id. A dial around it doesn't change that.
+fn actions_in(cell: &Value) -> Vec<(&str, &str)> {
+    let kind = &cell["kind"];
+    let own = kind["action_type"].as_str().zip(cell["id"].as_str());
+    let steps = ["actions", "toggles"].into_iter().filter_map(|steps| kind[steps].as_array()).flatten();
+    let steps = steps.filter_map(|step| step["action_type"].as_str().zip(step["cid"].as_str()));
+    let held = kind["slices"].as_array().into_iter().flatten().flat_map(actions_in);
+    own.into_iter().chain(steps).chain(held).collect()
+}
+
 /// Give every place all of its cells, each with an id, so that all of them can be edited.
 pub fn complete(profile: &mut Value) {
     fill(&mut profile["slices"]);
@@ -568,6 +585,27 @@ mod tests {
         let (cell, change) = Place::at(&p, &path, &device).unwrap().put(0, dial).unwrap();
         assert_eq!((cell, &change[0].1["kind"], &change[0].1["label"]), (0, &action["kind"], &json!("Volume")));
         assert_ne!(change[0].1["id"], "x");
+    }
+
+    #[test]
+    fn a_copy_says_what_it_is_a_copy_of() {
+        let device = device();
+        let multi = json!({ "id": "m", "kind": { "type": "multi", "actions": [{ "cid": "one", "action_type": "lamp" }, { "cid": "two" }, { "cid": "three", "action_type": "fan" }] } });
+        let mut lamp = cell("a", "key");
+        lamp["kind"]["action_type"] = json!("lamp");
+        let item = folder("f", vec![empty(), lamp, multi]);
+        let copy = copy_of(&item);
+        let made = &copy["kind"]["slices"];
+        let is = |action: &str, from: &str, to: &Value| TileCopy { action: action.into(), from: from.into(), to: to.as_str().unwrap().into() };
+        assert_eq!(copied(&item, &copy), [is("lamp", "a", &made[1]["id"]), is("lamp", "one", &made[2]["kind"]["actions"][0]["cid"]), is("fan", "three", &made[2]["kind"]["actions"][2]["cid"])]);
+        // On a dial it gets one around it.
+        let mut level = cell("l", "dial");
+        level["kind"]["action_type"] = json!("level");
+        let p = profile(Vec::new());
+        let (_, change) = Place::at(&p, &[], &device).unwrap().put(2, &level).unwrap();
+        assert_eq!(copied(&level, &change[0].1), [is("level", "l", &change[0].1["kind"]["slices"][0]["id"])]);
+        level["id"] = json!("");
+        assert_eq!(copied(&level, &copy_of(&level)), [], "a new one is no copy");
     }
 
     #[test]

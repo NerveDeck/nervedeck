@@ -75,6 +75,8 @@ export const filled = (slices) => Object.fromEntries(slices.flatMap((cell, n) =>
   return [[n, cell.kind.slices ? { ...cell, kind: { ...cell.kind, slices: filled(cell.kind.slices) } } : cell]];
 }));
 
+const KEPT = "plugin-data/oa-com-example-dial/plugin-settings.json";
+
 /// Tiles are moved with the mouse and with the keyboard; the file has the same ones after it, elsewhere.
 const canvas_edit = {
   env: { NERVEDECK_WINDOW: "gpui" },
@@ -82,6 +84,7 @@ const canvas_edit = {
   setup({ write, settings, ...rest }) {
     settings({ appearance: "dark" });
     profiles({ write, ...rest });
+    write(KEPT, { instances: { Volume: { channel: 7 } } });
   },
   async steps(t) {
     await t.menu.next("attach");
@@ -125,6 +128,14 @@ const canvas_edit = {
     assert.deepEqual(all().filter((_, n) => n !== 2), before.filter((_, n) => n !== 2), "the others were not touched");
     const { slices, tags, ...rest } = all()[2];
     assert.deepEqual([slices.length, tags, rest], [64, [], (({ slices, tags, ...rest }) => rest)(before[2])]);
+
+    // Cut and put back it is another tile, with the settings its plugin keeps for it.
+    t.poke("click 379 749 key ctrl+45 key ctrl+47");
+    await saved("the dial to be back", (now) => now[8] && now[8].id !== "sound");
+    const { id } = cells()[8].kind.slices[0];
+    assert.notEqual(id, "Volume");
+    await t.until("its settings", () => t.json(KEPT).instances[id]?.channel === 7);
+    await t.until("the plugin to know them", () => t.dial.all().some((heard) => heard.what === "willAppear" && heard.context === id && heard.settings?.channel === 7));
   },
 };
 
