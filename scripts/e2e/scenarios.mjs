@@ -14,6 +14,7 @@ import { picker, picker_add, picker_packs } from "./picker.mjs";
 import { inspector } from "./inspector.mjs";
 import { list } from "./list.mjs";
 import { real } from "./real.mjs";
+import { settings } from "./settings.mjs";
 
 const key = (id, label, action_type, inputs = {}) => ({ id, label, icon: "play", kind: { type: "key", plugin: "nervedeck-actions", action_type, inputs } });
 /// A key that writes `word` into the file `ran` of the scenario.
@@ -57,6 +58,7 @@ export const scenarios = {
   devices, devices_light, devices_pair,
   plugins, plugins_light,
   picker, picker_add, picker_packs,
+  settings,
 
   /// A new user installs the menu: there is a ring to start with, and choosing runs.
   first_menu: {
