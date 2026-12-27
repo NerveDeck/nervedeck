@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use crate::frame::{self, Frame};
 use crate::profiles::{lines, Line};
 
+mod add;
 mod inspector;
 
 /// The engine's own layouts and one with keys, a display strip and dials.
@@ -103,6 +104,14 @@ struct Fake {
     quiet: bool,
     /// Why nothing can be saved.
     refuses: Option<String>,
+    /// The plugin isn't set up yet.
+    needs_setup: bool,
+}
+
+/// What an installed app is started by on this system.
+fn app_file(name: &str) -> String {
+    let ending = if cfg!(target_os = "macos") { "app" } else if cfg!(windows) { "exe" } else { "desktop" };
+    format!("/apps/{name}.{ending}")
 }
 
 impl Fake {
@@ -137,13 +146,13 @@ impl Fake {
             Request::GetProfileTypes {} => json!(layouts()),
             Request::GetPlugins {} => {
                 let light = json!({ "id": "light", "label": "Light", "type": "key", "inputs": [{ "key": "", "type": "plugin_settings" }] });
-                json!(json!({ "plugins": [{ "manifest": { "id": "lights", "name": "Lights" }, "actions": { "actions": [light] } }] }).to_string())
+                json!(json!({ "plugins": [{ "manifest": { "id": "lights", "name": "Lights", "setup_required": self.needs_setup }, "actions": { "actions": [light] } }] }).to_string())
             }
             Request::ListInstalledApps {} => {
-                let studio = json!({ "label": "Studio", "value": "/apps/studio.desktop", "working_dir": "/opt/studio" });
-                json!(json!([{ "label": "Files", "value": "/apps/files.desktop" }, studio]).to_string())
+                let studio = json!({ "label": "Studio", "value": app_file("studio"), "working_dir": "/opt/studio" });
+                json!(json!([{ "label": "Files", "value": app_file("files") }, studio]).to_string())
             }
-            Request::ExtractAppIcon { exe_path } => json!(format!("{}.png", exe_path.rsplit('/').next().unwrap().trim_end_matches(".desktop"))),
+            Request::ExtractAppIcon { exe_path } => json!(format!("{}.png", std::path::Path::new(&exe_path).file_stem().unwrap().to_str().unwrap())),
             Request::FetchUrlFavicon { .. } => json!("site.png"),
             Request::GetDeckIndex {} => deck::deck_index(&self.doc),
             Request::GetDeckProfile { id } => self.profile(&id).clone(),

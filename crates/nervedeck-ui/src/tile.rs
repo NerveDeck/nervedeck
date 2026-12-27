@@ -114,6 +114,26 @@ pub fn corners(side: f32) -> Pixels {
     px((side * 0.13).min(12.))
 }
 
+/// What hangs on the mouse while something with a name is dragged.
+pub fn chip(name: SharedString, cx: &App) -> Div {
+    let theme = cx.theme();
+    div()
+        .flex()
+        .items_center()
+        .h_8()
+        .px_3()
+        .rounded(theme.radius)
+        .bg(theme.secondary)
+        .border_1()
+        .border_color(theme.primary)
+        .shadow_lg()
+        // It is drawn outside of everything that says these.
+        .text_sm()
+        .text_color(theme.foreground)
+        .font_family(theme.font_family.clone())
+        .child(name)
+}
+
 pub fn lucide(name: &str) -> Icon {
     Icon::empty().path(format!("lucide/{name}.svg"))
 }

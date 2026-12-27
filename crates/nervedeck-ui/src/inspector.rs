@@ -13,20 +13,18 @@ use nervedeck_core::actions::{Action, Actions, InputKind, Provider, CUSTOM, OWN}
 use nervedeck_core::profile_types::{DIAL, DIAL_SLOT, FOLDER, KEY};
 use serde_json::{json, Value};
 
+use crate::add::{Add, New, FIRST_STEP};
 use crate::canvas::edit::{Enter, Item, Remove};
-use crate::canvas::{profile_name, Canvas};
+use crate::canvas::{profile_name, Canvas, Choose};
 use crate::cells;
 use crate::engine::ask;
 use crate::form::{started_by, Choice, Control, Edited, Form, Row};
 use crate::icons::icon;
-use crate::tile::lucide;
+use crate::tile::{chip, lucide};
 
 const WIDTH: Pixels = px(300.);
-/// The action a new step of a multi action has.
-const FIRST_STEP: &str = "keybind";
-
 /// The layouts of a dial, and what each does.
-const DIAL_LAYOUTS: [(&str, &str, &str); 4] = [
+pub const DIAL_LAYOUTS: [(&str, &str, &str); 4] = [
     ("single", "Single", "One dial action: turning and pressing go to it."),
     ("stack", "Stack", "Up to four dial actions. Pressing the dial goes to the next one, turning goes to the current one."),
     ("wheel", "Wheel", "Up to eight key actions. Turning brings the next one to the middle, pressing runs that one."),
@@ -36,7 +34,7 @@ const DIAL_LAYOUTS: [(&str, &str, &str); 4] = [
 /// What there is to choose from.
 #[derive(Default)]
 struct Known {
-    actions: Actions,
+    actions: Rc<Actions>,
     profiles: Vec<ProfileEntry>,
 }
 
@@ -53,6 +51,8 @@ pub struct Inspector {
     form: Entity<Form>,
     /// The settings of the step.
     step: Entity<Form>,
+    /// What can go where nothing is.
+    add: Entity<Add>,
     /// What is shown, and what of it.
     item: Option<Item>,
     at: At,
@@ -78,13 +78,16 @@ impl Inspector {
             cx.subscribe_in(form, window, Self::edited).detach();
         }
         cx.observe_in(&canvas, window, |this, _, window, cx| this.refresh(window, cx)).detach();
-        Self { canvas, known: Rc::default(), form, step, item: None, at: At::default(), turn: 0, typing: None, scroll: ScrollHandle::new() }
+        let add = cx.new(|cx| Add::new(canvas.downgrade(), window, cx));
+        cx.subscribe_in(&add, window, |this, _, new: &New, window, cx| this.canvas.update(cx, |canvas, cx| canvas.add(new, None, window, cx))).detach();
+        cx.subscribe_in(&canvas, window, |this, _, _: &Choose, window, cx| this.add.update(cx, |add, cx| add.focus(window, cx))).detach();
+        Self { canvas, known: Rc::default(), form, step, add, item: None, at: At::default(), turn: 0, typing: None, scroll: ScrollHandle::new() }
     }
 
     /// The actions there are. `catalog`: the engine's plugins.
     pub fn set_actions(&mut self, catalog: &Value, window: &mut Window, cx: &mut Context<Self>) {
         let profiles = self.known.profiles.clone();
-        self.known = Rc::new(Known { actions: Actions::new(catalog), profiles });
+        self.known = Rc::new(Known { actions: Rc::new(Actions::new(catalog)), profiles });
         self.refresh(window, cx);
     }
 
@@ -115,7 +118,13 @@ impl Inspector {
             }
             self.scroll.set_offset(Point::default());
         }
-        let Some((item, rows, (step, step_rows))) = selected else { return };
+        let Some((item, rows, (step, step_rows))) = selected else {
+            if let Some(kinds) = self.canvas.read(cx).offers() {
+                let actions = self.known.actions.clone();
+                self.add.update(cx, |add, cx| add.offer(kinds, &actions, window, cx));
+            }
+            return;
+        };
         let of = format!("{}/{}", item.profile, item.id);
         self.form.update(cx, |form, cx| form.show(&of, rows, window, cx));
         self.step.update(cx, |form, cx| form.show(&format!("{of}/{step}"), step_rows, window, cx));
@@ -364,12 +373,14 @@ impl Render for Inspector {
         if canvas.profile().is_none() {
             return div().into_any_element();
         }
-        let (selected, back) = (canvas.selected().map(|(item, cell)| (item, cell.clone())), canvas.is_back_selected());
+        let (selected, offers) = (canvas.selected().map(|(item, cell)| (item, cell.clone())), canvas.offers().is_some());
+        let back = canvas.is_back_selected();
         let says = |heading: &'static str, text: &'static str, cx: &App| v_flex().gap_1().child(div().font_semibold().child(heading)).child(div().text_sm().text_color(cx.theme().muted_foreground).child(text));
         let body = match &selected {
-            Some((item, cell)) => self.body(item, cell, cx),
-            None if back => says("Back", "It goes back out of the folder.", cx),
-            None => says("Empty", "Nothing is here yet.", cx),
+            _ if offers => None,
+            Some((item, cell)) => Some(self.body(item, cell, cx)),
+            None if back => Some(says("Back", "It goes back out of the folder.", cx)),
+            None => Some(says("Not shown", "What is here doesn't work on this control.", cx)),
         };
         let remove = selected.map(|(_, cell)| {
             let what = match cells::subject(&cell)["kind"]["type"].as_str() {
@@ -396,11 +407,17 @@ impl Render for Inspector {
             // Out of a field, back to the canvas.
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
-                    this.canvas.update(cx, |canvas, cx| canvas.focus(window, cx));
+                    // While something is dragged, that is what ends.
+                    if !cx.stop_active_drag(window) {
+                        this.canvas.update(cx, |canvas, cx| canvas.focus(window, cx));
+                    }
                     cx.stop_propagation();
                 }
             }))
-            .child(v_flex().id("settings").flex_1().min_h_0().p_4().track_scroll(&self.scroll).overflow_y_scroll().child(body).vertical_scrollbar(&self.scroll))
+            .map(|panel| match body {
+                Some(body) => panel.child(v_flex().id("settings").flex_1().min_h_0().p_4().track_scroll(&self.scroll).overflow_y_scroll().child(body).vertical_scrollbar(&self.scroll)),
+                None => panel.child(self.add.clone()),
+            })
             .children(remove)
             .into_any_element()
     }
@@ -408,20 +425,7 @@ impl Render for Inspector {
 
 impl Render for Dragged {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        h_flex()
-            .h_8()
-            .px_3()
-            .rounded(theme.radius)
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.primary)
-            .shadow_lg()
-            // It is drawn outside of everything that says these.
-            .text_sm()
-            .text_color(theme.foreground)
-            .font_family(theme.font_family.clone())
-            .child(self.name.clone())
+        chip(self.name.clone(), cx)
     }
 }
 
@@ -647,7 +651,7 @@ mod tests {
         let glow = json!({ "id": "glow", "label": "Glow", "type": "key", "disabled": "too bright" });
         let catalog = json!({ "plugins": [{ "manifest": { "id": "lights", "name": "Lights", "setup_required": true }, "actions": { "actions": [fade, glow] } }] });
         let other = |id: &str, layout: &str| ProfileEntry { id: id.into(), name: Some(id.into()), layout: layout.into(), ..serde_json::from_value(json!({ "id": "", "type": "", "tags": [] })).unwrap() };
-        Known { actions: Actions::new(&catalog), profiles: vec![other("p", "grid"), other("q", "grid"), other("ring", "radial")] }
+        Known { actions: Actions::new(&catalog).into(), profiles: vec![other("p", "grid"), other("q", "grid"), other("ring", "radial")] }
     }
 
     fn profile() -> Value {

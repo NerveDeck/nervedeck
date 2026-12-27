@@ -4,7 +4,7 @@
 //
 //   node scripts/e2e/run.mjs [--keep] [scenario …]      builds the app first; --keep leaves the folders
 //
-// The scenarios called `canvas…` (canvas.mjs) and `list` (list.mjs) work in the window; `--keep` leaves the pictures.
+// The scenarios called `canvas…` (canvas.mjs), `list` (list.mjs), `inspector` and `add` work in the window; `--keep` leaves the pictures.
 // The scenarios called `radial…` (real.mjs) run the real menu, the plugin of the sibling checkout
 // ../nervedeck-plugins, with a mouse on a hidden screen (poke/), over a window that writes down what reaches
 // it (under.py, needs GTK for Python). Without that checkout they are left out.

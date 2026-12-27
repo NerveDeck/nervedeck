@@ -5,6 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { add } from "./add.mjs";
 import { canvas } from "./canvas.mjs";
 import { inspector } from "./inspector.mjs";
 import { list } from "./list.mjs";
@@ -47,6 +48,7 @@ export const scenarios = {
   ...canvas,
   list,
   inspector,
+  add,
 
   /// A new user installs the menu: there is a ring to start with, and choosing runs.
   first_menu: {

@@ -28,7 +28,10 @@ pub fn init(cx: &mut App) {
     edit::init(cx);
     profiles::edit::init(cx);
     // At the top it would be over the buttons there.
-    Theme::global_mut(cx).notification.placement = Anchor::BottomRight;
+    let theme = Theme::global_mut(cx);
+    theme.notification.placement = Anchor::BottomRight;
+    // In grey, like everything else that is selected.
+    theme.list.active_highlight = false;
     cx.bind_keys([shortcut("cmd-1", "ctrl-1", ShowProfiles, None), shortcut("cmd-2", "ctrl-2", ShowDevices, None), shortcut("cmd-3", "ctrl-3", ShowPlugins, None)]);
 }
 

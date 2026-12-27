@@ -9,6 +9,8 @@
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 
+use crate::profile_types::{DIAL, KEY};
+
 /// The id under which NerveDeck's own actions are kept in a profile.
 pub const OWN: &str = "nervedeck-actions";
 /// The choice that stands for a value typed into another field.
@@ -21,6 +23,9 @@ pub struct Action {
     pub label: String,
     #[serde(default)]
     pub icon: Option<String>,
+    /// The icon a new tile gets, when that is another one.
+    #[serde(rename = "itemIcon", default)]
+    pub item_icon: Option<String>,
     /// The item kind it is for: a key or a dial.
     #[serde(rename = "type", default)]
     pub kind: String,
@@ -31,6 +36,16 @@ pub struct Action {
     /// Why it can't be used here.
     #[serde(default)]
     pub disabled: Option<String>,
+    /// The look (`label`, `icon`) of each state a key has, by the number the plugin reports.
+    #[serde(default, deserialize_with = "or_default")]
+    pub states: Vec<Value>,
+    /// What a dial's state runs from and to, and its unit.
+    #[serde(default)]
+    pub min: Value,
+    #[serde(default)]
+    pub max: Value,
+    #[serde(default)]
+    pub unit: Value,
 }
 
 /// A field of an action's settings. What is entered is kept in the item's `inputs` under `key`.
@@ -141,10 +156,13 @@ impl Actions {
         self.0.iter().find_map(|provider| Some((provider, provider.actions.iter().find(|action| action.id == id)?)))
     }
 
-    /// Those one can choose for a `kind` of item, by who brings them.
-    pub fn choices<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = (&'a Provider, Vec<&'a Action>)> {
-        let of = move |provider: &'a Provider| provider.actions.iter().filter(|action| action.kind == kind && action.disabled.is_none() && is_here(&action.platforms, std::env::consts::OS)).collect::<Vec<_>>();
-        self.0.iter().map(move |provider| (provider, of(provider))).filter(|(_, actions)| !actions.is_empty())
+    /// Those one can choose for a `kind` of item, by who brings them: NerveDeck, the plugins by their names, and
+    /// then those that have to be set up first.
+    pub fn choices(&self, kind: &str) -> impl Iterator<Item = (&Provider, Vec<&Action>)> {
+        let fits = |action: &&Action| action.kind == kind && action.disabled.is_none() && is_here(&action.platforms, std::env::consts::OS);
+        let mut all: Vec<_> = self.0.iter().map(|provider| (provider, provider.actions.iter().filter(fits).collect::<Vec<_>>())).filter(|(_, actions)| !actions.is_empty()).collect();
+        all.sort_by_key(|(provider, _)| (provider.id != OWN, provider.needs_setup, provider.name.to_lowercase()));
+        all.into_iter()
     }
 }
 
@@ -158,6 +176,18 @@ impl Action {
             }
         }
         all
+    }
+
+    /// A new tile with this action of `provider`. It gets its id where it is put.
+    pub fn item(&self, provider: &Provider) -> Value {
+        let mut kind = json!({ "type": self.kind, "plugin": provider.id, "action_type": self.id, "inputs": self.filled_in(&Value::Null) });
+        if self.kind == KEY && self.states.len() > 1 {
+            kind["states"] = json!(self.states);
+        }
+        if self.kind == DIAL && self.max.as_f64() > self.min.as_f64() {
+            (kind["min"], kind["max"], kind["unit"]) = (self.min.clone(), self.max.clone(), self.unit.clone());
+        }
+        json!({ "id": "", "label": self.label, "icon": self.item_icon.as_ref().or(self.icon.as_ref()), "kind": kind })
     }
 
     /// A step of a multi action. `cid` is the id it is known by.
@@ -257,6 +287,22 @@ mod tests {
         assert_eq!(choices.len(), 2);
         assert_eq!(choices[1], ("lights", 2));
         assert_eq!(actions.choices("dial").count(), 1);
+
+        let plugin = |id: &str, name: &str, setup: bool| json!({ "manifest": { "id": id, "name": name, "setup_required": setup }, "actions": { "actions": [action(id, json!({}))] } });
+        let actions = Actions::new(&json!({ "plugins": [plugin("a", "Audio", true), plugin("z", "Zoom", false), plugin("l", "lights", false)] }));
+        assert_eq!(actions.choices("key").map(|(provider, _)| &*provider.name).collect::<Vec<_>>(), ["NerveDeck Actions", "lights", "Zoom", "Audio"], "what can't be used yet comes last");
+    }
+
+    #[test]
+    fn a_new_tile_starts_as_its_action_says() {
+        let states = json!([{ "label": "On", "icon": "mic" }, { "label": "Off", "icon": "mic-off" }]);
+        let mute = json!({ "id": "mic", "label": "Mute", "type": "key", "icon": "list", "itemIcon": "mic", "states": states, "inputs": [{ "key": "to", "default": "all" }] });
+        let level = json!({ "id": "level", "label": "Level", "type": "dial", "icon": "gauge", "min": 0, "max": 100, "unit": "%" });
+        let actions = Actions::new(&json!({ "plugins": [{ "manifest": { "id": "sound", "name": "Sound" }, "actions": { "actions": [mute, level, { "id": "plain", "label": "Plain", "type": "dial", "states": [{ "label": "One" }] }] } }] }));
+        let item = |id: &str| actions.find(id).map(|(provider, action)| action.item(provider)).unwrap();
+        assert_eq!(item("mic"), json!({ "id": "", "label": "Mute", "icon": "mic", "kind": { "type": "key", "plugin": "sound", "action_type": "mic", "inputs": { "to": "all" }, "states": states } }));
+        assert_eq!(item("level")["kind"], json!({ "type": "dial", "plugin": "sound", "action_type": "level", "inputs": {}, "min": 0, "max": 100, "unit": "%" }));
+        assert_eq!(item("plain"), json!({ "id": "", "label": "Plain", "icon": null, "kind": { "type": "dial", "plugin": "sound", "action_type": "plain", "inputs": {} } }));
     }
 
     #[test]

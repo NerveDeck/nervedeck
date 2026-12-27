@@ -45,7 +45,7 @@ impl Opened {
         self.doing(cx, |_, _| ());
     }
 
-    fn heading(&self, cx: &mut TestAppContext) -> String {
+    pub(super) fn heading(&self, cx: &mut TestAppContext) -> String {
         self.doing(cx, |window, _| window.find("settings-of").label().unwrap().to_owned())
     }
 
@@ -164,7 +164,7 @@ fn a_shortcut_is_recorded_whatever_its_keys_do(cx: &mut TestAppContext) {
     let says = |cx: &mut TestAppContext| open.doing(cx, |window, _| window.find("inputs.keys").label().unwrap().to_owned());
     assert!(says(cx).ends_with("can't press that one"), "{}", says(cx));
     open.click("title", cx);
-    assert!(says(cx).contains("Ctrl Alt Shift F5"), "a click elsewhere ends it: {}", says(cx));
+    assert!(says(cx).contains(if cfg!(target_os = "macos") { "⌃ ⌥ ⇧ F5" } else { "Ctrl Alt Shift F5" }), "a click elsewhere ends it: {}", says(cx));
     open.type_in("x", cx);
     open.pause(cx);
     assert_eq!((keys(&open), open.saves()), ("ctrl alt shift f5".to_owned(), before + 1));
@@ -201,7 +201,7 @@ fn an_app_brings_its_icon_and_its_folder(cx: &mut TestAppContext) {
     open.pause(cx);
     open.press("down enter", cx);
     open.pause(cx);
-    let inputs = json!({ "path": { "label": "Studio", "value": "/apps/studio.desktop", "working_dir": "/opt/studio" }, "auto_icon": "studio.png", "cwd": "/opt/studio" });
+    let inputs = json!({ "path": { "label": "Studio", "value": app_file("studio"), "working_dir": "/opt/studio" }, "auto_icon": "studio.png", "cwd": "/opt/studio" });
     assert_eq!((open.at(0)["icon"].as_str(), &open.at(0)["kind"]["inputs"]), (Some("studio.png"), &inputs));
     assert_eq!(open.text("inputs.path", cx).as_deref(), Some("Studio"));
     // It is still that app when its name is typed again.
@@ -214,10 +214,10 @@ fn an_app_brings_its_icon_and_its_folder(cx: &mut TestAppContext) {
     assert_eq!(open.at(0)["kind"]["inputs"], inputs);
     open.click(("cell", 0usize), cx);
     // Another one, typed; the icon that came with the first goes with it, and so does the folder.
-    open.fill("inputs.path", "gimp", cx);
+    open.fill("inputs.path", &app_file("gimp"), cx);
     open.click(("cell", 3usize), cx);
     open.pause(cx);
-    let inputs = json!({ "path": { "label": "gimp", "value": "gimp" }, "auto_icon": "gimp.png", "cwd": null });
+    let inputs = json!({ "path": { "label": app_file("gimp"), "value": app_file("gimp") }, "auto_icon": "gimp.png", "cwd": null });
     assert_eq!((open.at(0)["icon"].as_str(), &open.at(0)["kind"]["inputs"]), (Some("gimp.png"), &inputs));
 }
 
@@ -237,7 +237,7 @@ fn an_icon_that_comes_late_is_for_what_was_asked(cx: &mut TestAppContext) {
     open.pause(cx);
     let ask = |cx: &mut TestAppContext| {
         open.click(("cell", 0usize), cx);
-        open.fill("inputs.path", "gimp", cx);
+        open.fill("inputs.path", &app_file("gimp"), cx);
         open.pause(cx);
         open.fake.borrow_mut().hold = true;
         open.press("enter escape", cx);

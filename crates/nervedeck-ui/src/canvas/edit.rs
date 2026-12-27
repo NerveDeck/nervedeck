@@ -13,6 +13,7 @@ use nervedeck_api::Request;
 use serde_json::Value;
 
 use super::Canvas;
+use crate::add::New;
 use crate::arrange::Dir;
 use crate::cells::{self, Change, Inside, Place, Refused};
 use crate::document::Document;
@@ -270,6 +271,34 @@ impl Canvas {
             Ok((to, change)) => self.change(to, Ok(change), window, cx),
             Err(why) => self.change(at, Err(why), window, cx),
         }
+    }
+
+    /// The kinds of tile that can go in the selected cell. None when something is there.
+    pub fn offers(&self) -> Option<Vec<&'static str>> {
+        self.place()?.offers(self.at?)
+    }
+
+    pub(super) fn can_add(&self, new: &New, cell: usize) -> bool {
+        self.view().is_some() && self.place().is_some_and(|place| place.can_set(cell, &new.item).is_ok())
+    }
+
+    /// Put a new tile in the cell it was let go over, or in the selected one, and go on there.
+    pub fn add(&mut self, new: &New, cell: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        self.keys.focus(window, cx);
+        match cell {
+            None => self.put(&new.item, window, cx),
+            // What is drawn may still be what was open before.
+            Some(cell) if self.view().is_some() => {
+                let Some(change) = self.place().map(|place| place.set(cell, &new.item)) else { return };
+                self.change(cell, change, window, cx);
+            }
+            Some(_) => {}
+        }
+    }
+
+    /// Something else is dragged now.
+    pub fn forget_drag(&mut self) {
+        self.dragging = None;
     }
 
     /// Undo the last edit or do it again, and go where it was.

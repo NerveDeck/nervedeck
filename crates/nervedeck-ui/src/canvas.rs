@@ -24,6 +24,7 @@ use crate::pictures::{self, Pictures};
 use crate::tile;
 
 pub mod edit;
+use crate::add::New;
 use edit::{Dragged, Enter, Ghost};
 
 /// Room around the controls.
@@ -71,6 +72,11 @@ pub struct Canvas {
     pictures: Pictures,
     keys: FocusHandle,
 }
+
+/// The user wants something in the cell that is selected.
+pub struct Choose;
+
+impl EventEmitter<Choose> for Canvas {}
 
 impl Canvas {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -217,11 +223,15 @@ impl Canvas {
         cx.notify();
     }
 
-    /// Go into the folder or dial that is selected, or out of the open one if that is the Back tile.
+    /// Go into the folder or dial that is selected, or out of the open one if that is the Back tile. Where nothing is
+    /// yet, something is chosen to go there.
     pub fn enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(cell), Some(place)) = (self.at, self.place()) else { return };
         if place.is_back(cell) {
             return self.leave(self.path.len().saturating_sub(1), window, cx);
+        }
+        if place.offers(cell).is_some() {
+            return cx.emit(Choose);
         }
         let Some(id) = place.item(cell).filter(|item| cells::opens(item)).and_then(|item| item["id"].as_str()) else { return };
         self.path.push(Inside { id: id.to_owned(), cell });
@@ -381,7 +391,7 @@ impl Canvas {
 
     /// What the mouse does with it. `side` and `round`: how it looks while it is dragged.
     fn handled(&self, control: Stateful<Div>, cell: usize, side: f32, round: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (canvas, over) = (cx.entity(), cx.entity());
+        let [canvas, over, under] = [(); 3].map(|()| cx.entity());
         let gone = cx.has_active_drag() && self.dragging == Some(cell);
         control
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.on_click(cell, event.click_count(), window, cx)))
@@ -398,7 +408,12 @@ impl Canvas {
                 true => style.bg(cx.theme().secondary_active).border_color(cx.theme().primary),
                 false => style,
             })
+            .drag_over::<New>(move |style, new, _, cx| match under.read(cx).can_add(new, cell) {
+                true => style.bg(cx.theme().secondary_active).border_color(cx.theme().primary),
+                false => style,
+            })
             .on_drop(cx.listener(move |this, dragged: &Dragged, window, cx| this.drop_on(dragged, cell, window, cx)))
+            .on_drop(cx.listener(move |this, new: &New, window, cx| this.add(new, Some(cell), window, cx)))
     }
 
     /// What a screen reader says of it: its name in full, not what fits on a key.

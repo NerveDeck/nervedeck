@@ -5,7 +5,7 @@ use std::hash::{BuildHasher as _, Hasher as _, RandomState};
 
 use nervedeck_core::deck::GRID;
 use nervedeck_core::deck_view::slot_cells;
-use nervedeck_core::profile_types::{ProfileType, DIAL, DIAL_SLOT, FOLDER, KEY};
+use nervedeck_core::profile_types::{ProfileType, ALL_KINDS, DIAL, DIAL_SLOT, FOLDER, KEY, LINK, MULTI};
 use serde_json::{json, Value};
 
 /// Why an edit isn't done, for the user.
@@ -15,6 +15,7 @@ pub const NOT_THERE: Refused = "That doesn't fit there.";
 pub const NOT_HERE: Refused = "Nothing here can hold that.";
 pub const FULL: Refused = "There is no free place for it here.";
 pub const FOLDER_IN_FOLDER: Refused = "A folder can't hold another folder.";
+pub const TAKEN: Refused = "Something is there already.";
 
 /// A folder or a dial that is open, and the cell it is in.
 #[derive(Debug, Clone, PartialEq)]
@@ -102,10 +103,9 @@ impl<'a> Place<'a> {
 
     /// A copy of `item`: in `at` if that is free, else in the first free cell that takes it.
     pub fn put(&self, at: usize, item: &Value) -> Result<(usize, Change), Refused> {
-        // A dial's action stands on a dial in a holder of its own.
-        let forms: Vec<Value> = std::iter::once(item.clone()).chain(other_form(item)).collect();
-        let form_for = |cell: usize| forms.iter().find(|form| self.takes(cell, kind(form)).is_ok());
         let there = self.is_free(at);
+        let forms = forms(item);
+        let form_for = |cell: usize| self.form(cell, &forms);
         let mut cells = if there { at..at + 1 } else { 0..self.cells.len() };
         let Some((cell, form)) = cells.clone().filter(|cell| self.is_free(*cell)).find_map(|cell| Some((cell, form_for(cell)?))) else {
             return Err(match () {
@@ -117,6 +117,60 @@ impl<'a> Place<'a> {
         };
         Ok((cell, vec![(cell, copy_of(form))]))
     }
+
+    /// The form that can be in the cell.
+    fn form<'f>(&self, cell: usize, forms: &'f [Value]) -> Option<&'f Value> {
+        forms.iter().find(|form| self.takes(cell, kind(form)).is_ok())
+    }
+
+    /// Whether a new tile can go in the cell. An action takes the place of what is there; what holds others doesn't.
+    pub fn can_set(&self, cell: usize, item: &Value) -> Result<(), Refused> {
+        self.takes_new(cell, kind(item))?;
+        match self.is_free(cell) || self.item(cell).is_some() && matches!(kind(item), KEY | DIAL) {
+            true => Ok(()),
+            false => Err(if self.is_back(cell) { BACK } else { TAKEN }),
+        }
+    }
+
+    /// A copy of a new tile, in this cell and no other.
+    pub fn set(&self, cell: usize, item: &Value) -> Result<Change, Refused> {
+        self.can_set(cell, item)?;
+        let forms = forms(item);
+        Ok(vec![(cell, copy_of(self.form(cell, &forms).ok_or(NOT_THERE)?))])
+    }
+
+    fn takes_new(&self, cell: usize, kind: &str) -> Result<(), Refused> {
+        self.takes(cell, kind).or_else(|why| if kind == DIAL { self.takes(cell, DIAL_SLOT).or(Err(why)) } else { Err(why) })
+    }
+
+    /// The kinds of tile that can go in the cell, if it is free.
+    pub fn offers(&self, cell: usize) -> Option<Vec<&'static str>> {
+        self.is_free(cell).then(|| ALL_KINDS.iter().copied().filter(|kind| self.takes_new(cell, kind).is_ok()).collect())
+    }
+}
+
+/// A new folder, with the way back in it.
+pub fn new_folder() -> Value {
+    let back = json!({ "id": "", "label": "Back", "icon": "arrow-left", "show_title": true, "kind": { "type": "back" } });
+    let mut slices = json!([back]);
+    fill(&mut slices);
+    json!({ "id": "", "label": "Folder", "icon": "folder", "kind": { "type": FOLDER, "slices": slices } })
+}
+
+pub fn new_multi(step: Value) -> Value {
+    json!({ "id": "", "label": "Multi action", "icon": "workflow", "kind": { "type": MULTI, "actions": [step] } })
+}
+
+/// It leads nowhere until a profile is chosen.
+pub fn new_link() -> Value {
+    json!({ "id": "", "label": "Link", "icon": "link", "kind": { "type": LINK, "profile_id": null } })
+}
+
+/// A dial with room for several actions. It goes by the first one's name.
+pub fn new_dial(layout: &str) -> Value {
+    let mut slices = json!([]);
+    fill(&mut slices);
+    json!({ "id": "", "label": "", "icon": null, "kind": { "type": DIAL_SLOT, "layout": layout, "slices": slices } })
 }
 
 /// The containers `path` leads through. None when one isn't there any more.
@@ -140,8 +194,13 @@ fn kind(cell: &Value) -> &str {
     cell["kind"]["type"].as_str().unwrap_or("")
 }
 
+/// Also a dial for one action that has none: there is nothing to work with, but something can go there.
 fn is_empty(cell: &Value) -> bool {
-    matches!(kind(cell), "" | "empty")
+    match kind(cell) {
+        "" | "empty" => true,
+        DIAL_SLOT => slot_layout(&cell["kind"]) == "single" && held(cell).is_empty(),
+        _ => false,
+    }
 }
 
 fn is_item(cell: &Value) -> bool {
@@ -230,6 +289,11 @@ pub fn slot_layout(kind: &Value) -> &str {
 /// The kind of action a dial with this layout holds.
 fn held_by(slot: &str) -> &'static str {
     if matches!(slot, "wheel" | "trigger") { KEY } else { DIAL }
+}
+
+/// What an item can be put down as: a dial's action stands on a dial in a holder of its own.
+fn forms(item: &Value) -> Vec<Value> {
+    std::iter::once(item.clone()).chain(other_form(item)).collect()
 }
 
 /// A dial's action as a dial that has only it, and such a dial as its action.
@@ -462,7 +526,7 @@ mod tests {
 
     #[test]
     fn what_a_control_does_not_take_is_kept_and_not_touched() {
-        let (device, mut p) = (device(), profile(vec![cell("hidden", "dial_slot"), cell("a", "key")]));
+        let (device, mut p) = (device(), profile(vec![cell("hidden", "dial"), cell("a", "key")]));
         let place = Place::at(&p, &[], &device).unwrap();
         assert_eq!((place.item(0), place.first()), (None, Some(1)), "it isn't shown");
         assert_eq!(place.put(0, &cell("c", "key")), Err(FULL));
@@ -504,6 +568,42 @@ mod tests {
         let (cell, change) = Place::at(&p, &path, &device).unwrap().put(0, dial).unwrap();
         assert_eq!((cell, &change[0].1["kind"], &change[0].1["label"]), (0, &action["kind"], &json!("Volume")));
         assert_ne!(change[0].1["id"], "x");
+    }
+
+    #[test]
+    fn a_new_tile_goes_where_it_is_let_go() {
+        let (grid, device) = (grid(), device());
+        let p = profile(vec![cell("a", "key"), folder("f", vec![empty(), cell("in", "key")]), slot("vol", "single", vec![cell("Volume", "dial")]), slot("none", "single", Vec::new())]);
+        let place = Place::at(&p, &[], &device).unwrap();
+        let label = |change: Result<Change, Refused>| change.map(|change| (change[0].0, name(&change[0].1).to_owned()));
+        assert_eq!(label(place.set(0, &cell("b", "key"))), Ok((0, "b".into())), "in place of the action that was there");
+        assert_eq!(label(place.set(1, &cell("b", "key"))), Ok((1, "b".into())));
+        assert_eq!(place.set(0, &new_folder()), Err(TAKEN));
+        assert_eq!((place.set(2, &cell("b", "key")), place.set(0, &cell("b", "dial"))), (Err(NOT_THERE), Err(NOT_THERE)));
+        assert_eq!(label(place.set(2, &cell("Mic", "dial"))), Ok((2, "Mic".into())));
+        assert_eq!(place.set(3, &new_dial("stack")).unwrap()[0].1["kind"]["layout"], "stack", "a dial for one action that has none is free");
+        assert!(place.item(3).is_none() && place.set(9, &cell("b", "key")).is_err());
+
+        let path = inside("f", 1);
+        let place = Place::at(&p, &path, &device).unwrap();
+        assert_eq!((place.set(0, &cell("b", "key")), place.set(1, &new_folder())), (Err(BACK), Err(FOLDER_IN_FOLDER)));
+        assert_eq!(place.set(4, &new_link()), Err(NOT_THERE));
+        let new = Place::at(&p, &[], &grid).unwrap().set(4, &new_folder()).unwrap().remove(0).1;
+        assert_eq!((new["kind"]["slices"].as_array().unwrap().len(), kind(&new["kind"]["slices"][0]), new["id"] != ""), (GRID, "back", true));
+    }
+
+    #[test]
+    fn a_free_place_offers_what_it_takes() {
+        let (grid, device, ring) = (grid(), device(), profile_types::get(profile_types::RADIAL_TYPE).unwrap());
+        let p = profile(vec![folder("f", Vec::new()), empty(), slot("s", "stack", Vec::new()), empty(), slot("w", "wheel", Vec::new())]);
+        let offers = |path: &[Inside], layout: &ProfileType, cell: usize| Place::at(&p, path, layout).unwrap().offers(cell);
+        assert_eq!(offers(&[], &grid, 1).unwrap(), ["key", "multi", "folder", "link"]);
+        assert_eq!(offers(&[], &ring, 1).unwrap(), ["key", "dial", "multi", "folder", "link"]);
+        assert_eq!(offers(&[], &device, 3).unwrap(), ["dial", "dial_slot"]);
+        assert_eq!((offers(&[], &grid, 0), offers(&inside("f", 0), &device, 0)), (None, None), "it is taken, or Back");
+        assert_eq!(offers(&inside("f", 0), &grid, 1).unwrap(), ["key", "multi", "link"]);
+        assert_eq!((offers(&inside("s", 2), &device, 0).unwrap(), offers(&inside("s", 2), &device, 7)), (vec!["dial"], None));
+        assert_eq!(offers(&inside("w", 4), &grid, 0).unwrap(), ["key"]);
     }
 
     #[test]
