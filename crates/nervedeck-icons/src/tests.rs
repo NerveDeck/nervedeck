@@ -226,3 +226,16 @@ fn a_photo_inside_a_vector_is_drawn_but_no_other_file() {
     std::fs::remove_file(&file).unwrap();
     assert_eq!(drawn.0[3], 0, "it read a file of this PC");
 }
+
+#[test]
+fn a_still_is_what_the_screens_draw_and_the_first_frame_of_what_moves() {
+    use gif::DisposalMethod::Keep;
+    let moving = gif(&[(0, 0, 8, 8, [255, 0, 0], 10, Keep), (0, 0, 8, 8, [0, 0, 255], 10, Keep)], 8, 8);
+    let still = super::still(&moving, false, "#111111").unwrap();
+    assert_eq!((still.frames.len(), still.size(), still.frames[0].get_pixel(36, 36).0), (1, (ICON_PX, ICON_PX), [255, 0, 0, 255]));
+    let picture = png(40, 40, [10, 200, 30, 255]);
+    assert_eq!(super::still(&picture, false, "#111111").unwrap().frames, decode(&picture).unwrap().frames);
+    let glyph = super::still(MIC.as_bytes(), true, "#ff0000").unwrap();
+    assert!(glyph.frames[0].pixels().filter(|p| p[3] > 200).all(|p| p[0] > 200 && p[1] < 60), "in the ink");
+    assert!(super::still(b"hello", false, "#111111").is_err() && super::still(b"hello", true, "#111111").is_err());
+}

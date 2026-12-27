@@ -25,6 +25,7 @@ mod form;
 mod frame;
 mod icons;
 mod inspector;
+mod picker;
 mod pictures;
 mod profiles;
 mod tile;

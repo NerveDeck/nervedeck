@@ -507,16 +507,18 @@ fn rows(item: &Value, at: At, profile: &Value, known: &Known) -> Vec<Row> {
     }
     let states = states_of(cell);
     // The first state is what the key itself has.
-    let (label, titled) = match states.get(at.state).filter(|_| at.state > 0) {
-        Some(state) => (format!("Title of state {}", at.state + 1), state),
-        None if states.is_empty() => ("Title".to_owned(), cell),
-        None => ("Title of state 1".to_owned(), cell),
-    };
+    let state = if at.state < states.len() { at.state } else { 0 };
+    let looks = if state == 0 { cell } else { &states[state] };
+    let of = if states.is_empty() { String::new() } else { format!(" of state {}", state + 1) };
     let action = action_of(kind, &known.actions).filter(|_| has_action(kind)).map(|(_, action)| action);
-    let title = titled["label"].as_str().unwrap_or_default();
+    let title = looks["label"].as_str().unwrap_or_default();
     // Without one of its own it goes by this.
     let instead = action.map_or_else(|| cells::name(item), |action| &action.label).to_owned();
-    rows.push(row("title", label, line(instead), json!(title)));
+    // A dial with several actions shows their icons.
+    if kind["type"] != DIAL_SLOT {
+        rows.push(row("icon", format!("Icon{of}"), Control::Icon, looks["icon"].clone()));
+    }
+    rows.push(row("title", format!("Title{of}"), line(instead), json!(title)));
     if let Some(action) = action {
         rows.extend(fields("inputs.", action, &kind["inputs"]));
     }
@@ -615,12 +617,15 @@ fn put(item: &mut Value, key: &str, value: Value, at: At, shown: bool, actions: 
         return set_input(&mut cell["kind"], input, value, actions);
     }
     match key {
-        "title" => {
-            if !states_of(cell).is_empty() {
-                cell["kind"]["states"][at.state]["label"] = value.clone();
+        "title" | "icon" => {
+            let field = if key == "title" { "label" } else { "icon" };
+            let states = states_of(cell).len();
+            let state = if at.state < states { at.state } else { 0 };
+            if states > 0 {
+                cell["kind"]["states"][state][field] = value.clone();
             }
-            if at.state == 0 {
-                cell["label"] = value;
+            if state == 0 {
+                cell[field] = value;
             }
         }
         // Without its own word it goes with the profile.
@@ -667,9 +672,9 @@ mod tests {
         json!({ "id": "k", "label": "K", "icon": null, "kind": { "type": "key", "action_type": action, "inputs": inputs } })
     }
 
-    /// The fields by key, with what each shows.
+    /// The fields by key, with what each shows. All but the icon.
     fn shown(item: &Value, at: At) -> Vec<(String, Value)> {
-        rows(item, at, &profile(), &known()).into_iter().map(|row| (row.key, row.value)).collect()
+        rows(item, at, &profile(), &known()).into_iter().filter(|row| row.key != "icon").map(|row| (row.key, row.value)).collect()
     }
 
     fn is(fields: &[(&str, Value)]) -> Vec<(String, Value)> {
@@ -688,9 +693,9 @@ mod tests {
 
         let link = json!({ "id": "l", "label": "", "show_title": false, "kind": { "type": "link", "profile_id": "q" } });
         let rows = rows(&link, At::default(), &profile(), &known());
-        let Control::Choice { groups, .. } = &rows[1].control else { panic!("{rows:?}") };
+        let Control::Choice { groups, .. } = &rows[2].control else { panic!("{rows:?}") };
         assert_eq!(groups[0].1.iter().map(|choice| &*choice.value).collect::<Vec<_>>(), ["q"], "of its layout, and not itself");
-        assert_eq!((&rows[1].value, &rows[2].value), (&json!("q"), &json!(false)));
+        assert_eq!((&rows[2].value, &rows[3].value), (&json!("q"), &json!(false)));
     }
 
     #[test]
@@ -722,7 +727,7 @@ mod tests {
     }
 
     #[test]
-    fn each_state_has_its_title() {
+    fn each_state_has_its_title_and_icon() {
         let actions = known().actions;
         let mut item = key("fade", json!({}));
         item["kind"]["states"] = json!([{ "label": "old", "icon": "a" }, { "label": "Two", "icon": "b" }]);
@@ -731,6 +736,13 @@ mod tests {
         put(&mut item, "title", json!("One"), first, true, &actions);
         put(&mut item, "title", json!("2"), second, true, &actions);
         assert_eq!((&item["label"], &item["kind"]["states"]), (&json!("One"), &json!([{ "label": "One", "icon": "a" }, { "label": "2", "icon": "b" }])));
+        put(&mut item, "icon", json!("c"), first, true, &actions);
+        put(&mut item, "icon", Value::Null, second, true, &actions);
+        assert_eq!((&item["icon"], &item["kind"]["states"]), (&json!("c"), &json!([{ "label": "One", "icon": "c" }, { "label": "2", "icon": null }])));
+        let icon = |at: At| rows(&item, at, &profile(), &known()).into_iter().find(|row| row.key == "icon").map(|row| (row.label.to_string(), row.value));
+        assert_eq!([first, second].map(icon), [Some(("Icon of state 1".to_owned(), json!("c"))), Some(("Icon of state 2".to_owned(), Value::Null))]);
+        let gone = At { state: 7, ..At::default() };
+        assert_eq!(icon(gone), icon(first), "it has fewer now");
     }
 
     #[test]

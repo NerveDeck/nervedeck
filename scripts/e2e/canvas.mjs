@@ -136,6 +136,11 @@ const canvas_edit = {
     assert.notEqual(id, "Volume");
     await t.until("its settings", () => t.json(KEPT).instances[id]?.channel === 7);
     await t.until("the plugin to know them", () => t.dial.all().some((heard) => heard.what === "willAppear" && heard.context === id && heard.settings?.channel === 7));
+    // A copy, and at once a copy of that.
+    t.poke("click 533 749 key 111 click 686 749 key 111 click 379 749 key ctrl+32 key ctrl+32");
+    await saved("two copies", (now) => now[9]?.kind.layout === "single" && now[10]?.kind.layout === "single");
+    const copies = [9, 10].map((n) => cells()[n].kind.slices[0].id);
+    await t.until("the settings of both", () => copies.every((copy) => t.json(KEPT).instances[copy]?.channel === 7));
   },
 };
 

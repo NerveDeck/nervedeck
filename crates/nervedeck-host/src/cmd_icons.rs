@@ -189,6 +189,17 @@ fn icon_file(value: &str, ink: Option<&str>) -> Result<(Vec<u8>, &'static str), 
     Ok((bytes, mime_for(&ext)))
 }
 
+/// Small pictures of `icons` for a list to choose from, as PNG in base64. None: it can't be drawn.
+pub fn get_icon_thumbnails(icons: &[String], ink: &str) -> Vec<Option<String>> {
+    let draw = |icon: &String| {
+        let path = custom_icon_path(icon)?;
+        let bytes = std::fs::read(path).ok().filter(|bytes| bytes.len() <= crate::icon_assets::MAX_DATA_BYTES)?;
+        let drawn = nervedeck_icons::still(&bytes, image_ext(icon)? == "svg", ink);
+        drawn.inspect_err(|e| log::debug!("{icon} can't be drawn: {e}")).ok().map(|atlas| base64_encode(&atlas.encode_png()))
+    };
+    crate::blocking(|| icons.iter().map(draw).collect())
+}
+
 pub fn mime_for_ext(ext: &str) -> &'static str {
     mime_for(ext)
 }
@@ -210,7 +221,27 @@ fn is_hex_color(c: &str) -> bool {
         .is_some_and(|h| matches!(h.len(), 3 | 6) && h.chars().all(|ch| ch.is_ascii_hexdigit()))
 }
 
-/// Every pickable icon: `{ lucide: [name], imports: [{value, animated}], packs: [pack] }`
+/// How many of the icons that were picked last are kept.
+const RECENT: usize = 20;
+
+/// The icons that were picked last, the last one first. One whose file is gone is left out.
+fn recent_icons() -> Vec<String> {
+    let text = nervedeck_core::config::recent_icons_path().ok().and_then(|path| std::fs::read_to_string(path).ok());
+    let icons: Vec<String> = text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    icons.into_iter().filter(|icon| lucide::svg(icon).is_some() || custom_icon_path(icon).is_some_and(|path| path.is_file())).collect()
+}
+
+/// `icon` was picked: it is the first of the recent ones now.
+pub fn remember_icon(icon: String) -> Result<(), String> {
+    let mut icons = recent_icons();
+    icons.retain(|other| *other != icon);
+    icons.insert(0, icon);
+    icons.truncate(RECENT);
+    let path = nervedeck_core::config::recent_icons_path().map_err(|e| e.to_string())?;
+    nervedeck_core::config::atomic_write_text(path, &serde_json::json!(icons).to_string()).map_err(|e| e.to_string())
+}
+
+/// Every pickable icon: `{ lucide: [name], imports: [{value, animated}], packs: [pack], recent: [value] }`
 /// (see `cmd_icon_packs::list_packs` for a pack).
 pub fn list_icons() -> Result<String, String> {
     let root = nervedeck_core::config::icons_dir().map_err(|e| e.to_string())?;
@@ -238,7 +269,7 @@ pub fn list_icons() -> Result<String, String> {
         .map(|v| serde_json::json!({ "animated": v.to_ascii_lowercase().ends_with(".gif"), "value": v }))
         .collect();
     let lucide: Vec<&str> = nervedeck_icons::lucide::names().collect();
-    Ok(serde_json::json!({ "lucide": lucide, "imports": imports, "packs": crate::cmd_icon_packs::list_packs() }).to_string())
+    Ok(serde_json::json!({ "lucide": lucide, "imports": imports, "packs": crate::cmd_icon_packs::list_packs(), "recent": recent_icons() }).to_string())
 }
 
 /// Save image bytes as an import (`icons/imports/`) and return its value (`imports/<file>`). A same-named file with identical bytes is reused;

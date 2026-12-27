@@ -56,6 +56,8 @@ pub const ICON_CACHE_DIR: &str = "icon-cache";
 pub const LOGS_DIR: &str = "logs";
 /// Registry mapping plugin id → its stored folder metadata.
 pub const PLUGIN_REGISTRY_FILE: &str = "plugin-registry.json";
+/// The icons that were picked last.
+const RECENT_ICONS_FILE: &str = "recent-icons.json";
 /// Rolling copies of profiles/settings taken before they are overwritten.
 pub const BACKUPS_DIR: &str = "backups";
 /// Backups kept per file.
@@ -197,6 +199,10 @@ pub fn icons_dir() -> Result<PathBuf> {
     let dir = config_dir()?.join(ICONS_DIR);
     std::fs::create_dir_all(&dir).with_context(|| format!("failed to create icons dir {dir:?}"))?;
     Ok(dir)
+}
+
+pub fn recent_icons_path() -> Result<PathBuf> {
+    Ok(config_dir()?.join(RECENT_ICONS_FILE))
 }
 
 /// The deduplicated runtime icon cache directory (`%APPDATA%\NerveDeck\icon-cache`).

@@ -9,6 +9,7 @@ use nervedeck_api::Event;
 use serde_json::Value;
 
 use crate::canvas::edit::{self, shortcut, Redo, Undo};
+use crate::picker;
 use crate::profiles::edit::NewProfile;
 use crate::profiles::{self, Profiles};
 
@@ -27,6 +28,7 @@ const TABS: [(Page, &str); 3] = [(Page::Profiles, "Profiles"), (Page::Devices, "
 pub fn init(cx: &mut App) {
     edit::init(cx);
     profiles::edit::init(cx);
+    picker::init(cx);
     // At the top it would be over the buttons there.
     let theme = Theme::global_mut(cx);
     theme.notification.placement = Anchor::BottomRight;

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use gpui_kit::RenderImage;
-use image::{imageops, Frame, ImageFormat};
+use image::{imageops, Frame, ImageFormat, RgbaImage};
 use nervedeck_api::IconImage;
 use nervedeck_core::canvas_view::{CanvasView, Picture};
 
@@ -73,14 +73,25 @@ impl Pictures {
     }
 }
 
-/// Cut into its frames, as GPUI wants them (blue first).
-pub fn decode(picture: &Picture, answer: &IconImage) -> Result<RenderImage, String> {
-    let png = base64::engine::general_purpose::STANDARD.decode(&answer.base64).map_err(|e| e.to_string())?;
+/// The pixels of a PNG in base64, as GPUI wants them (blue first).
+fn pixels(png: &str) -> Result<RgbaImage, String> {
+    let png = base64::engine::general_purpose::STANDARD.decode(png).map_err(|e| e.to_string())?;
     let mut all = image::load_from_memory_with_format(&png, ImageFormat::Png).map_err(|e| e.to_string())?.into_rgba8();
     all.chunks_exact_mut(4).for_each(|pixel| pixel.swap(0, 2));
+    Ok(all)
+}
+
+/// A PNG in base64 that is one picture.
+pub fn still(png: &str) -> Result<RenderImage, String> {
+    Ok(RenderImage::new(vec![Frame::new(pixels(png)?)]))
+}
+
+/// Cut into its frames.
+pub fn decode(picture: &Picture, answer: &IconImage) -> Result<RenderImage, String> {
     if picture.frames < 2 {
-        return Ok(RenderImage::new(vec![Frame::new(all)]));
+        return still(&answer.base64);
     }
+    let all = pixels(&answer.base64)?;
     let (w, h, cols) = (picture.w, picture.h, picture.cols.max(1));
     let rows = picture.frames.div_ceil(cols);
     if w == 0 || h == 0 || all.width() as usize != w as usize * cols.min(picture.frames) || (all.height() as usize) < h as usize * rows {

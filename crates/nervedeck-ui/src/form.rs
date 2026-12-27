@@ -23,6 +23,8 @@ use serde_json::{json, Value};
 
 use crate::combo::{caps, combo};
 use crate::engine::ask;
+use crate::icons::icon;
+use crate::picker;
 use crate::tile::lucide;
 
 /// What is filled in for `{…}` in a text when its action runs, and what that is called.
@@ -64,6 +66,8 @@ pub enum Control {
     Switch,
     /// A key combination: `ctrl shift s`.
     Shortcut,
+    /// An icon, or null. It is next to the field after it.
+    Icon,
     /// An installed app, as the engine lists it, or `{ label, value }` with what was typed.
     App { placeholder: SharedString },
     /// Only to read.
@@ -254,7 +258,7 @@ impl Form {
                 });
                 (State::Choice(select), vec![heard])
             }
-            Control::Segments { .. } | Control::Switch | Control::Shortcut | Control::Note => (State::Nothing, Vec::new()),
+            Control::Segments { .. } | Control::Switch | Control::Shortcut | Control::Icon | Control::Note => (State::Nothing, Vec::new()),
         };
         Field { row, state, _heard: heard }
     }
@@ -309,6 +313,17 @@ impl Form {
             }),
             _ => {}
         }
+    }
+
+    fn pick_icon(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = self.fields.iter().find(|field| field.row.key == key) else { return };
+        let now = field.row.value.as_str().map(str::to_owned);
+        let (this, of, key) = (cx.weak_entity(), self.of.clone(), key.to_owned());
+        let picked = move |icon, _: &mut Window, cx: &mut App| {
+            // The fields may be of something else by now.
+            drop(this.update(cx, |this, cx| if this.of == of { this.set(&key, json!(icon), false, cx) }));
+        };
+        picker::open(now, picked, window, cx);
     }
 
     /// The next keys that are pressed are the shortcut, whatever they do otherwise. Not when they were already
@@ -374,6 +389,13 @@ impl Form {
                 return h_flex().child(switch).into_any_element();
             }
             (Control::Shortcut, _) => self.shortcut(&field.row, id, window, cx),
+            (Control::Icon, _) => {
+                let (of, now) = (key.clone(), value.as_str());
+                let picture = icon(now, "plus", px(20.), cx);
+                let picture = div().when(now.is_none(), |picture| picture.text_color(muted)).child(picture);
+                let button = Button::new(id).outline().p_0().size_8().flex_shrink_0().accessibility_label(label.clone()).tooltip(label.clone()).child(picture);
+                return button.on_click(cx.listener(move |this, _, window, cx| this.pick_icon(&of, window, cx))).into_any_element();
+            }
             _ => {
                 let text = SharedString::from(text_of(&field.row));
                 let whole = text.clone();
@@ -471,6 +493,11 @@ impl Render for Form {
         let mut fields = self.fields.iter().peekable();
         while let Some(field) = fields.next() {
             let row = self.row(field, window, cx);
+            if field.row.control == Control::Icon {
+                let next = fields.next().map(|next| self.row(next, window, cx));
+                rows.push(h_flex().items_end().gap_2().child(row).children(next.map(|next| div().flex_1().min_w_0().child(next))).into_any_element());
+                continue;
+            }
             let beside = field.row.half.then(|| fields.next_if(|next| next.row.half)).flatten().map(|next| self.row(next, window, cx));
             rows.push(match beside {
                 Some(beside) => h_flex().gap_3().child(div().flex_1().min_w_0().child(row)).child(div().flex_1().min_w_0().child(beside)).into_any_element(),

@@ -327,10 +327,28 @@ pub fn key_art_glyph(bytes: &[u8], svg: bool, tint: Option<&str>) -> Option<Atla
         return Some(cut(img, glyph_square(img)?));
     }
     let format = image::guess_format(bytes).ok().filter(|f| *f != ImageFormat::Gif)?;
-    let (w, h) = peek_dims(bytes, format);
-    check_dims(w, h).ok()?;
-    let img = image::load_from_memory_with_format(bytes, format).ok()?.to_rgba8();
+    let img = load(bytes, format).ok()?;
     Some(cut(&img, glyph_square(&img)?))
+}
+
+/// An image to choose from a list of many: as the screens draw it in `ink`, but a GIF is at rest, and only its
+/// first frame is read.
+pub fn still(bytes: &[u8], svg: bool, ink: &str) -> Result<Atlas, Error> {
+    let mut atlas = if svg {
+        match key_art_glyph(bytes, true, Some(ink)) {
+            Some(glyph) => glyph,
+            None => render_image_svg(std::str::from_utf8(bytes).map_err(|e| Error::Svg(e.to_string()))?, Some(ink))?,
+        }
+    } else {
+        let format = format_of(bytes)?;
+        let img = load(bytes, format)?;
+        match glyph_square(&img).filter(|_| format != ImageFormat::Gif) {
+            Some(square) => cut(&img, square),
+            None => still_image(&img),
+        }
+    };
+    keep_visible(&mut atlas, ink);
+    Ok(atlas)
 }
 
 /// Perceived lightness of a colour, 0 to 255.
@@ -383,7 +401,7 @@ pub fn keep_visible(atlas: &mut Atlas, ink: &str) -> bool {
 /// Decode a PNG, ICO, WebP, JPEG or GIF to [`ICON_PX`] frames. A GIF keeps every frame composed (up
 /// to [`MAX_FRAMES`], spaced at least [`MIN_FRAME_MS`] apart); anything else is one frame.
 pub fn decode(bytes: &[u8]) -> Result<Atlas, Error> {
-    let format = image::guess_format(bytes).map_err(|_| Error::Decode("not a supported image".into()))?;
+    let format = format_of(bytes)?;
     if format == ImageFormat::Gif {
         let decoder = image::codecs::gif::GifDecoder::new(Cursor::new(bytes)).map_err(|e| Error::Decode(e.to_string()))?;
         let (w, h) = image::ImageDecoder::dimensions(&decoder);
@@ -405,10 +423,18 @@ pub fn decode(bytes: &[u8]) -> Result<Atlas, Error> {
         }
         return Ok(retime(frames, delays));
     }
+    Ok(still_image(&load(bytes, format)?))
+}
+
+fn format_of(bytes: &[u8]) -> Result<ImageFormat, Error> {
+    image::guess_format(bytes).map_err(|_| Error::Decode("not a supported image".into()))
+}
+
+/// The image, or the first frame of one that moves.
+fn load(bytes: &[u8], format: ImageFormat) -> Result<RgbaImage, Error> {
     let (w, h) = peek_dims(bytes, format);
     check_dims(w, h)?;
-    let img = image::load_from_memory_with_format(bytes, format).map_err(|e| Error::Decode(e.to_string()))?.to_rgba8();
-    Ok(still_image(&img))
+    Ok(image::load_from_memory_with_format(bytes, format).map_err(|e| Error::Decode(e.to_string()))?.to_rgba8())
 }
 
 fn peek_dims(bytes: &[u8], format: ImageFormat) -> (u32, u32) {

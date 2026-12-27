@@ -139,8 +139,13 @@ pub enum Request {
     /// The picture behind an icon ([`IconImage`]): `~/<id>` for one that [`Request::ResolveIcons`] named, else
     /// an icon value. `ink` (`#rrggbb`) recolours it for the screen it is on.
     GetIconImage { icon: String, ink: Option<String> },
-    /// Every icon one can pick, as JSON text.
+    /// Small pictures of icons that are files, to choose from: PNG as base64, in the same order. An animated one is
+    /// at rest, and one that can't be drawn is null. `ink`: as in [`Request::GetIconImage`].
+    GetIconThumbnails { icons: Vec<String>, ink: String },
+    /// Every icon one can pick, as JSON text, and the `recent` ones ([`Request::RememberIcon`]).
     ListIcons {},
+    /// The user has picked this icon.
+    RememberIcon { icon: String },
     ListIconPacks {},
     /// Answers the pack's id.
     InstallIconPack { path: PathBuf },

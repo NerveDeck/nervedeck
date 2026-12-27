@@ -19,6 +19,7 @@ use crate::profiles::{lines, Line};
 
 mod add;
 mod inspector;
+mod picker;
 
 /// The engine's own layouts and one with keys, a display strip and dials.
 fn layouts() -> Vec<ProfileType> {
@@ -107,6 +108,9 @@ struct Fake {
     /// The plugin isn't set up yet.
     needs_setup: bool,
 }
+
+/// A PNG with one pixel.
+const DOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 /// What an installed app is started by on this system.
 fn app_file(name: &str) -> String {
@@ -209,7 +213,13 @@ impl Fake {
                 self.views.remove(&client);
                 Value::Null
             }
-            Request::GetIconImage { .. } => json!({ "mime": "image/png", "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "forever": true }),
+            Request::GetIconImage { .. } => json!({ "mime": "image/png", "base64": DOT, "forever": true }),
+            Request::ListIcons {} => {
+                let pack = json!({ "id": "lava", "name": "Lava", "icons": [{ "value": "packs/lava/icons/fire.gif", "name": "Fire", "tags": [], "animated": true }] });
+                json!(json!({ "lucide": [], "recent": ["mic"], "imports": [{ "value": "imports/logo.png", "animated": false }], "packs": [pack] }).to_string())
+            }
+            Request::GetIconThumbnails { icons, .. } => json!(vec![DOT; icons.len()]),
+            Request::RememberIcon { .. } => Value::Null,
             other => return Err(format!("not in this test: {other:?}")),
         })
     }

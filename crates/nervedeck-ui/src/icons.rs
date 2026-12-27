@@ -73,7 +73,7 @@ pub fn ink(cx: &App) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-fn decode(image: &IconImage) -> Result<Image, String> {
+pub fn decode(image: &IconImage) -> Result<Image, String> {
     let format = match image.mime.as_str() {
         "image/x-icon" => ImageFormat::Ico,
         mime => ImageFormat::from_mime_type(mime).ok_or_else(|| format!("{mime} is no picture"))?,

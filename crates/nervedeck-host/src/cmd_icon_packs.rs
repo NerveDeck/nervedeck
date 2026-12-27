@@ -417,6 +417,15 @@ mod tests {
         assert_eq!((masters(), map().as_object().map_or(0, |m| m.len())), (0, 0), "installing processes nothing");
 
         let value = format!("packs/{id}/icons/gift.png");
+        // To choose from them, small ones are drawn and nothing is kept.
+        let drawn = crate::cmd_icons::get_icon_thumbnails(&[value.clone(), "imports/none.png".into(), "../x.png".into()], "#ffffff");
+        assert_eq!((drawn.iter().map(Option::is_some).collect::<Vec<_>>(), masters()), (vec![true, false, false], 0));
+        for icon in ["mic", &value, "imports/none.png", "mic"] {
+            crate::cmd_icons::remember_icon(icon.into()).unwrap();
+        }
+        let listed: Value = serde_json::from_str(&crate::cmd_icons::list_icons().unwrap()).unwrap();
+        assert_eq!(listed["recent"], json!(["mic", value]), "the last one first, once, and only what is there");
+
         assert!(crate::icon_assets::describe(&value, "#ffffff", 64).is_some());
         assert!(map().get(&value).is_some(), "a used icon is mapped");
         assert_eq!(masters(), 1);
