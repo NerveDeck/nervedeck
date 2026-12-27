@@ -8,6 +8,7 @@ use crate::form::{line, row, Choice, Control, Row};
 use crate::inspector::Known;
 use crate::profiles::MISSING;
 use crate::rules;
+use crate::shortcut;
 
 pub fn rows(profile: &Value, known: &Known) -> Vec<Row> {
     let tags = deck::clean_tags(&profile["tags"]);
@@ -25,7 +26,12 @@ pub fn rows(profile: &Value, known: &Known) -> Vec<Row> {
         let hint = "Assistants connected over MCP can see this profile and run what is in it.";
         rows.push(Row { hint: hint.into(), ..row("assistant", "AI assistants", Control::Switch, json!(profile["assistant"] == true)) });
     }
-    rows.extend(rules::rows(&profile["auto_open"], deck::profile_type(profile) == RADIAL_TYPE, known));
+    let menu = deck::profile_type(profile) == RADIAL_TYPE;
+    if menu {
+        let taken = shortcut::taken(profile, &known.profiles, &known.menus);
+        rows.extend(shortcut::rows(&profile["keybind"], taken, "Opens the menu with this profile, whichever app is in front."));
+    }
+    rows.extend(rules::rows(&profile["auto_open"], menu, known));
     rows
 }
 
@@ -33,6 +39,9 @@ pub fn rows(profile: &Value, known: &Known) -> Vec<Row> {
 pub fn put(profile: &mut Value, key: &str, value: Value, known: &Known) {
     if let Some(key) = key.strip_prefix("auto_open.") {
         return rules::put(&mut profile["auto_open"], key, value, known);
+    }
+    if let Some(key) = key.strip_prefix("keybind") {
+        return shortcut::put(&mut profile["keybind"], key.trim_start_matches('.'), value);
     }
     match key {
         "icon" | "name" | "type" | "show_labels" | "tags" | "assistant" => profile[key] = value,

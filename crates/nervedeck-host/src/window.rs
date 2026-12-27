@@ -167,6 +167,8 @@ fn gone(host: &Host, id: u32, understood: bool) {
     };
     nervedeck_os::window::include_pid(id);
     crate::deck_views::close_editors(host);
+    // Nobody waits for a shortcut any more, and the keys belong to the other apps again.
+    crate::menu::next_recording(host);
     let Some(mut open) = open else { return };
     if !understood {
         let _ = open.process.kill();

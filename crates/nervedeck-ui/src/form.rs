@@ -17,14 +17,17 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, IndexPath, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use nervedeck_api::Request;
 use nervedeck_core::deck;
 use serde_json::{json, Value};
 
 pub use self::names::{installed, name_of};
 use self::names::Names;
 use crate::combo::{caps, combo};
+use crate::engine::ask;
 use crate::icons::icon;
 use crate::picker;
+use crate::shortcut;
 use crate::tile::lucide;
 
 /// So many are found without a search.
@@ -100,6 +103,8 @@ pub enum Control {
     Switch,
     /// A key combination: `ctrl shift s`.
     Shortcut,
+    /// Keys, buttons and what devices have, pressed in whatever app is in front ([`shortcut`]), or null.
+    Binding,
     /// An icon, or null. It is next to the field after it.
     Icon,
     /// An installed app, as the engine lists it, or `{ label, value }` with what was typed.
@@ -208,6 +213,9 @@ struct Recording {
     key: String,
     /// The last thing pressed is nothing the engine can press.
     refused: bool,
+    /// Waits for what the engine hears, when it is the one that records. An answer that comes after the recording
+    /// is over reaches nobody.
+    engine: Option<Task<()>>,
     _keys: Subscription,
 }
 
@@ -216,15 +224,17 @@ pub struct Form {
     of: String,
     fields: Vec<Field>,
     recording: Option<Recording>,
+    /// The field that can't be recorded, and why.
+    trouble: Option<(String, SharedString)>,
 }
 
 impl EventEmitter<Edited> for Form {}
 
 impl Form {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // The keys go to another window then.
-        cx.observe_window_activation(window, |this, _, cx| this.stop_recording(cx)).detach();
-        Self { of: String::new(), fields: Vec::new(), recording: None }
+        // The keys go to another window then, which is all the same to the engine.
+        cx.observe_window_activation(window, |this, _, cx| if this.records_here() { this.stop_recording(cx) }).detach();
+        Self { of: String::new(), fields: Vec::new(), recording: None, trouble: None }
     }
 
     /// Show these fields. A field that was there keeps its cursor and what is being typed, unless its value was
@@ -233,11 +243,16 @@ impl Form {
         if of != self.of {
             self.of = of.to_owned();
             self.fields.clear();
-            self.recording = None;
+            self.rest(cx);
         } else if self.fields.iter().map(|field| &field.row).eq(&rows) {
             return;
         }
         let mut before = std::mem::take(&mut self.fields);
+        // What was wrong with a field is old news when it has another value.
+        self.trouble.take_if(|(key, _)| {
+            let is = |row: &&Row| row.key == *key;
+            before.iter().map(|field| &field.row).find(is).map(|row| &row.value) != rows.iter().find(is).map(|row| &row.value)
+        });
         for row in rows {
             let same = |field: &Field| field.row.key == row.key && std::mem::discriminant(&field.row.control) == std::mem::discriminant(&row.control);
             let field = match before.iter().position(same) {
@@ -250,7 +265,16 @@ impl Form {
             };
             self.fields.push(field);
         }
+        if self.recording.as_ref().is_some_and(|recording| self.fields.iter().all(|field| field.row.key != recording.key)) {
+            self.stop_recording(cx);
+        }
         cx.notify();
+    }
+
+    /// Nothing more is entered here for now.
+    pub fn rest(&mut self, cx: &mut Context<Self>) {
+        self.stop_recording(cx);
+        self.trouble = None;
     }
 
     fn field(&self, row: Row, window: &mut Window, cx: &mut Context<Self>) -> Field {
@@ -326,7 +350,7 @@ impl Form {
                 });
                 (State::Several(several), vec![heard])
             }
-            Control::Segments { .. } | Control::Switch | Control::Shortcut | Control::Icon | Control::Note | Control::Heading | Control::Press { .. } => (State::Nothing, Vec::new()),
+            Control::Segments { .. } | Control::Switch | Control::Shortcut | Control::Binding | Control::Icon | Control::Note | Control::Heading | Control::Press { .. } => (State::Nothing, Vec::new()),
         };
         Field { row, state, _heard: heard }
     }
@@ -436,19 +460,48 @@ impl Form {
     /// waited for.
     fn record(&mut self, key: &str, cx: &mut Context<Self>) {
         cx.notify();
-        if self.recording.take().is_some_and(|recording| recording.key == key) {
-            return;
-        }
+        self.trouble = None;
+        let same = self.recording.as_ref().is_some_and(|recording| recording.key == key);
+        self.stop_recording(cx);
+        let Some(field) = self.fields.iter().find(|field| field.row.key == key).filter(|_| !same) else { return };
+        let engine = (field.row.control == Control::Binding).then(|| Self::listen(cx));
         let this = cx.weak_entity();
         let keys = cx.intercept_keystrokes(move |event, _, cx| {
             cx.stop_propagation();
             drop(this.update(cx, |this, cx| this.recorded(&event.keystroke, cx)));
         });
-        self.recording = Some(Recording { key: key.to_owned(), refused: false, _keys: keys });
+        self.recording = Some(Recording { key: key.to_owned(), refused: false, engine, _keys: keys });
+    }
+
+    /// Have the engine record: it hears every key, and what no window hears.
+    fn listen(cx: &mut Context<Self>) -> Task<()> {
+        let heard = ask::<Option<Value>>(Request::CaptureBinding {}, cx);
+        cx.spawn(async move |this, cx| {
+            let heard = heard.await;
+            let end = |this: &mut Self, cx: &mut Context<Self>| {
+                let Some(Recording { key, .. }) = this.recording.take() else { return };
+                match heard {
+                    Ok(Some(heard)) => {
+                        let now = this.fields.iter().find(|field| field.row.key == key).map(|field| shortcut::with(&field.row.value, heard));
+                        now.into_iter().for_each(|now| this.set(&key, now, false, cx));
+                    }
+                    Ok(None) => {}
+                    Err(e) => this.trouble = Some((key, e.into())),
+                }
+                cx.notify();
+            };
+            drop(this.update(cx, end));
+        })
+    }
+
+    /// Whether this window hears the keys that are recorded.
+    fn records_here(&self) -> bool {
+        self.recording.as_ref().is_some_and(|recording| recording.engine.is_none())
     }
 
     fn recorded(&mut self, pressed: &Keystroke, cx: &mut Context<Self>) {
-        let Some(recording) = &mut self.recording else { return };
+        // The engine hears it itself.
+        let Some(recording) = self.recording.as_mut().filter(|recording| recording.engine.is_none()) else { return };
         match combo(pressed) {
             Some(combo) => {
                 let key = std::mem::take(&mut recording.key);
@@ -461,16 +514,27 @@ impl Form {
     }
 
     fn stop_recording(&mut self, cx: &mut Context<Self>) {
-        if self.recording.take().is_some() {
+        if let Some(recording) = self.recording.take() {
+            if recording.engine.is_some() {
+                drop(ask::<()>(Request::CancelCaptureBinding {}, cx));
+            }
             cx.notify();
         }
     }
 
-    fn row(&self, field: &Field, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&self, field: &Field, cx: &mut Context<Self>) -> AnyElement {
         let Row { key, label, value, hint, wrong, .. } = &field.row;
         let id = ElementId::from(SharedString::from(key));
         let muted = cx.theme().muted_foreground;
-        let hint = (!hint.is_empty()).then(|| div().text_xs().text_color(if *wrong { cx.theme().danger } else { muted }).child(hint.clone()));
+        let trouble = self.trouble.as_ref().filter(|(of, _)| of == key).map(|(_, why)| why);
+        let (hint, wrong) = match &self.recording {
+            Some(Recording { key: of, engine: Some(_), .. }) if of == key => (&SharedString::from("Press them together, then let go. Esc cancels."), &false),
+            _ => trouble.map_or((hint, wrong), |why| (why, &true)),
+        };
+        let hint = (!hint.is_empty()).then(|| {
+            let line = div().id(SharedString::from(format!("{key}.hint"))).role(Role::Label).aria_label(hint.clone());
+            line.text_xs().text_color(if *wrong { cx.theme().danger } else { muted }).child(hint.clone()).test_support()
+        });
         let control = match (&field.row.control, &field.state) {
             (Control::Text { offers, .. }, State::Text(input)) => {
                 let input = Input::new(input).id(id).aria_label(label.clone());
@@ -517,7 +581,8 @@ impl Form {
                 let more = Input::new(input).id(id).aria_label(label.clone()).list(list);
                 v_flex().gap_2().when(!chips.is_empty(), |tags| tags.child(h_flex().flex_wrap().gap_1().children(chips))).child(more).into_any_element()
             }
-            (Control::Shortcut, _) => self.shortcut(&field.row, id, window, cx),
+            (Control::Shortcut, _) => self.shortcut(&field.row, id, caps(&text_of(&field.row)), cx),
+            (Control::Binding, _) => self.shortcut(&field.row, id, shortcut::caps(value), cx),
             (Control::Icon, _) => {
                 let (of, now) = (key.clone(), value.as_str());
                 let picture = icon(now, "plus", px(20.), cx);
@@ -556,17 +621,18 @@ impl Form {
         chip.child(div().min_w_0().truncate().child(tag.to_owned())).child(remove)
     }
 
-    fn shortcut(&self, row: &Row, id: ElementId, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn shortcut(&self, row: &Row, id: ElementId, caps: Vec<String>, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let recording = self.recording.as_ref().filter(|recording| recording.key == row.key);
-        let keys = text_of(&row);
+        // A click with a key held can be the shortcut then, or part of it.
+        let everywhere = recording.is_some_and(|recording| recording.engine.is_some());
         let says = match recording {
             Some(Recording { refused: true, .. }) => "NerveDeck can't press that one",
             Some(_) => "Press the shortcut…",
-            None if keys.is_empty() => "Click to record a shortcut",
+            None if caps.is_empty() => "Click to record a shortcut",
             None => "",
         };
-        let caps = if says.is_empty() { caps(&keys) } else { Vec::new() };
+        let caps = if says.is_empty() { caps } else { Vec::new() };
         let spoken = if says.is_empty() { format!("{}: {}", row.label, caps.join(" ")) } else { format!("{}: {says}", row.label) };
         let of = row.key.clone();
         let button = Button::new(id)
@@ -575,10 +641,18 @@ impl Form {
             .accessibility_label(spoken)
             .when(recording.is_some(), |button| button.border_color(theme.ring))
             .child(h_flex().w_full().gap_1().children(caps.into_iter().map(Kbd::label)).when(!says.is_empty(), |line| line.text_color(theme.muted_foreground).font_normal().child(says)))
-            .on_click(cx.listener(move |this, _, _, cx| this.record(&of, cx)));
+            .on_click(cx.listener(move |this, click: &ClickEvent, _, cx| {
+                if !(everywhere && click.modifiers().modified()) {
+                    this.record(&of, cx);
+                }
+            }));
         // A click on the button itself ends it too.
         let button = div().child(button);
-        button.when(recording.is_some(), |button| button.on_mouse_down_out(cx.listener(|this, _, _, cx| this.stop_recording(cx)))).into_any_element()
+        button.when(recording.is_some(), |button| button.on_mouse_down_out(cx.listener(move |this, down: &MouseDownEvent, _, cx| {
+            if !everywhere || (down.button == MouseButton::Left && !down.modifiers.modified()) {
+                this.stop_recording(cx);
+            }
+        }))).into_any_element()
     }
 }
 
@@ -652,22 +726,22 @@ impl State {
 }
 
 impl Render for Form {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut rows: Vec<Div> = Vec::new();
         let mut fields = self.fields.iter().peekable();
         while let Some(field) = fields.next() {
-            let row = self.row(field, window, cx);
+            let row = self.row(field, cx);
             let place = div().w_full().map(|place| match field.row.place {
                 _ if rows.is_empty() => place,
                 Place::Under => place.pt_1(),
                 Place::Named | Place::Quiet => place.pt_4(),
             });
             if field.row.control == Control::Icon {
-                let next = fields.next().map(|next| self.row(next, window, cx));
+                let next = fields.next().map(|next| self.row(next, cx));
                 rows.push(place.child(h_flex().items_end().gap_2().child(row).children(next.map(|next| div().flex_1().min_w_0().child(next)))));
                 continue;
             }
-            let beside = field.row.half.then(|| fields.next_if(|next| next.row.half)).flatten().map(|next| self.row(next, window, cx));
+            let beside = field.row.half.then(|| fields.next_if(|next| next.row.half)).flatten().map(|next| self.row(next, cx));
             rows.push(place.child(match beside {
                 Some(beside) => h_flex().gap_3().child(div().flex_1().min_w_0().child(row)).child(div().flex_1().min_w_0().child(beside)).into_any_element(),
                 None => row,

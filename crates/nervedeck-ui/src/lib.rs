@@ -30,6 +30,7 @@ mod picker;
 mod pictures;
 mod profiles;
 mod rules;
+mod shortcut;
 mod tile;
 #[cfg(test)]
 mod tests;

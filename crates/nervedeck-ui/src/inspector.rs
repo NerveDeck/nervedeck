@@ -22,6 +22,7 @@ use crate::engine::ask;
 use crate::form::{self, line, row, started_by, Choice, Control, Edited, Form, Row};
 use crate::icons::icon;
 use crate::rules::Signal;
+use crate::shortcut::{self, Menu};
 use crate::tile::{chip, lucide};
 
 const WIDTH: Pixels = px(300.);
@@ -45,6 +46,8 @@ pub struct Known {
     pub signals: Option<Vec<Signal>>,
     /// The apps with a window that is open now, by what a rule compares.
     pub open_apps: Vec<Choice>,
+    /// The menus with a shortcut of their own.
+    pub menus: Vec<Menu>,
 }
 
 /// What the settings that are shown are of.
@@ -128,14 +131,20 @@ impl Inspector {
         self.learn(|known| known.assistants = assistants, window, cx);
     }
 
-    /// What rules can be about may be something else now.
+    /// What rules can be about may be something else now, and which shortcuts are taken.
     pub fn look_around(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.of, Some(Of::Profile(_))) {
             return;
         }
         let (signals, open) = (ask::<Vec<Signal>>(Request::ListSignals {}, cx), ask::<Vec<OpenApp>>(Request::ListOpenApps {}, cx));
-        let installed = form::installed(cx);
+        let (devices, installed) = (ask::<Value>(Request::ListPluginDevices {}, cx), form::installed(cx));
         cx.spawn_in(window, async move |this, cx| {
+            let menus = devices.await.inspect_err(|e| log::warn!("The menus aren't known: {e}")).map(|devices| shortcut::menus(&devices)).unwrap_or_default();
+            this.update_in(cx, |this, window, cx| {
+                if this.known.menus != menus {
+                    this.learn(|known| known.menus = menus, window, cx);
+                }
+            })?;
             // One by one: to list the windows may take a while.
             let signals = signals.await.inspect_err(|e| log::warn!("The signals aren't known: {e}")).unwrap_or_default();
             this.update_in(cx, |this, window, cx| {
@@ -195,6 +204,10 @@ impl Inspector {
             self.scroll.set_offset(Point::default());
         }
         let Some((of, rows, (step, step_rows))) = selected else {
+            // Nobody sees them any more.
+            for form in [&self.form, &self.step] {
+                form.update(cx, Form::rest);
+            }
             if let Some(kinds) = self.canvas.read(cx).offers() {
                 let actions = self.known.actions.clone();
                 self.add.update(cx, |add, cx| add.offer(kinds, &actions, window, cx));

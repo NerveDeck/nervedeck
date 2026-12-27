@@ -21,6 +21,7 @@ mod about;
 mod add;
 mod inspector;
 mod picker;
+mod shortcut;
 
 /// The engine's own layouts and one with keys, a display strip and dials.
 fn layouts() -> Vec<ProfileType> {
@@ -113,6 +114,8 @@ struct Fake {
     no_lava: bool,
     /// The plugin that knows which files are selected isn't running.
     no_files: bool,
+    /// The recordings of a shortcut that were begun and aren't answered yet, oldest first.
+    listening: Vec<Then>,
 }
 
 /// A PNG with one pixel.
@@ -225,6 +228,8 @@ impl Fake {
                 let files = json!({ "id": "files.kind", "label": "File type", "kind": "enum", "options": kinds, "owner": "files", "owner_name": "Files", "value": ["png"], "has_value": true });
                 if self.no_files { json!([state]) } else { json!([state, files]) }
             }
+            Request::ListPluginDevices {} => json!({ "devices": [{ "id": "radial", "name": "", "label": "Radial Menu", "enabled": true, "on_demand": true, "profile_type": "radial", "keybind": { "inputs": ["k:17", "k:18", "k:32"] } }] }),
+            Request::CancelCaptureBinding {} => Value::Null,
             Request::ListOpenApps {} => json!([{ "id": "org.studio", "name": "Studio" }, { "id": "code", "name": "code" }]),
             Request::GetIconImage { .. } => json!({ "mime": "image/png", "base64": DOT, "forever": true }),
             Request::ListIcons {} => {
@@ -268,6 +273,9 @@ fn window(cx: &mut TestAppContext, settings: Value, profiles: Vec<Value>) -> Ope
         crate::engine::connect(cx, move |request, then| {
             let mut engine = fake.borrow_mut();
             engine.asked.push(request.clone());
+            if request == (Request::CaptureBinding {}) {
+                return engine.listening.push(then);
+            }
             let outcome = engine.answer(request);
             if engine.hold {
                 return engine.held.push((then, outcome));

@@ -160,6 +160,7 @@ impl Profiles {
             icon: ahead["icon"].as_str().map(str::to_owned),
             layout: deck::profile_type(ahead).to_owned(),
             tags: deck::clean_tags(&ahead["tags"]),
+            keybind: Some(ahead["keybind"].clone()).filter(|keybind| !keybind.is_null()),
             ..profile.clone()
         }
     }

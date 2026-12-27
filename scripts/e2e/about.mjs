@@ -5,6 +5,7 @@ import { filled, profiles } from "./canvas.mjs";
 const ENTER = "key 28", TAB = "key 15", ESC = "key 1", DOWN = "key 108", UNDO = "key ctrl+44", ABC = "key 30 key 48 key 46";
 const STATE = "key 31 key 20 key 30 key 20 key 18", RAD = "key 19 key 30 key 32", AWAY = "move 120 700";
 const ABOUT = "940 178", NAME = "1120 257", LAYOUT = "1120 332", TAGS = "1120 445";
+const KEYS = "1105 563", NO_KEYS = "1241 563", HOLD = "1154 637";
 
 /// The profiles of the canvas, one of them with a tag, where assistants can connect.
 function setup(appearance) {
@@ -84,6 +85,38 @@ export const about_light = {
     await t.shows("next", red);
   },
 };
+
+/// The shortcut of a profile. Nothing can be recorded here: there is no keyboard the engine could read.
+const shortcut = (appearance) => ({
+  env: { NERVEDECK_WINDOW: "gpui" },
+  mouse: true,
+  setup({ write, settings, ...rest }) {
+    settings({ appearance, controlApi: { enabled: false } });
+    // The menu's own, in another order.
+    const keybind = { device: "hid", inputs: ["k:18", "k:17", "k:32"], label: "Alt + Ctrl + Space", mode: "toggle" };
+    const late = { id: "late", name: "Late", icon: "moon", type: "radial", show_labels: true, slices: [], keybind };
+    profiles({ write: (name, what) => write(name, name === "deck_profiles.json" ? [...what, late] : what), ...rest });
+  },
+  async steps(t) {
+    const saved = (what, test) => t.until(what, () => { try { return test(t.json("deck_profiles.json")[4].keybind); } catch { return false; } });
+    t.open();
+    t.poke(AWAY);
+    await t.shows("first", red);
+    t.poke(`click 120 380 ${AWAY} click ${ABOUT} ${AWAY} wait 500`);
+    await t.shows("taken", any);
+    t.poke(`click ${HOLD} ${AWAY} wait 300`);
+    await saved("how it opens", (keybind) => keybind.mode === "hold" && keybind.inputs.length === 3);
+    t.poke(`click ${KEYS} ${AWAY} wait 500`);
+    await t.shows("refused", any);
+    t.poke(`click ${NO_KEYS} ${AWAY} wait 300`);
+    await saved("no shortcut", (keybind) => !keybind);
+    await t.shows("none", any);
+    assert.ok(!/ERROR nervedeck/.test(t.log()), "something went wrong");
+  },
+});
+
+export const about_shortcut = shortcut("dark");
+export const about_shortcut_light = shortcut("light");
 
 export const about_rules = {
   env: { NERVEDECK_WINDOW: "gpui" },

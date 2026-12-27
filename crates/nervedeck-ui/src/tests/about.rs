@@ -242,6 +242,27 @@ fn a_rule_is_built_one_condition_after_the_other(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_page_is_as_long_as_what_is_in_it(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    open.click("about", cx);
+    for _ in 0..6 {
+        open.click("auto_open.add", cx);
+    }
+    let top = |cx: &mut TestAppContext| open.doing(cx, |window, _| window.find("name").bounds().top());
+    let turn = |lines: f32, cx: &mut TestAppContext| {
+        let at = open.doing(cx, |window, _| window.find("settings-of").bounds().center().x);
+        let event = gpui_kit::ScrollEvent { position: gpui_kit::point(at, gpui_kit::px(300.)), delta: gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., lines)), ..Default::default() };
+        gpui_kit::VisualTestContext::from_window(open.window, cx).simulate_event(event);
+        top(cx)
+    };
+    let end = top(cx);
+    let up = turn(100., cx);
+    assert!(up > end, "the last condition was in view");
+    assert!(turn(-1., cx) < up, "the wheel turns the page");
+    assert_eq!(turn(-100., cx), end);
+}
+
+#[gpui_kit::test]
 fn a_rule_about_a_plugin_that_is_gone_is_kept(cx: &mut TestAppContext) {
     let mut all = profiles();
     let rule = json!({ "combine": "any", "conditions": [{ "kind": "signal", "signal": "files.kind", "value": ["png", "old"] }, { "kind": "title", "value": "x" }] });

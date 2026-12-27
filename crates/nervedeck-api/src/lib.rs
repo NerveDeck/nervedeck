@@ -240,6 +240,8 @@ pub struct ProfileEntry {
     #[serde(rename = "type")]
     pub layout: String,
     pub tags: Vec<String>,
+    /// The shortcut that opens a menu with it.
+    pub keybind: Option<Value>,
 }
 
 /// An app with an open window: what rules know it by, and its name.
