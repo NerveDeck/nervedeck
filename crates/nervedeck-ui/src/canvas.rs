@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{v_flex, ActiveTheme as _, StyledExt as _, Theme, WindowExt as _};
+use gpui_kit::component::{v_flex, ActiveTheme as _, StyledExt as _, Theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::{IconImage, Request};
@@ -26,6 +26,7 @@ use crate::tile;
 
 pub mod edit;
 use crate::add::New;
+use crate::notices;
 use edit::{Dragged, Enter, Ghost};
 
 /// Room around the controls.
@@ -164,7 +165,7 @@ impl Canvas {
             this.update_in(cx, |this, window, cx| match answer {
                 Ok(view) if client == this.client => this.take(view, window, cx),
                 Ok(_) => {}
-                Err(e) => window.push_notification((NotificationType::Error, SharedString::from(e)), cx),
+                Err(e) => notices::tell(NotificationType::Error, SharedString::from(e), window, cx),
             })
         })
         .detach();

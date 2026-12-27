@@ -8,7 +8,7 @@ use std::time::Duration;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _};
 use gpui_kit::*;
 use nervedeck_api::{Event, PluginForm, Request};
 use nervedeck_pi::{Choice as Offer, Field};
@@ -17,6 +17,7 @@ use serde_json::{json, Map, Value};
 use crate::engine::ask;
 use crate::form::{row, Suggest, Choice, Control, Edited, Form, Place, Row};
 use crate::tile::lucide;
+use crate::notices;
 
 /// The settings of which action, and of which placed item.
 #[derive(Debug, Clone, PartialEq)]
@@ -226,7 +227,7 @@ impl PluginSettings {
                 let Some(typed) = page.secrets.remove(name).filter(|typed| !typed.is_empty()) else { return };
                 said.push(to_plugin(json!({ "event": "setSecret", "name": name, "value": typed })));
                 page.sent_secrets += 1;
-                window.push_notification((NotificationType::Success, "Sent to the plugin, which keeps it in the system's keyring."), cx);
+                notices::tell(NotificationType::Success, "Sent to the plugin, which keeps it in the system's keyring.", window, cx);
             }
         }
         said.into_iter().for_each(|message| self.send(message, cx));
@@ -245,7 +246,7 @@ impl PluginSettings {
                 Err(e) => Err(e),
             };
             if let Err(e) = opened {
-                drop(this.update_in(cx, |_, window, cx| window.push_notification((NotificationType::Error, SharedString::from(e)), cx)));
+                drop(this.update_in(cx, |_, window, cx| notices::tell(NotificationType::Error, SharedString::from(e), window, cx)));
             }
         })
         .detach();

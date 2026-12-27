@@ -7,7 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::{Asking, Gateway, Request};
@@ -18,6 +18,7 @@ use super::device::host;
 use crate::engine::ask;
 use crate::parts;
 use crate::tile::lucide;
+use crate::notices;
 
 /// The user let the phone with this id in.
 pub struct Approved(pub String);
@@ -119,7 +120,7 @@ impl Pairing {
             this.update_in(cx, |this, window, cx| {
                 if let Err(e) = done {
                     this.remote = !on;
-                    window.push_notification((NotificationType::Error, SharedString::from(e)), cx);
+                    notices::tell(NotificationType::Error, SharedString::from(e), window, cx);
                 }
                 this.look(window, cx);
             })
@@ -145,7 +146,7 @@ impl Pairing {
                     log::warn!("A phone that asked got no answer: {e}");
                     this.answered.retain(|answered| *answered != id);
                     let what = "The phone doesn't ask any more. Connect again on the phone.";
-                    window.push_notification((NotificationType::Error, SharedString::from(what)), cx);
+                    notices::tell(NotificationType::Error, SharedString::from(what), window, cx);
                     cx.notify();
                 }
             })

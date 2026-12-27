@@ -5,7 +5,7 @@ use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::Request;
@@ -15,6 +15,7 @@ use crate::engine::ask;
 use crate::legal::Legal;
 use crate::parts;
 use crate::tile::lucide;
+use crate::notices;
 
 mod about;
 mod automation;
@@ -336,5 +337,5 @@ fn rows(rows: impl IntoIterator<Item = Div>, cx: &App) -> Div {
 }
 
 fn failed(e: String, window: &mut Window, cx: &mut Context<Settings>) {
-    window.push_notification((NotificationType::Error, SharedString::from(e)), cx);
+    notices::tell(NotificationType::Error, SharedString::from(e), window, cx);
 }

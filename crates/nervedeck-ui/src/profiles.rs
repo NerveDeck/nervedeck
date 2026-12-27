@@ -5,7 +5,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _};
 use gpui_kit::*;
 use nervedeck_api::{DeckIndex, ProfileEntry, Request};
 use nervedeck_core::deck;
@@ -16,6 +16,7 @@ use crate::engine::ask;
 use crate::icons::icon;
 use crate::inspector::{DeleteProfile, Inspector};
 use crate::parts;
+use crate::notices;
 
 pub mod edit;
 use edit::{Added, Delete, MoveDown, MoveUp, NewProfile, Rename, Renaming};
@@ -101,7 +102,7 @@ impl Profiles {
                         this.take(index.profiles, window, cx);
                     }
                 }
-                Err(e) => window.push_notification((NotificationType::Error, SharedString::from(e)), cx),
+                Err(e) => notices::tell(NotificationType::Error, SharedString::from(e), window, cx),
             })
         })
         .detach();
@@ -114,7 +115,7 @@ impl Profiles {
             let catalog = catalog.await.and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()));
             cx.update(|window, cx| match catalog {
                 Ok(catalog) => inspector.update(cx, |inspector, cx| inspector.set_actions(&catalog, window, cx)),
-                Err(e) => window.push_notification((NotificationType::Error, SharedString::from(format!("The plugins can't be read: {e}"))), cx),
+                Err(e) => notices::tell(NotificationType::Error, SharedString::from(format!("The plugins can't be read: {e}")), window, cx),
             })
         })
         .detach();

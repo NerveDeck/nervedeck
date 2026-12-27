@@ -17,6 +17,7 @@ use serde_json::Value;
 use crate::engine::ask;
 use crate::tile::lucide;
 use crate::{files, icons, parts};
+use crate::notices;
 
 pub mod known;
 mod store;
@@ -637,5 +638,5 @@ fn last_lines(text: &str, count: usize) -> &str {
 }
 
 fn failed(e: String, window: &mut Window, cx: &mut Context<Plugins>) {
-    window.push_notification((NotificationType::Error, SharedString::from(e)), cx);
+    notices::tell(NotificationType::Error, SharedString::from(e), window, cx);
 }

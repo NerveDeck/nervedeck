@@ -18,6 +18,7 @@ use super::{name_of, Line, Profiles};
 use crate::canvas::edit::shortcut;
 use crate::engine::ask;
 use crate::{files, tile};
+use crate::notices;
 
 actions!(profiles, [NewProfile, Rename, Copy, MoveUp, MoveDown, Settings, Share, Delete]);
 
@@ -52,7 +53,7 @@ pub(super) struct Renaming {
 
 impl Profiles {
     fn failed(e: String, window: &mut Window, cx: &mut Context<Self>) {
-        window.push_notification((NotificationType::Error, SharedString::from(e)), cx);
+        notices::tell(NotificationType::Error, SharedString::from(e), window, cx);
     }
 
     /// Add an empty profile, with the open one's layout unless another is asked for.
@@ -79,7 +80,10 @@ impl Profiles {
             let answer: Result<Option<ImportReport>, String> = answer.await;
             this.update_in(cx, |this, window, cx| match answer {
                 Ok(Some(report)) => {
-                    window.push_notification(imported(&report), cx);
+                    let (title, more) = said_of(&report);
+                    let kind = if more.is_empty() { NotificationType::Success } else { NotificationType::Warning };
+                    let kept = [title].into_iter().chain(more).collect::<Vec<_>>().join(" ");
+                    notices::tell_as(imported(&report), kind, &kept, window, cx);
                     this.added = report.ids.into_iter().next().map(|id| Added { id, rename: false });
                     this.load(false, window, cx);
                 }
@@ -119,7 +123,7 @@ impl Profiles {
             this.update_in(cx, |_, window, cx| match answer {
                 Ok(Some(path)) => {
                     let what = if all { "All profiles are" } else { "The profile is" };
-                    window.push_notification(Notification::success(format!("{what} saved to {path}")), cx);
+                    notices::tell(NotificationType::Success, format!("{what} saved to {path}"), window, cx);
                 }
                 Ok(None) => {}
                 Err(e) => Self::failed(e, window, cx),

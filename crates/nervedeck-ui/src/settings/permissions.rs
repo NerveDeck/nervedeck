@@ -12,6 +12,7 @@ use serde::Deserialize;
 use super::{is_cancelled, row, rows};
 use crate::engine::ask;
 use crate::tile::lucide;
+use crate::notices;
 
 /// How often to look while something is missing: it is given elsewhere, and nothing says so.
 const LOOK_AGAIN: Duration = Duration::from_secs(2);
@@ -97,7 +98,7 @@ impl Permissions {
                 match answer {
                     Ok(given) => this.take(given, cx),
                     Err(e) if is_cancelled(&e) => {}
-                    Err(e) => window.push_notification((NotificationType::Error, SharedString::from(e)), cx),
+                    Err(e) => notices::tell(NotificationType::Error, SharedString::from(e), window, cx),
                 }
             })
         })

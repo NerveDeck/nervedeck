@@ -19,6 +19,7 @@ use crate::cells::{self, Change, Inside, Place, Refused};
 use crate::document::Document;
 use crate::engine::ask;
 use crate::tile;
+use crate::notices;
 
 actions!(canvas, [Enter, Cut, Copy, Paste, Duplicate, Remove, Undo, Redo]);
 
@@ -105,7 +106,7 @@ impl Canvas {
                     }
                     this.settle(window, cx);
                 }
-                Err(e) => window.push_notification((NotificationType::Error, SharedString::from(e)), cx),
+                Err(e) => notices::tell(NotificationType::Error, SharedString::from(e), window, cx),
             })
         })
         .detach();
@@ -156,7 +157,7 @@ impl Canvas {
                 let saved = answer.is_ok();
                 let failed = this.documents.get_mut(&id).is_some_and(|document| document.answer(number, answer));
                 if failed {
-                    window.push_notification((NotificationType::Error, "The last change isn't saved."), cx);
+                    notices::tell(NotificationType::Error, "The last change isn't saved.", window, cx);
                 }
                 if saved {
                     // Whatever kept another one from being saved may be over.
@@ -323,7 +324,7 @@ impl Canvas {
 
     pub fn rename(&mut self, id: &str, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(document) = self.documents.get_mut(id) else {
-            return window.push_notification((NotificationType::Error, "The profile couldn't be read, so its name can't be changed."), cx);
+            return notices::tell(NotificationType::Error, "The profile couldn't be read, so its name can't be changed.", window, cx);
         };
         if document.set(|profile| profile["name"] = name.into(), None) {
             self.save(id, window, cx);

@@ -14,6 +14,7 @@ use serde::Deserialize;
 use crate::engine::ask;
 use crate::tile::lucide;
 use crate::{files, parts};
+use crate::notices;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Level {
@@ -93,9 +94,9 @@ impl Journal {
             };
             let answer: Result<Option<String>, String> = answer.await;
             this.update_in(cx, |_, window, cx| match answer {
-                Ok(Some(path)) => window.push_notification((NotificationType::Success, SharedString::from(format!("The log is saved to {path}"))), cx),
+                Ok(Some(path)) => notices::tell(NotificationType::Success, SharedString::from(format!("The log is saved to {path}")), window, cx),
                 Ok(None) => {}
-                Err(e) => window.push_notification((NotificationType::Error, SharedString::from(e)), cx),
+                Err(e) => notices::tell(NotificationType::Error, SharedString::from(e), window, cx),
             })
         })
         .detach();
@@ -105,7 +106,7 @@ impl Journal {
         let done = ask::<()>(Request::OpenLogsFolder {}, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Err(e) = done.await else { return };
-            let _ = this.update_in(cx, |_, window, cx| window.push_notification((NotificationType::Error, SharedString::from(e)), cx));
+            let _ = this.update_in(cx, |_, window, cx| notices::tell(NotificationType::Error, SharedString::from(e), window, cx));
         })
         .detach();
     }

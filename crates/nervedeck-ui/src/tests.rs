@@ -20,6 +20,7 @@ use crate::profiles::{lines, Line};
 mod about;
 mod first_run;
 mod goto;
+mod notices;
 mod add;
 mod devices;
 mod inspector;
@@ -150,6 +151,8 @@ struct Fake {
     terms: Value,
     /// The plugin's settings page as the engine reads it (`OpenPluginForm`). Null: it can't be opened.
     form: Value,
+    /// The notices that are kept, as text. Empty: none.
+    notices: String,
 }
 
 /// A PNG with one pixel.
@@ -416,6 +419,11 @@ impl Fake {
             }
             Request::GetIconThumbnails { icons, .. } => json!(vec![DOT; icons.len()]),
             Request::RememberIcon { .. } => Value::Null,
+            Request::LoadNotifications {} => json!(if self.notices.is_empty() { "[]" } else { &self.notices }),
+            Request::SaveNotifications { text } => {
+                self.notices = text;
+                Value::Null
+            }
             other => return Err(format!("not in this test: {other:?}")),
         })
     }
@@ -454,7 +462,10 @@ fn with(cx: &mut TestAppContext, settings: Value, mut fake: Fake) -> Opened {
         let fake = fake.clone();
         crate::engine::connect(cx, move |request, then| {
             let mut engine = fake.borrow_mut();
-            engine.asked.push(request.clone());
+            // The notices that are kept are their own tests' business.
+            if !matches!(request, Request::LoadNotifications {} | Request::SaveNotifications { .. }) {
+                engine.asked.push(request.clone());
+            }
             if request == (Request::CaptureBinding {}) {
                 return engine.listening.push(then);
             }

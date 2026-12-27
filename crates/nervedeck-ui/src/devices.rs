@@ -17,6 +17,7 @@ use crate::form::{Edited, Form};
 use crate::profiles::Profiles;
 use crate::tile::lucide;
 use crate::{files, icons, parts, shortcut};
+use crate::notices;
 
 mod device;
 mod pairing;
@@ -172,7 +173,8 @@ impl Devices {
             let says = Notification::new().id1::<Asks>(SharedString::from(&asking.id)).with_type(NotificationType::Info);
             let says = says.title(format!("{} wants to connect", pairing::name_of(asking)));
             let says = says.when_some(asking.code.as_deref(), |says, code| says.message(format!("It shows the code {}.", pairing::spaced(code))));
-            window.push_notification(says.action(review), cx);
+            let kept = format!("{} wants to connect", pairing::name_of(asking));
+            notices::tell_as(says.action(review), NotificationType::Info, &kept, window, cx);
         }
     }
 
@@ -565,7 +567,7 @@ impl Render for Devices {
 }
 
 fn failed(e: String, window: &mut Window, cx: &mut Context<Devices>) {
-    window.push_notification((NotificationType::Error, SharedString::from(e)), cx);
+    notices::tell(NotificationType::Error, SharedString::from(e), window, cx);
 }
 
 fn element_id(id: &Id) -> SharedString {

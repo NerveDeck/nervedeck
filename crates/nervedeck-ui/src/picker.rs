@@ -24,6 +24,7 @@ use url::Url;
 
 use crate::engine::ask;
 use crate::{files, icons, pictures, tile};
+use crate::notices;
 
 /// How many tiles are in a row, and how large each is.
 const ACROSS: usize = 10;
@@ -480,7 +481,7 @@ impl Picker {
                     }
                     cx.notify();
                 }),
-                (None, Err(e)) => window.push_notification((NotificationType::Error, e), cx),
+                (None, Err(e)) => notices::tell(NotificationType::Error, e, window, cx),
                 (None, Ok(_)) => {}
             })
         })

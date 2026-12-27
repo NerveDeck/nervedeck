@@ -8,7 +8,7 @@ use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::{Event, Phones, Request};
@@ -20,6 +20,7 @@ use crate::legal::Legal;
 use crate::profiles::Profiles;
 use crate::settings::Permissions;
 use crate::tile::lucide;
+use crate::notices;
 
 mod menu;
 use menu::Menu;
@@ -495,7 +496,7 @@ fn welcome(cx: &App) -> impl IntoElement {
 }
 
 fn failed(e: String, window: &mut Window, cx: &mut App) {
-    window.push_notification((NotificationType::Error, SharedString::from(e)), cx);
+    notices::tell(NotificationType::Error, SharedString::from(e), window, cx);
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, StyledExt as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, StyledExt as _};
 use gpui_kit::*;
 use nervedeck_api::{PluginDevice, PluginDevices, RegistryPlugin, Request};
 use serde_json::Value;
@@ -15,6 +15,7 @@ use crate::plugins::known;
 use crate::profiles::Profiles;
 use crate::shortcut;
 use crate::tile::lucide;
+use crate::notices;
 
 /// The plugin's id, in the registry and once it is installed.
 pub const RADIAL: &str = "com.nervedeck.radial";
@@ -133,7 +134,7 @@ impl Menu {
                 this.installing = false;
                 match done {
                     Ok(_) => this.installed = Some(true),
-                    Err(e) => window.push_notification((NotificationType::Error, SharedString::from(format!("The Radial Menu couldn't be added: {e}"))), cx),
+                    Err(e) => notices::tell(NotificationType::Error, SharedString::from(format!("The Radial Menu couldn't be added: {e}")), window, cx),
                 }
                 this.look_at_plugins(window, cx);
                 this.look_at_devices(window, cx);
@@ -173,7 +174,7 @@ impl Menu {
             let done = done.await;
             drop(this.update_in(cx, |this, window, cx| {
                 if let Err(e) = done {
-                    window.push_notification((NotificationType::Error, SharedString::from(e)), cx);
+                    notices::tell(NotificationType::Error, SharedString::from(e), window, cx);
                 }
                 this.look_at_devices(window, cx);
             }));

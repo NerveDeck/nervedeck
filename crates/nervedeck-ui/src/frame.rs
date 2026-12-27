@@ -4,8 +4,10 @@ use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::{Notification, NotificationType};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, IconName, Selectable as _, Sizable as _, StyledExt as _, Theme, ThemeMode, TitleBar, WindowExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::Event;
 use serde_json::Value;
@@ -20,6 +22,8 @@ use crate::profiles::edit::NewProfile;
 use crate::profiles::{self, Profiles};
 use crate::parts;
 use crate::settings::{Section, Settings};
+use crate::notices;
+use crate::tile::lucide;
 
 actions!(nervedeck, [ShowProfiles, ShowDevices, ShowPlugins, ShowSettings]);
 
@@ -42,6 +46,7 @@ pub fn init(cx: &mut App) {
     picker::init(cx);
     crate::plugins::init(cx);
     goto::init(cx);
+    notices::init(cx);
     // At the top it would be over the buttons there.
     let theme = Theme::global_mut(cx);
     theme.notification.placement = Anchor::BottomRight;
@@ -120,6 +125,7 @@ impl Frame {
             .detach();
             first_run
         });
+        notices::load(cx);
         let mut frame = Self { page: Page::Profiles, profiles, devices, plugins, settings: page, first_run, mode: None, focus: cx.focus_handle() };
         frame.settle(settings, window, cx);
         match &frame.first_run {
@@ -191,7 +197,7 @@ impl Frame {
             }
             Event::AppLog { level, message } => {
                 let kind = if level == "error" { NotificationType::Error } else { NotificationType::Warning };
-                window.push_notification((kind, SharedString::from(message)), cx);
+                notices::tell(kind, SharedString::from(message), window, cx);
             }
             Event::UpdateStatus(status) => {
                 if let Some(news) = self.settings.update(cx, |settings, cx| settings.take_update(&status, cx)) {
@@ -225,7 +231,8 @@ impl Frame {
             })
         };
         let kind = if level == "error" { NotificationType::Error } else { NotificationType::Info };
-        window.push_notification(Notification::new().id1::<Says>(key).with_type(kind).message(message).action(show), cx);
+        let kept = message.clone();
+        notices::tell_as(Notification::new().id1::<Says>(key).with_type(kind).message(message).action(show), kind, &kept, window, cx);
     }
 
     /// There is a newer NerveDeck. A second notice takes the place of the first.
@@ -242,7 +249,7 @@ impl Frame {
                 });
             })
         };
-        window.push_notification(Notification::new().id::<Update>().with_type(NotificationType::Info).message(news).action(show), cx);
+        notices::tell_as(Notification::new().id::<Update>().with_type(NotificationType::Info).message(news.clone()).action(show), NotificationType::Info, &news, window, cx);
     }
 
     /// Undo or redo, wherever the keyboard is on the page: a text field has its own.
@@ -352,6 +359,20 @@ impl Render for Frame {
             .accessibility_label("Go to…")
             .tooltip_with_action("Go to…", &GoTo, None)
             .on_click(cx.listener(|frame, _, window, cx| frame.go_to(&GoTo, window, cx)));
+        let unseen = cx.global::<notices::History>().unseen;
+        let says = match unseen {
+            0 => SharedString::from("Notifications"),
+            1 => SharedString::from("Notifications, 1 new error"),
+            n => SharedString::from(format!("Notifications, {n} new errors")),
+        };
+        let bell = Button::new("notices-button").ghost().small().icon(lucide("bell")).accessibility_label(says.clone()).tooltip(says);
+        // Seen as it opens: what comes while it is open is seen too.
+        let bell = Popover::new("notices-popover")
+            .anchor(Anchor::TopRight)
+            .trigger(bell)
+            .on_open_change(|_, _, cx| cx.global_mut::<notices::History>().unseen = 0)
+            .content(|_, _, cx| notices::list(cx));
+        let bell = div().relative().child(bell).when(unseen > 0, |bell| bell.child(div().absolute().top_0p5().right_0p5().size_2().rounded_full().bg(cx.theme().danger)));
         let page = match self.page {
             Page::Profiles => self.profiles.clone().into_any_element(),
             Page::Devices => self.devices.clone().into_any_element(),
@@ -373,7 +394,7 @@ impl Render for Frame {
             .on_action(cx.listener(|frame, _: &Redo, window, cx| frame.step(false, window, cx)))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(TitleBar::new().on_close_window(close).child(h_flex().w_full().pr_2().justify_between().child(tabs).child(h_flex().gap_1().child(go_to).child(div().relative().child(settings).children(dot)))))
+            .child(TitleBar::new().on_close_window(close).child(h_flex().w_full().pr_2().justify_between().child(tabs).child(h_flex().gap_1().child(go_to).child(bell).child(div().relative().child(settings).children(dot)))))
             .child(div().flex_1().min_h_0().child(page))
     }
 }

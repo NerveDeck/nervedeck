@@ -30,6 +30,7 @@ mod goto;
 mod icons;
 mod inspector;
 mod legal;
+mod notices;
 mod parts;
 mod picker;
 mod pictures;
