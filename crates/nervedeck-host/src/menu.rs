@@ -119,8 +119,6 @@ impl Side for AppSide {
 #[derive(Debug, Clone, PartialEq)]
 struct Armed {
     device: String,
-    /// The profile it opens; None: the one whose rule matches.
-    profile: Option<String>,
     inputs: Vec<String>,
     /// Open for as long as it is held.
     hold: bool,
@@ -182,7 +180,7 @@ pub fn start(app: &Host) {
             match event {
                 InputEvent::TriggerDown(id) => {
                     let Some(a) = keys.armed.lock().unwrap().get(id as usize).cloned() else { continue };
-                    keys.summon(&handle, Trigger { id, hold: a.hold }, &a.device, a.profile);
+                    keys.summon(&handle, Trigger { id, hold: a.hold }, &a.device, None);
                 }
                 InputEvent::TriggerUp(id) => keys.sessions.release(id),
                 InputEvent::Key { vk, down } => keys.sessions.key(vk, down),
@@ -239,23 +237,15 @@ pub fn default_profile(doc: &Value) -> Option<String> {
     deck_of(menu, doc).default_id().map(str::to_owned)
 }
 
-/// The shortcuts that open one of `devices` on the profiles of `doc`. The same keys twice: the first has
-/// them, and a device's own comes before its profiles'.
-fn shortcuts(devices: &[DeviceRecord], doc: &Value) -> Vec<Armed> {
+/// The shortcuts that open one of `devices`, one for each. A profile has none of its own: a menu picks its
+/// profile as every device does, by the rules. The same keys twice: the first has them.
+fn shortcuts(devices: &[DeviceRecord]) -> Vec<Armed> {
     let mut out: Vec<Armed> = Vec::new();
-    let mut add = |device: &DeviceRecord, profile: Option<&str>, keybind: &Value| {
-        let Some((inputs, hold)) = nervedeck_core::deck::shortcut(keybind) else { return };
+    for device in devices {
+        let Some((inputs, hold)) = device.keybind.as_ref().and_then(nervedeck_core::deck::shortcut) else { continue };
         let taken = |a: &Armed| a.inputs.len() == inputs.len() && inputs.iter().all(|i| a.inputs.contains(i));
         if !out.iter().any(taken) {
-            out.push(Armed { device: device.id.clone(), profile: profile.map(str::to_owned), inputs, hold });
-        }
-    };
-    for d in devices {
-        if let Some(own) = &d.keybind {
-            add(d, None, own);
-        }
-        for p in deck_of(d, doc).profiles() {
-            add(d, p["id"].as_str(), &p["keybind"]);
+            out.push(Armed { device: device.id.clone(), inputs, hold });
         }
     }
     out
@@ -265,7 +255,7 @@ impl Menu {
     /// Watch for the shortcuts there are now, and for nothing when there is no menu to open.
     fn apply(&self, app: &Host) {
         let devices = plugin_devices::on_demand_ready(app);
-        let now = shortcuts(&devices, &app.profiles.snapshot());
+        let now = shortcuts(&devices);
         // Held until the hooks follow, so two calls can't leave them on an older state.
         let mut armed = self.armed.lock().unwrap();
         if *armed != now {
@@ -434,33 +424,21 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn device(id: &str, keybind: Option<Value>, profiles: Option<Vec<&str>>) -> DeviceRecord {
+    fn device(id: &str, keybind: Option<Value>) -> DeviceRecord {
         serde_json::from_value(json!({
             "id": id, "plugin": "p", "device_id": id, "profile_type": "radial", "enabled": true, "keybind": keybind,
-            "deck_profiles": profiles,
         }))
         .unwrap()
     }
 
     #[test]
-    fn a_devices_shortcut_comes_first_and_the_same_keys_open_one_thing() {
-        let doc = json!({ "deck_profiles": [
-            { "id": "a", "type": "radial", "keybind": { "inputs": ["k:32", "k:17"], "mode": "hold" } },
-            { "id": "b", "type": "radial", "keybind": { "inputs": ["k:113"], "mode": "hold" } },
-            { "id": "c", "type": "radial" },
-            { "id": "phone", "type": "grid", "keybind": { "inputs": ["k:114"] } },
-        ] });
-        let own = json!({ "inputs": ["k:17", "k:32"], "mode": "toggle" });
-        let armed = shortcuts(&[device("menu", Some(own.clone()), None)], &doc);
+    fn each_menu_has_its_one_shortcut_and_the_same_keys_open_one_thing() {
+        let keys = |key: &str| Some(json!({ "inputs": [key, "k:17"], "mode": "hold" }));
+        let same = Some(json!({ "inputs": ["k:17", "k:32"], "mode": "toggle" }));
+        let armed = shortcuts(&[device("one", keys("k:32")), device("two", same), device("three", None), device("four", keys("k:113"))]);
         assert_eq!(armed, [
-            Armed { device: "menu".into(), profile: None, inputs: vec!["k:17".into(), "k:32".into()], hold: false },
-            Armed { device: "menu".into(), profile: Some("b".into()), inputs: vec!["k:113".into()], hold: true },
-        ], "a's keys are the device's, c has none, and no menu shows a phone's profile");
-
-        // Only what a device may show, and a second menu gets what is left.
-        let armed = shortcuts(&[device("one", None, Some(vec!["a"])), device("two", Some(own), None)], &doc);
-        let what: Vec<_> = armed.iter().map(|a| (a.device.as_str(), a.profile.as_deref())).collect();
-        assert_eq!(what, [("one", Some("a")), ("two", Some("b"))]);
-        assert!(shortcuts(&[], &doc).is_empty());
+            Armed { device: "one".into(), inputs: vec!["k:32".into(), "k:17".into()], hold: true },
+            Armed { device: "four".into(), inputs: vec!["k:113".into(), "k:17".into()], hold: true },
+        ]);
     }
 }

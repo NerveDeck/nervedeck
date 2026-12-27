@@ -145,7 +145,7 @@ impl Device {
         rows.push(row("name", "Name", line(instead), json!(name.unwrap_or(named))));
         if let Self::Plugin(device) = self {
             if device.on_demand {
-                let taken = shortcut::taken_from(device, &known.profiles, &known.menus);
+                let taken = shortcut::taken_from(device, &known.menus);
                 rows.extend(shortcut::rows(device.keybind.as_ref().unwrap_or(&Value::Null), taken, "Opens this menu, whichever app is in front."));
             }
         }

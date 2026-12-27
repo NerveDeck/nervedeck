@@ -122,9 +122,6 @@ impl Devices {
 
     fn take(&mut self, phones: Phones, plugins: Vec<PluginDevice>, window: &mut Window, cx: &mut Context<Self>) {
         (self.phones, self.plugins) = (phones, plugins);
-        let menus = shortcut::menus(&self.plugins);
-        let inspector = self.profiles.read(cx).inspector().clone();
-        inspector.update(cx, |inspector, cx| inspector.set_menus(menus, window, cx));
         let asking = self.phones.pending.clone();
         self.pairing.update(cx, |pairing, cx| pairing.set_asking(asking, cx));
         if let Some(new) = self.approved.take_if(|id| self.phones.approved.iter().any(|phone| phone.id == **id)) {

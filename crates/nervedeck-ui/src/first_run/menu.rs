@@ -12,7 +12,6 @@ use serde_json::Value;
 use crate::engine::ask;
 use crate::form::{Edited, Form};
 use crate::plugins::known;
-use crate::profiles::Profiles;
 use crate::shortcut;
 use crate::tile::lucide;
 use crate::notices;
@@ -21,8 +20,6 @@ use crate::notices;
 pub const RADIAL: &str = "com.nervedeck.radial";
 
 pub struct Menu {
-    /// Its menus can't have the shortcut of a profile.
-    profiles: Entity<Profiles>,
     /// It is installed. None: that isn't known yet.
     installed: Option<bool>,
     /// What the registry has of it. None: not asked yet, or on its way. Some(Ok(None)): not there for this system.
@@ -39,10 +36,10 @@ pub struct Menu {
 }
 
 impl Menu {
-    pub fn new(profiles: Entity<Profiles>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let form = cx.new(|cx| Form::new(window, cx));
         cx.subscribe_in(&form, window, Self::edited).detach();
-        Self { profiles, installed: None, offer: None, installing: false, devices: Vec::new(), form, on_screen: false, shortcut: false, asked: 0 }
+        Self { installed: None, offer: None, installing: false, devices: Vec::new(), form, on_screen: false, shortcut: false, asked: 0 }
     }
 
     pub fn is_installed(&self) -> bool {
@@ -151,8 +148,7 @@ impl Menu {
             self.form.update(cx, Form::rest);
             return;
         };
-        let (profiles, _) = self.profiles.read(cx).known(cx);
-        let taken = shortcut::taken_from(&device, &profiles, &shortcut::menus(&self.devices));
+        let taken = shortcut::taken_from(&device, &shortcut::menus(&self.devices));
         let rows = shortcut::rows(device.keybind.as_ref().unwrap_or(&Value::Null), taken, "Opens the menu, whichever app is in front.");
         self.form.update(cx, |form, cx| form.show(&device.id, rows, window, cx));
     }

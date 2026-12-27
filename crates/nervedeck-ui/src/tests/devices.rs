@@ -182,6 +182,25 @@ fn a_menu_gets_another_shortcut(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_recording_keeps_the_window_still_and_ends_with_another_click(cx: &mut TestAppContext) {
+    let open = opened(cx, Vec::new());
+    open.click("device-radial", cx);
+    open.click(SharedString::from("keybind"), cx);
+    open.press("home delete escape", cx);
+    assert_eq!(open.label_of("open-device", cx).as_deref(), Some("Radial Menu"), "the keys are the shortcut's");
+    open.click(SharedString::from("keybind"), cx);
+    assert_eq!(open.did(), [Request::CaptureBinding {}, Request::CancelCaptureBinding {}]);
+}
+
+#[gpui_kit::test]
+fn a_menus_profile_has_no_shortcut_of_its_own(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    open.click("ring", cx);
+    open.click("about", cx);
+    assert!(open.shows("name", cx) && !open.shows("keybind", cx));
+}
+
+#[gpui_kit::test]
 fn a_phone_is_let_in_and_its_page_opens(cx: &mut TestAppContext) {
     let open = opened(cx, vec![asking("new", "Galaxy", Some("123456"))]);
     assert_eq!(open.devices(cx)[0], "> Pair a phone, 1 phone wants to connect", "that comes first");

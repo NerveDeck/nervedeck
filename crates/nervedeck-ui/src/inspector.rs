@@ -23,7 +23,6 @@ use crate::icons::icon;
 use crate::parts;
 use crate::plugin_settings::{PluginSettings, Target};
 use crate::rules::Signal;
-use crate::shortcut::Menu;
 use crate::tile::{chip, lucide};
 
 /// The layouts of a dial, and what each does.
@@ -46,8 +45,6 @@ pub struct Known {
     pub signals: Option<Vec<Signal>>,
     /// The apps with a window that is open now, by what a rule compares.
     pub open_apps: Vec<Choice>,
-    /// The menus with a shortcut of their own.
-    pub menus: Vec<Menu>,
 }
 
 /// What the settings that are shown are of.
@@ -132,12 +129,6 @@ impl Inspector {
 
     pub fn set_assistants(&mut self, assistants: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.learn(|known| known.assistants = assistants, window, cx);
-    }
-
-    pub fn set_menus(&mut self, menus: Vec<Menu>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.known.menus != menus {
-            self.learn(|known| known.menus = menus, window, cx);
-        }
     }
 
     /// What rules can be about may be something else now.

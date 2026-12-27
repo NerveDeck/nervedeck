@@ -17,7 +17,6 @@ use serde_json::{json, Value};
 use crate::devices::Pairing;
 use crate::engine::ask;
 use crate::legal::Legal;
-use crate::profiles::Profiles;
 use crate::settings::Permissions;
 use crate::tile::lucide;
 use crate::notices;
@@ -153,12 +152,12 @@ pub struct FirstRun {
 impl EventEmitter<Finished> for FirstRun {}
 
 impl FirstRun {
-    pub fn new(plan: Plan, settings: &Value, profiles: Entity<Profiles>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(plan: Plan, settings: &Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let pairing = cx.new(|cx| Pairing::new(window, cx));
         let remote = settings["lanGateway"]["enabled"] != false;
         pairing.update(cx, |pairing, cx| pairing.set_remote(remote, window, cx));
         cx.subscribe_in(&pairing, window, |this, _, _: &crate::devices::Approved, window, cx| this.look_at_phones(window, cx)).detach();
-        let menu = cx.new(|cx| Menu::new(profiles, window, cx));
+        let menu = cx.new(|cx| Menu::new(window, cx));
         // Whether there is a shortcut to pick.
         cx.observe(&menu, |_, _, cx| cx.notify()).detach();
         let mut first_run = Self {

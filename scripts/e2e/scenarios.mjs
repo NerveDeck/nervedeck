@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { about, about_light, about_rules, about_shortcut, about_shortcut_light } from "./about.mjs";
+import { about, about_light, about_rules } from "./about.mjs";
 import { add } from "./add.mjs";
 import { canvas } from "./canvas.mjs";
 import { devices, devices_light, devices_pair } from "./devices.mjs";
@@ -53,7 +53,7 @@ export const scenarios = {
   ...canvas,
   list,
   inspector,
-  about, about_light, about_rules, about_shortcut, about_shortcut_light,
+  about, about_light, about_rules,
   add,
   devices, devices_light, devices_pair,
   plugins, plugins_light,

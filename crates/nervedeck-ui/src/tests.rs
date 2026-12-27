@@ -28,7 +28,6 @@ mod picker;
 mod plugin_settings;
 mod plugins;
 mod settings;
-mod shortcut;
 mod tour;
 
 /// The engine's own layouts and one with keys, a display strip and dials.

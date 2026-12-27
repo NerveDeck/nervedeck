@@ -123,7 +123,7 @@ impl Frame {
         // Someone new gets the tour once the first run is over.
         let fresh = first_run.as_ref().is_some_and(|plan| !plan.is_returning());
         let first_run = first_run.map(|plan| {
-            let first_run = cx.new(|cx| FirstRun::new(plan, settings, profiles.clone(), window, cx));
+            let first_run = cx.new(|cx| FirstRun::new(plan, settings, window, cx));
             cx.subscribe_in(&first_run, window, move |frame, _, _: &Finished, window, cx| {
                 frame.first_run = None;
                 frame.go(Page::Profiles, window, cx);
