@@ -208,6 +208,19 @@ struct PiSession {
     context: String,
     file: String,
     manifest: Manifest,
+    /// The pages that are connected now, and since when none is. A session without a page works for [`LINGER`]
+    /// more, then its address leads nowhere.
+    pages: usize,
+    idle_since: std::time::Instant,
+}
+
+/// How long a settings page's address works with no page of it open: long enough to load it, and to load it again.
+const LINGER: Duration = Duration::from_secs(180);
+
+impl PiSession {
+    fn is_live(&self) -> bool {
+        self.pages > 0 || self.idle_since.elapsed() < LINGER
+    }
 }
 
 static PI_SESSIONS: OnceLock<Mutex<HashMap<String, PiSession>>> = OnceLock::new();
@@ -291,15 +304,20 @@ pub fn settings_page(app: &Host, plugin: &str, action_id: Option<&str>, instance
         context: instance_id.map(str::to_owned).unwrap_or_else(|| "settings".into()),
         file: file.clone(),
         manifest: manifest.clone(),
+        pages: 0,
+        idle_since: std::time::Instant::now(),
     };
     let tok = {
         let mut sessions = pi_sessions().lock().unwrap();
+        sessions.retain(|_, session| session.is_live());
         let tok = sessions
             .iter()
             .find(|(_, s)| s.plugin == session.plugin && s.context == session.context && s.action_uuid == session.action_uuid)
             .map(|(t, _)| t.clone())
             .unwrap_or_else(token);
-        sessions.insert(tok.clone(), session);
+        // A page that is open stays counted.
+        let pages = sessions.get(&tok).map_or(0, |was| was.pages);
+        sessions.insert(tok.clone(), PiSession { pages, ..session });
         tok
     };
     let url = format!("http://127.0.0.1:{}/pi/{tok}/{}", port()?, file.replace('\\', "/"));
@@ -477,8 +495,14 @@ fn serve_http(mut stream: TcpStream) {
     let rest = path.strip_prefix("/pi/").map(pct_decode);
     let (Some(rest), true) = (rest, host_ok) else { return respond(&mut stream, "404 Not Found", "text/plain", b"not found") };
     let (tok, file) = rest.split_once('/').unwrap_or((&rest, ""));
-    let sessions = pi_sessions().lock().unwrap();
-    let Some(sess) = sessions.get(tok) else { return respond(&mut stream, "404 Not Found", "text/plain", b"not found") };
+    let mut sessions = pi_sessions().lock().unwrap();
+    // An address that was closed a while ago leads nowhere, even if it was copied.
+    sessions.retain(|_, session| session.is_live());
+    let Some(sess) = sessions.get_mut(tok) else { return respond(&mut stream, "404 Not Found", "text/plain", b"not found") };
+    if sess.pages == 0 {
+        sess.idle_since = std::time::Instant::now();
+    }
+    let sess = &*sess;
     let rel = Path::new(file);
     if file.is_empty() || rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
         return respond(&mut stream, "404 Not Found", "text/plain", b"not found");
@@ -550,16 +574,26 @@ fn serve(stream: TcpStream) {
 }
 
 /// A settings page's socket: its messages go to the plugin's translator, the session's to it.
-fn serve_pi(mut ws: WebSocket<TcpStream>, tok: &str) {
+fn serve_pi(ws: WebSocket<TcpStream>, tok: &str) {
     let (plugin, context, action_uuid) = {
-        let s = pi_sessions().lock().unwrap();
-        let Some(sess) = s.get(tok) else { return };
+        let mut s = pi_sessions().lock().unwrap();
+        let Some(sess) = s.get_mut(tok).filter(|sess| sess.is_live()) else { return };
+        sess.pages += 1;
         (sess.plugin.clone(), sess.context.clone(), sess.action_uuid.clone())
     };
+    serve_pi_session(ws, &plugin, context, action_uuid);
+    if let Some(sess) = pi_sessions().lock().unwrap().get_mut(tok) {
+        sess.pages = sess.pages.saturating_sub(1);
+        sess.idle_since = std::time::Instant::now();
+    }
+}
+
+/// The page's messages to the plugin's session, and the session's to it, until one of them ends.
+fn serve_pi_session(mut ws: WebSocket<TcpStream>, plugin: &str, context: String, action_uuid: String) {
     // The plugin may still be starting.
     let mut tx = None;
     for _ in 0..200 {
-        if let Some((_, t)) = ctrl().lock().unwrap().get(&plugin).cloned() {
+        if let Some((_, t)) = ctrl().lock().unwrap().get(plugin).cloned() {
             tx = Some(t);
             break;
         }
@@ -1330,7 +1364,14 @@ mod tests {
         let manifest: Manifest = serde_json::from_value(json!({"id": "oa-TOK2", "name": "X", "runtime": {}})).unwrap();
         pi_sessions().lock().unwrap().insert("PITOK".into(), PiSession {
             plugin: "oa-TOK2".into(), dir: dir.clone(), data_dir: dir.clone(), action_uuid: "x.act".into(),
-            controller: "Keypad".into(), context: "settings".into(), file: "pi.html".into(), manifest,
+            controller: "Keypad".into(), context: "settings".into(), file: "pi.html".into(), manifest: manifest.clone(),
+            pages: 0, idle_since: std::time::Instant::now(),
+        });
+        // One that nobody has opened for a while leads nowhere.
+        pi_sessions().lock().unwrap().insert("OLDTOK".into(), PiSession {
+            plugin: "oa-TOK2".into(), dir: dir.clone(), data_dir: dir.clone(), action_uuid: "x.act".into(),
+            controller: "Keypad".into(), context: "old".into(), file: "pi.html".into(), manifest,
+            pages: 0, idle_since: std::time::Instant::now() - LINGER - Duration::from_secs(1),
         });
         let get = |path: &str, host: &str| {
             let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -1344,6 +1385,8 @@ mod tests {
         assert!(get("/pi/PITOK/pi.html", "evil.example").starts_with("HTTP/1.1 404"));
         assert!(get("/pi/PITOK/../secret", &format!("127.0.0.1:{port}")).starts_with("HTTP/1.1 404"));
         assert!(get("/pi/NOPE/pi.html", &format!("127.0.0.1:{port}")).starts_with("HTTP/1.1 404"));
+        assert!(get("/pi/OLDTOK/pi.html", &format!("127.0.0.1:{port}")).starts_with("HTTP/1.1 404"), "it expired");
+        assert!(!pi_sessions().lock().unwrap().contains_key("OLDTOK"), "and is gone");
 
         // The plugin registers, then the page connects and saves global settings.
         let mut plugin = connect(port);
@@ -1362,6 +1405,13 @@ mod tests {
         }
         assert!(seen.iter().any(|v| v["payload"]["settings"]["client_id"] == "42"));
         assert!(seen.iter().any(|v| v["event"] == "sendToPlugin" && v["payload"]["hello"] == 1));
+        assert_eq!(pi_sessions().lock().unwrap()["PITOK"].pages, 1, "an open page keeps its address working");
+        drop(page);
+        let closed = std::time::Instant::now();
+        while pi_sessions().lock().unwrap()["PITOK"].pages > 0 {
+            assert!(closed.elapsed() < Duration::from_secs(10), "the page's end isn't noticed");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]

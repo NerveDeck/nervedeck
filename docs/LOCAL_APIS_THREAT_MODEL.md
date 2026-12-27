@@ -68,6 +68,26 @@ The host passes keys to a plugin while its menu is open (`on_demand.rs`, `menu.r
 | A plugin that hangs or crashes keeps the keyboard | Ending an opening releases the keys first, whoever ends it; Esc is handled by the host; no answer within 1.5 s ends it and restarts the plugin | the tests of `on_demand.rs` |
 | A plugin runs something the user did not choose | A choice names a slot of the open profile, and only the opening that is on now is heard. It can run what the user placed there, as any device plugin can | `late_messages_do_not_reach_the_next_opening` |
 
+## Plugins' settings pages (browser)
+
+A plugin's settings page that the window can't draw itself opens in the browser, at
+`http://127.0.0.1:<port>/pi/<token>/<file>` (`plugin_runtime.rs`, `settings_page`). The page then connects to
+the same port's WebSocket with `registerPropertyInspector` and the token. It can change the action's settings and
+the plugin's global ones, and send the plugin anything its page could (`sendToPlugin`, which includes `setSecret`).
+Pages made with the shared `pi.js` (all first-party ones) are drawn by the window instead and never get an address
+(`nervedeck-pi`, `plugin_runtime/forms.rs`).
+
+| Threat | Mitigation | Test |
+|---|---|---|
+| A web page guesses an address | The token is 96 random bits, made by the OS; a wrong one gets `404` | `settings_page_is_served_and_relayed` |
+| DNS rebinding | `Host` must be `127.0.0.1` or `localhost` on the port | same |
+| A page reads files beside the plugin | Only plain paths inside the plugin's own folder are served | same |
+| An address that was opened once, then copied, logged or left in the browser's history, works for ever | A session works while one of its pages is connected, and for 3 minutes after the last one closed (or after it was made, if none ever connected). Then its address gets `404` and the session is gone | same |
+
+**Residual risks:** while a page is open, or within those 3 minutes, a program that learns the address (from the
+browser's history, say) can open the same page. Such a program already runs as the user. The token is not bound to
+the browser that opened it.
+
 ## External control API
 
 Entry point: `<runtime dir>/nervedeck/control.sock` (macOS/Linux) or
