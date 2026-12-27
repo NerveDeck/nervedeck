@@ -1,5 +1,5 @@
-//! A profile that is being edited: how it is now, the way back, and whether the engine has it. Every edit is sent
-//! to the engine at once; it takes requests in their order, so the last one counts.
+//! A profile that is being edited: how it is now, the way back, and whether the engine has it. Each time it is sent
+//! it is sent whole, and the engine takes requests in their order, so the last one counts.
 
 use nervedeck_core::deck;
 use serde_json::Value;
@@ -23,6 +23,10 @@ pub struct Document {
     profile: Value,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// The turn the last step was made in: see [`Document::edit`].
+    turn: Option<usize>,
+    /// It was changed since it was sent.
+    unsent: bool,
     /// How often it was sent, and the last of those that was answered.
     sent: usize,
     answered: usize,
@@ -32,7 +36,7 @@ pub struct Document {
 
 impl Document {
     pub fn new(profile: Value) -> Self {
-        Self { profile: ready(profile), undo: Vec::new(), redo: Vec::new(), sent: 0, answered: 0, problem: None }
+        Self { profile: ready(profile), undo: Vec::new(), redo: Vec::new(), turn: None, unsent: false, sent: 0, answered: 0, problem: None }
     }
 
     pub fn profile(&self) -> &Value {
@@ -53,15 +57,22 @@ impl Document {
         }
     }
 
-    /// Do `change` to the cells `path` leads to. `was` is selected now, `is` will be.
-    pub fn edit(&mut self, path: &[Inside], change: Change, was: usize, is: usize) {
+    /// Do `change` to the cells `path` leads to. `was` is selected now, `is` will be. Edits that follow each other in
+    /// the same `turn`, like the letters of a title, are of the same cell and undone together.
+    pub fn edit(&mut self, path: &[Inside], change: Change, was: usize, is: usize, turn: Option<usize>) {
         let Some(change) = cells::apply(&mut self.profile, path, change) else { return };
+        self.unsent = true;
+        if turn.is_some() && turn == self.turn {
+            return;
+        }
+        self.turn = turn;
         self.did(Step::Cells { path: path.to_vec(), change, was, is });
     }
 
     /// Set something of the profile itself.
     pub fn set(&mut self, field: &'static str, value: Value) {
         let was = std::mem::replace(&mut self.profile[field], value);
+        (self.unsent, self.turn) = (true, None);
         self.did(Step::Field(field, was));
     }
 
@@ -92,6 +103,7 @@ impl Document {
 
     /// Take the step. What it is then takes it back.
     fn go(&mut self, step: Step) -> Option<Step> {
+        (self.unsent, self.turn) = (true, None);
         Some(match step {
             Step::Cells { path, change, was, is } => {
                 let change = cells::apply(&mut self.profile, &path, change)?;
@@ -112,6 +124,7 @@ impl Document {
     /// The number of this saving, for [`Document::answer`], and the profile to save.
     pub fn send(&mut self) -> (usize, Value) {
         self.sent += 1;
+        self.unsent = false;
         (self.sent, self.profile.clone())
     }
 
@@ -130,7 +143,7 @@ impl Document {
 
     /// Whether the engine has it as it is now.
     pub fn is_saved(&self) -> bool {
-        self.answered == self.sent && self.problem.is_none()
+        !self.unsent && self.answered == self.sent && self.problem.is_none()
     }
 
     pub fn problem(&self) -> Option<&str> {
@@ -165,7 +178,11 @@ mod tests {
 
     fn swap(document: &mut Document) {
         let cells = document.profile()["slices"].clone();
-        document.edit(&[], vec![(1, cells[0].clone()), (0, cells[1].clone())], 0, 1);
+        document.edit(&[], vec![(1, cells[0].clone()), (0, cells[1].clone())], 0, 1, None);
+    }
+
+    fn put(document: &mut Document, id: &str, turn: Option<usize>) {
+        document.edit(&[], vec![(0, key(id))], 0, 0, turn);
     }
 
     #[test]
@@ -177,12 +194,43 @@ mod tests {
         assert_eq!((document.undo(), ids(&document)), (Some(Some((vec![], 0))), ["a", "b"]));
         assert_eq!((document.redo(), ids(&document)), (Some(Some((vec![], 1))), ["b", "a"]));
         document.undo();
-        document.edit(&[], vec![(0, key("c"))], 0, 0);
+        put(&mut document, "c", None);
         assert!(!document.can_redo(), "another way was taken");
         for _ in 0..150 {
-            document.edit(&[], vec![(0, key("d"))], 0, 0);
+            put(&mut document, "d", None);
         }
         assert_eq!(std::iter::from_fn(|| document.undo()).count(), 100);
+    }
+
+    #[test]
+    fn edits_of_a_turn_are_undone_together() {
+        let mut document = document();
+        for (id, turn) in [("c", 1), ("d", 1), ("e", 2), ("f", 2)] {
+            put(&mut document, id, Some(turn));
+        }
+        document.undo();
+        assert_eq!(ids(&document), ["d", "b"]);
+        document.redo();
+        assert_eq!(ids(&document), ["f", "b"]);
+        // Something else was done meanwhile, so the turn is over.
+        put(&mut document, "g", Some(2));
+        document.undo();
+        assert_eq!(ids(&document), ["f", "b"]);
+        document.undo();
+        document.undo();
+        assert_eq!((ids(&document), document.can_undo()), (["a", "b"], false));
+    }
+
+    #[test]
+    fn what_was_not_sent_yet_is_not_thrown_away() {
+        let mut document = document();
+        put(&mut document, "c", Some(1));
+        assert!(!document.is_saved());
+        document.refresh(json!({ "id": "p", "slices": [] }), document.sent());
+        assert_eq!(ids(&document), ["c", "b"]);
+        let (n, _) = document.send();
+        document.answer(n, Ok(()));
+        assert!(document.is_saved());
     }
 
     #[test]

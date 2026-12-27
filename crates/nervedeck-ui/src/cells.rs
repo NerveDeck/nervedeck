@@ -187,7 +187,43 @@ pub fn kind_name_of(item: &Value) -> &'static str {
     kind_name(kind(item))
 }
 
-fn slot_layout(kind: &Value) -> &str {
+/// What is worked with when `item` is selected: a dial with one action is only its holder.
+pub fn subject(item: &Value) -> &Value {
+    holds_one(item).then(|| &item["kind"]["slices"][0]).unwrap_or(item)
+}
+
+pub fn subject_mut(item: &mut Value) -> &mut Value {
+    if holds_one(item) { &mut item["kind"]["slices"][0] } else { item }
+}
+
+fn holds_one(item: &Value) -> bool {
+    kind(item) == DIAL_SLOT && slot_layout(&item["kind"]) == "single" && kind(&item["kind"]["slices"][0]) == DIAL
+}
+
+/// The items in a folder, or the actions of a dial that its layout uses.
+pub fn held(item: &Value) -> Vec<&Value> {
+    let kind_of = &item["kind"];
+    let cells = kind_of["slices"].as_array().into_iter().flatten().enumerate();
+    let slot = (kind(item) == DIAL_SLOT).then(|| slot_layout(kind_of));
+    cells.filter(|(n, cell)| is_item(cell) && slot.is_none_or(|slot| slot_cells(slot).contains(n) && kind(cell) == held_by(slot))).map(|(_, cell)| cell).collect()
+}
+
+/// Give a dial another layout. Its actions stay in their order, as far as they fit.
+pub fn set_layout(item: &mut Value, layout: &str) {
+    let fitting = |cell: &&Value| kind(cell) == held_by(layout);
+    let kept: Vec<Value> = held(item).into_iter().filter(fitting).cloned().collect();
+    let mut cells: Vec<Value> = std::iter::repeat_with(empty).take(GRID).collect();
+    slot_cells(layout).iter().zip(kept).for_each(|(at, action)| cells[*at] = action);
+    item["kind"]["layout"] = json!(layout);
+    item["kind"]["slices"] = Value::Array(cells);
+}
+
+/// An id for a new step of a multi action.
+pub fn step_id() -> String {
+    fresh("step")
+}
+
+pub fn slot_layout(kind: &Value) -> &str {
     kind["layout"].as_str().unwrap_or("single")
 }
 
@@ -354,6 +390,23 @@ mod tests {
         assert_eq!(Place::at(&full, &[], &grid).unwrap().put(0, &cell("c", "key")), Err(FULL));
         assert_eq!(Place::at(&p, &[], &grid).unwrap().put(0, &cell("c", "dial")), Err(NOT_HERE), "a grid has no dial");
         assert_eq!(Place::at(&p, &[], &grid).unwrap().put(5, &cell("c", "dial")), Err(NOT_THERE));
+    }
+
+    #[test]
+    fn a_dial_keeps_the_actions_that_fit_another_layout() {
+        let names = |dial: &Value| held(dial).into_iter().map(|cell| name(cell).to_owned()).collect::<Vec<_>>();
+        let mut dial = slot("d", "stack", vec![empty(), cell("a", "dial"), cell("b", "dial"), cell("c", "dial"), cell("hidden", "dial")]);
+        fill(&mut dial["kind"]["slices"]);
+        assert_eq!(names(&dial), ["a", "b", "c"]);
+        assert_eq!(subject(&dial)["id"], "d");
+        set_layout(&mut dial, "single");
+        assert_eq!((names(&dial), subject(&dial)["id"].as_str()), (vec!["a".to_owned()], Some("a")));
+        assert_eq!(subject_mut(&mut dial)["id"], "a");
+        assert_eq!(dial["kind"]["slices"].as_array().unwrap().len(), GRID);
+        set_layout(&mut dial, "wheel");
+        assert_eq!((names(&dial), subject(&dial)["id"].as_str()), (vec![], Some("d")), "a wheel has keys");
+        set_layout(&mut dial, "single");
+        assert_eq!(subject(&dial)["id"], "d", "nothing is on it");
     }
 
     #[test]

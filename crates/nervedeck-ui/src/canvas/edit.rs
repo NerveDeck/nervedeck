@@ -1,6 +1,8 @@
 //! Editing on the canvas. The document says what is on a cell and what may be done with it; what is drawn follows
 //! when the engine has the edit.
 
+use std::time::Duration;
+
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::{Notification, NotificationType};
@@ -12,7 +14,7 @@ use serde_json::Value;
 
 use super::Canvas;
 use crate::arrange::Dir;
-use crate::cells::{self, Change, Place, Refused};
+use crate::cells::{self, Change, Inside, Place, Refused};
 use crate::document::Document;
 use crate::engine::ask;
 use crate::tile;
@@ -42,6 +44,17 @@ pub fn init(cx: &mut App) {
 
 pub fn shortcut(mac: &'static str, others: &'static str, action: impl Action, context: Option<&str>) -> KeyBinding {
     KeyBinding::new(if cfg!(target_os = "macos") { mac } else { others }, action, context)
+}
+
+/// How long typing has to pause before what was typed is sent.
+const PAUSE: Duration = Duration::from_millis(300);
+
+/// An item, to find it again after it was moved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub profile: String,
+    path: Vec<Inside>,
+    pub id: String,
 }
 
 /// What is being dragged, to know it again where it is dropped.
@@ -112,7 +125,26 @@ impl Canvas {
         cx.notify();
     }
 
+    /// Send what was typed now.
+    pub fn flush(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((id, _)) = self.soon.take() {
+            self.save(&id, window, cx);
+        }
+    }
+
+    fn save_soon(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.soon.as_ref().is_some_and(|(other, _)| other != id) {
+            self.flush(window, cx);
+        }
+        let pause = cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(PAUSE).await;
+            drop(this.update_in(cx, |this, window, cx| this.flush(window, cx)));
+        });
+        self.soon = Some((id.to_owned(), pause));
+    }
+
     fn save(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.soon.take_if(|(soon, _)| soon == id);
         let Some(document) = self.documents.get_mut(id) else { return };
         let (number, profile) = document.send();
         let answer = ask::<()>(Request::SaveDeckProfile { profile }, cx);
@@ -150,9 +182,48 @@ impl Canvas {
         };
         let Some(id) = self.open.as_ref().map(|open| open.id.clone()) else { return };
         let Some(document) = self.documents.get_mut(&id) else { return };
-        document.edit(&self.path, change, self.at.unwrap_or(to), to);
+        document.edit(&self.path, change, self.at.unwrap_or(to), to, None);
         self.save(&id, window, cx);
         self.select(to, cx);
+    }
+
+    /// The open profile as it is now.
+    pub fn profile(&self) -> Option<&Value> {
+        Some(self.document()?.profile())
+    }
+
+    /// What is selected, and how to find it again. None for an empty cell and for Back.
+    pub fn selected(&self) -> Option<(Item, &Value)> {
+        let item = self.item()?;
+        Some((Item { profile: self.open.as_ref()?.id.clone(), path: self.path.clone(), id: item["id"].as_str()?.to_owned() }, item))
+    }
+
+    pub fn is_back_selected(&self) -> bool {
+        self.at.zip(self.place()).is_some_and(|(at, place)| place.is_back(at))
+    }
+
+    /// The item as it is now, wherever in its place that is.
+    pub fn find(&self, item: &Item) -> Option<&Value> {
+        Some(cell_of(self.documents.get(&item.profile)?, item)?.1)
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keys.focus(window, cx);
+    }
+
+    /// Change an item, wherever in its place it is now. Nothing happens when it's gone or stays as it is. Edits that
+    /// follow each other in one `turn` are undone together; while `typing` they are sent together too.
+    pub fn edit_item(&mut self, item: &Item, turn: usize, typing: bool, change: impl FnOnce(&mut Value), window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.documents.get_mut(&item.profile) else { return };
+        let Some((cell, was)) = cell_of(document, item) else { return };
+        let mut is = was.clone();
+        change(&mut is);
+        if is == *was {
+            return;
+        }
+        document.edit(&item.path, vec![(cell, is)], cell, cell, Some(turn));
+        if typing { self.save_soon(&item.profile, window, cx) } else { self.save(&item.profile, window, cx) }
+        cx.notify();
     }
 
     pub(super) fn move_to(&mut self, dir: Dir, window: &mut Window, cx: &mut Context<Self>) {
@@ -176,7 +247,7 @@ impl Canvas {
         self.remove(&Remove, window, cx);
     }
 
-    pub(super) fn remove(&mut self, _: &Remove, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn remove(&mut self, _: &Remove, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.at.filter(|_| self.item().is_some()) else { return };
         self.change(at, Ok(vec![(at, cells::empty())]), window, cx);
     }
@@ -237,6 +308,7 @@ impl Canvas {
 
     /// Take a profile that is going to be deleted away from here: saving it once more would bring it back.
     pub fn take_away(&mut self, id: &str) -> Option<Document> {
+        self.soon.take_if(|(soon, _)| soon == id);
         self.documents.remove(id)
     }
 
@@ -331,6 +403,12 @@ impl Canvas {
             .font_family(theme.font_family.clone())
             .children(content)
     }
+}
+
+fn cell_of<'a>(document: &'a Document, item: &Item) -> Option<(usize, &'a Value)> {
+    let open = cells::along(document.profile(), &item.path)?;
+    let holder = open.last().map_or(document.profile(), |cell| &cell["kind"]);
+    holder["slices"].as_array()?.iter().enumerate().find(|(_, cell)| cell["id"] == *item.id)
 }
 
 /// See [`Canvas::ghost`].

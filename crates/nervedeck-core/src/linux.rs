@@ -81,7 +81,7 @@ pub const VIRTUAL_KEYBOARD_NAME: &str = "NerveDeck Virtual Keyboard";
 
 /// One sendkeys token as an evdev keycode. `mod` is Ctrl (the primary
 /// shortcut modifier on Linux desktops), `win`/`cmd`/`super` is Super.
-fn token_to_keycode(token: &str) -> Option<u16> {
+pub(crate) fn token_to_keycode(token: &str) -> Option<u16> {
     let t = token.to_ascii_lowercase();
     Some(match t.as_str() {
         "ctrl" | "control" | "lctrl" | "mod" => 29,

@@ -47,7 +47,18 @@ impl Frame {
         let frame = Self { page: Page::Profiles, profiles, mode: mode(settings), focus: cx.focus_handle() };
         frame.look(window, cx);
         frame.focus.focus(window, cx);
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            drop(this.update(cx, |frame, cx| frame.finish(window, cx)));
+            true
+        });
         frame
+    }
+
+    /// The window is about to close: what was typed last isn't sent yet.
+    pub fn finish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let canvas = self.profiles.read(cx).canvas().clone();
+        canvas.update(cx, |canvas, cx| canvas.flush(window, cx));
     }
 
     fn look(&self, window: &mut Window, cx: &mut App) {
@@ -129,6 +140,11 @@ impl Render for Frame {
             Page::Profiles => self.profiles.clone().into_any_element(),
             _ => h_flex().size_full().justify_center().text_color(cx.theme().muted_foreground).child("This page isn't in the new window yet.").into_any_element(),
         };
+        // The button in the title bar asks nobody.
+        let close = cx.listener(|frame, _: &ClickEvent, window, cx| {
+            frame.finish(window, cx);
+            window.remove_window();
+        });
         v_flex()
             .id("nervedeck")
             .size_full()
@@ -142,7 +158,7 @@ impl Render for Frame {
             .on_action(cx.listener(|frame, _: &Redo, window, cx| frame.step(false, window, cx)))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(TitleBar::new().child(h_flex().w_full().pr_2().justify_between().child(tabs).child(settings)))
+            .child(TitleBar::new().on_close_window(close).child(h_flex().w_full().pr_2().justify_between().child(tabs).child(settings)))
             .child(div().flex_1().min_h_0().child(page))
     }
 }

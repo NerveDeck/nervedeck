@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { canvas } from "./canvas.mjs";
+import { inspector } from "./inspector.mjs";
 import { list } from "./list.mjs";
 import { real } from "./real.mjs";
 
@@ -45,6 +46,7 @@ export const scenarios = {
   ...real,
   ...canvas,
   list,
+  inspector,
 
   /// A new user installs the menu: there is a ring to start with, and choosing runs.
   first_menu: {

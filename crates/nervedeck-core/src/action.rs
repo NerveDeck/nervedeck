@@ -303,6 +303,16 @@ pub fn send_keys(keys: &str) -> Result<()> {
     platform_send_keys(&tokens)
 }
 
+/// Whether there is a key by this name that [`send_keys`] can press here.
+pub fn is_key(token: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    return token_to_vk(token).is_some();
+    #[cfg(target_os = "macos")]
+    return crate::macos::parse_token(token).is_some();
+    #[cfg(target_os = "linux")]
+    return crate::linux::token_to_keycode(token).is_some();
+}
+
 /// `dwExtraInfo` stamped on input NerveDeck injects, so the input backend can
 /// ignore it and a sendkeys action can never re-fire a shortcut.
 pub const INJECTED_INPUT_TAG: usize = 0x4B4E_4F42; // "KNOB"

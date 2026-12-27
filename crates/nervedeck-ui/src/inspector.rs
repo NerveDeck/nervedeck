@@ -1,0 +1,764 @@
+//! The settings of what is selected on the canvas. The canvas keeps the document: this shows what is in it, and
+//! has the canvas change it. Showing something never changes it.
+
+use std::rc::Rc;
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use nervedeck_api::{ProfileEntry, Request};
+use nervedeck_core::actions::{Action, Actions, InputKind, Provider, CUSTOM, OWN};
+use nervedeck_core::profile_types::{DIAL, DIAL_SLOT, FOLDER, KEY};
+use serde_json::{json, Value};
+
+use crate::canvas::edit::{Enter, Item, Remove};
+use crate::canvas::{profile_name, Canvas};
+use crate::cells;
+use crate::engine::ask;
+use crate::form::{installed, started_by, Choice, Control, Edited, Form, Row};
+use crate::icons::icon;
+use crate::tile::lucide;
+
+const WIDTH: Pixels = px(300.);
+/// The action a new step of a multi action has.
+const FIRST_STEP: &str = "keybind";
+
+/// The layouts of a dial, and what each does.
+const DIAL_LAYOUTS: [(&str, &str, &str); 4] = [
+    ("single", "Single", "One dial action: turning and pressing go to it."),
+    ("stack", "Stack", "Up to four dial actions. Pressing the dial goes to the next one, turning goes to the current one."),
+    ("wheel", "Wheel", "Up to eight key actions. Turning brings the next one to the middle, pressing runs that one."),
+    ("trigger", "Trigger", "Three key actions: turn left, press, turn right."),
+];
+
+/// What there is to choose from.
+#[derive(Default)]
+struct Known {
+    actions: Actions,
+    profiles: Vec<ProfileEntry>,
+}
+
+/// The state of a key and the step of a multi action that are being edited.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct At {
+    state: usize,
+    step: usize,
+}
+
+pub struct Inspector {
+    canvas: Entity<Canvas>,
+    known: Rc<Known>,
+    form: Entity<Form>,
+    /// The settings of the step.
+    step: Entity<Form>,
+    /// What is shown, and what of it.
+    item: Option<Item>,
+    at: At,
+    /// Edits in the same one are undone together.
+    turn: usize,
+    /// The field that is being typed in.
+    typing: Option<String>,
+    scroll: ScrollHandle,
+}
+
+/// A step that is dragged to another place among the steps.
+#[derive(Clone, PartialEq)]
+struct Dragged {
+    item: Item,
+    step: usize,
+    name: SharedString,
+}
+
+impl Inspector {
+    pub fn new(canvas: Entity<Canvas>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let [form, step] = [(), ()].map(|()| cx.new(|cx| Form::new(window, cx)));
+        for form in [&form, &step] {
+            cx.subscribe_in(form, window, Self::edited).detach();
+        }
+        cx.observe_in(&canvas, window, |this, _, window, cx| this.refresh(window, cx)).detach();
+        Self { canvas, known: Rc::default(), form, step, item: None, at: At::default(), turn: 0, typing: None, scroll: ScrollHandle::new() }
+    }
+
+    /// The actions there are. `catalog`: the engine's plugins.
+    pub fn set_actions(&mut self, catalog: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let profiles = self.known.profiles.clone();
+        self.known = Rc::new(Known { actions: Actions::new(catalog), profiles });
+        self.refresh(window, cx);
+    }
+
+    pub fn set_profiles(&mut self, profiles: Vec<ProfileEntry>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.known.profiles != profiles {
+            let actions = self.known.actions.clone();
+            self.known = Rc::new(Known { actions, profiles });
+            self.refresh(window, cx);
+        }
+    }
+
+    /// Show what is selected, as it is now.
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        let canvas = self.canvas.read(cx);
+        let selected = canvas.selected().zip(canvas.profile()).map(|((item, cell), profile)| {
+            let steps = step_rows(cell, self.at.step, &self.known);
+            (item, rows(cell, self.at, profile, &self.known), steps)
+        });
+        let item = selected.as_ref().map(|(item, ..)| item);
+        if item != self.item.as_ref() {
+            let item = item.cloned();
+            self.left(window, cx);
+            self.item = item;
+            self.turn += 1;
+            if std::mem::take(&mut self.at) != At::default() {
+                return self.refresh(window, cx);
+            }
+            self.scroll.set_offset(Point::default());
+        }
+        let Some((item, rows, (step, step_rows))) = selected else { return };
+        let of = format!("{}/{}", item.profile, item.id);
+        self.form.update(cx, |form, cx| form.show(&of, rows, window, cx));
+        self.step.update(cx, |form, cx| form.show(&format!("{of}/{step}"), step_rows, window, cx));
+    }
+
+    /// Change the item that is shown.
+    fn change(&mut self, typing: bool, change: impl FnOnce(&mut Value), window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = &self.item else { return };
+        self.canvas.update(cx, |canvas, cx| canvas.edit_item(item, self.turn, typing, change, window, cx));
+    }
+
+    fn edited(&mut self, _: &Entity<Form>, edited: &Edited, window: &mut Window, cx: &mut Context<Self>) {
+        match edited {
+            Edited::To { key, value, typing } => {
+                if !typing || self.typing.as_ref() != Some(key) {
+                    self.turn += 1;
+                }
+                self.typing = typing.then(|| key.clone());
+                let (known, at) = (self.known.clone(), self.at);
+                let shown = self.canvas.read(cx).profile().is_some_and(shows_titles);
+                self.change(*typing, |item| put(item, key, value.clone(), at, shown, &known.actions), window, cx);
+                if !typing {
+                    self.adopt(key, window, cx);
+                }
+            }
+            Edited::Left { key } if self.typing.as_ref() == Some(key) => self.left(window, cx),
+            Edited::Left { .. } => {}
+        }
+    }
+
+    /// Typing is over.
+    fn left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(key) = self.typing.take() {
+            self.adopt(&key, window, cx);
+        }
+    }
+
+    /// Give a key the icon of the app or the page that was just chosen for it, and an app the folder it starts in.
+    /// It is one step back together with the choice.
+    fn adopt(&self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.item.clone() else { return };
+        let Some(cell) = self.canvas.read(cx).find(&item).map(cells::subject).filter(|cell| cell["kind"]["type"] == KEY) else { return };
+        let Some((_, action)) = action_of(&cell["kind"], &self.known.actions).filter(|(provider, _)| provider.id == OWN) else { return };
+        let (own_icon, inputs, turn) = (action.icon.clone(), cell["kind"]["inputs"].clone(), self.turn);
+        let canvas = self.canvas.downgrade();
+        match (&*action.id, key) {
+            ("launch", "inputs.path") => {
+                let app = inputs["path"].clone();
+                // A path that was copied may be in quotes.
+                let by = started_by(&app).trim().trim_matches('"').trim();
+                let from = [by, app["executable"].as_str().unwrap_or_default()].into_iter().filter(|file| has_icon(file));
+                let icons: Vec<_> = from.map(|file| ask::<String>(Request::ExtractAppIcon { exe_path: file.to_owned() }, cx)).collect();
+                let apps = installed(cx);
+                cx.spawn_in(window, async move |_, cx| {
+                    let mut icon = None;
+                    for found in icons {
+                        icon = icon.or(found.await.inspect_err(|e| log::debug!("No icon of the app: {e}")).ok());
+                    }
+                    let folder = apps.await.ok().map(|apps| apps.iter().find(|known| known["value"] == *started_by(&app)).map(|known| known["working_dir"].clone()).unwrap_or_default());
+                    let adopt = |cell: &mut Value| {
+                        let cell = cells::subject_mut(cell);
+                        if cell["kind"]["inputs"]["path"] != app {
+                            return;
+                        }
+                        // One that was picked by hand stays.
+                        let now = cell["icon"].as_str();
+                        let replaced = now.is_none() || now == own_icon.as_deref() || now == cell["kind"]["inputs"]["auto_icon"].as_str();
+                        if let Some(icon) = icon.filter(|_| replaced) {
+                            cell["kind"]["inputs"]["auto_icon"] = json!(icon);
+                            cell["icon"] = json!(icon);
+                        }
+                        if let Some(folder) = folder.filter(|folder| cell["kind"]["inputs"].get("cwd").unwrap_or(&Value::Null) != folder) {
+                            cell["kind"]["inputs"]["cwd"] = folder;
+                        }
+                    };
+                    canvas.update_in(cx, |canvas, window, cx| canvas.edit_item(&item, turn, false, adopt, window, cx))
+                })
+                .detach();
+            }
+            ("open-url", "inputs.preset" | "inputs.url") => {
+                let page = |inputs: &Value| inputs[if inputs["preset"] == CUSTOM { "url" } else { "preset" }].as_str().unwrap_or_default().trim().to_owned();
+                let url = page(&inputs);
+                if !url.starts_with("http") {
+                    return;
+                }
+                let icon = ask::<String>(Request::FetchUrlFavicon { url: url.clone() }, cx);
+                cx.spawn_in(window, async move |_, cx| {
+                    let Ok(icon) = icon.await.inspect_err(|e| log::debug!("No icon of the page: {e}")) else { return Ok(()) };
+                    let adopt = |cell: &mut Value| {
+                        let cell = cells::subject_mut(cell);
+                        if page(&cell["kind"]["inputs"]) == url {
+                            cell["icon"] = json!(icon);
+                        }
+                    };
+                    canvas.update_in(cx, |canvas, window, cx| canvas.edit_item(&item, turn, false, adopt, window, cx))
+                })
+                .detach_and_log_err(cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// Edit another state or step.
+    fn go(&mut self, at: At, window: &mut Window, cx: &mut Context<Self>) {
+        self.left(window, cx);
+        self.at = at;
+        self.refresh(window, cx);
+    }
+
+    /// Change the steps, and go to the one that is `at` then.
+    fn change_steps(&mut self, at: usize, change: impl FnOnce(&mut Vec<Value>), window: &mut Window, cx: &mut Context<Self>) {
+        self.left(window, cx);
+        self.turn += 1;
+        self.at.step = at;
+        let change = |item: &mut Value| {
+            let steps = &mut item["kind"]["actions"];
+            let mut all = steps.as_array_mut().map(std::mem::take).unwrap_or_default();
+            change(&mut all);
+            *steps = Value::Array(all);
+        };
+        self.change(false, change, window, cx);
+        self.refresh(window, cx);
+    }
+
+    fn move_step(&mut self, from: usize, to: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let change = |steps: &mut Vec<Value>| {
+            if from.max(to) < steps.len() {
+                let step = steps.remove(from);
+                steps.insert(to, step);
+            }
+        };
+        self.change_steps(to, change, window, cx);
+    }
+
+    fn add_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let known = self.known.clone();
+        let Some((_, action)) = known.actions.find(FIRST_STEP) else { return };
+        let last = self.item.as_ref().and_then(|item| self.canvas.read(cx).find(item)).map_or(0, |cell| steps(cell).len());
+        self.change_steps(last, |steps| steps.push(action.step(&cells::step_id())), window, cx);
+    }
+
+    /// The looks a key has, to pick the one to edit.
+    fn states(&self, states: &[Value], cell: &Value, cx: &mut Context<Self>) -> impl IntoElement {
+        let wells = states.iter().enumerate().map(|(n, state)| {
+            // The first one is what the key itself has.
+            let from = if n == 0 { cell } else { state };
+            let on = self.at.state == n;
+            let picture = icon(from["icon"].as_str(), "square", px(22.), cx);
+            let at = At { state: n, ..self.at };
+            let well = Button::new(("state", n)).outline().size_12().p_0().selected(on).accessibility_label(state_name(n)).tooltip(state_name(n)).child(picture);
+            well.on_click(cx.listener(move |this, _, window, cx| this.go(at, window, cx)))
+        });
+        let wells: Vec<_> = wells.collect();
+        h_flex().flex_wrap().gap_2().children(wells)
+    }
+
+    fn steps(&self, item: &Item, steps: &[Value], cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let at = self.at.step.min(steps.len().saturating_sub(1));
+        let lines = steps.iter().enumerate().map(|(n, step)| {
+            let (on, name) = (n == at, SharedString::from(name_of(step, &self.known.actions).to_owned()));
+            let picture = icon(action_of(step, &self.known.actions).and_then(|(_, action)| action.icon.as_deref()), "square", px(16.), cx);
+            let pick = Button::new(("step", n)).ghost().small().flex_1().min_w_0().justify_start().selected(on).accessibility_label(format!("Step {}: {name}", n + 1));
+            let pick = pick.child(h_flex().w_full().min_w_0().gap_2().child(div().w_4().flex_shrink_0().text_color(muted).child(format!("{}", n + 1))).child(picture).child(div().truncate().child(name.clone())));
+            let pick = pick.on_click(cx.listener(move |this, _, window, cx| this.go(At { step: n, ..this.at }, window, cx)));
+            let tool = |id: &'static str, name: &'static str, icon| Button::new((id, n)).ghost().xsmall().icon(lucide(icon)).accessibility_label(name).tooltip(name);
+            let tools = on.then(|| {
+                h_flex()
+                    .flex_shrink_0()
+                    .child(tool("step-up", "Move up", "chevron-up").disabled(n == 0).on_click(cx.listener(move |this, _, window, cx| this.move_step(n, n - 1, window, cx))))
+                    .child(tool("step-down", "Move down", "chevron-down").disabled(n + 1 == steps.len()).on_click(cx.listener(move |this, _, window, cx| this.move_step(n, n + 1, window, cx))))
+                    .child(tool("step-remove", "Remove step", "x").on_click(cx.listener(move |this, _, window, cx| {
+                        this.change_steps(n.saturating_sub(1), |steps| drop((n < steps.len()).then(|| steps.remove(n))), window, cx);
+                    })))
+            });
+            let dragged = Dragged { item: item.clone(), step: n, name };
+            let line = h_flex().id(("step-line", n)).w_full().gap_1().rounded(cx.theme().radius).child(pick).children(tools);
+            line.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                .drag_over::<Dragged>(|line, _, _, cx| line.bg(cx.theme().secondary_active))
+                .on_drop(cx.listener(move |this, dragged: &Dragged, window, cx| {
+                    if this.item.as_ref() == Some(&dragged.item) && dragged.step != n {
+                        this.move_step(dragged.step, n, window, cx);
+                    }
+                }))
+        });
+        let lines: Vec<_> = lines.collect();
+        let add = Button::new("add-step").outline().small().icon(lucide("plus")).label("Add step");
+        v_flex()
+            .gap_1()
+            .child(h_flex().h_6().text_sm().text_color(muted).child("Steps"))
+            .children(lines)
+            .child(h_flex().pt_1().child(add.on_click(cx.listener(|this, _, window, cx| this.add_step(window, cx)))))
+    }
+
+    /// What is in a folder or on a dial, which is edited on the canvas.
+    fn contents(&self, cell: &Value, cx: &mut Context<Self>) -> impl IntoElement {
+        let folder = cell["kind"]["type"] == FOLDER;
+        let count = match (cells::held(cell).len(), folder) {
+            (1, true) => "1 item".to_owned(),
+            (n, true) => format!("{n} items"),
+            (1, false) => "1 action".to_owned(),
+            (n, false) => format!("{n} actions"),
+        };
+        let open = Button::new("open").outline().small().icon(lucide(if folder { "folder-open" } else { "pencil" })).label(if folder { "Open folder" } else { "Edit actions" });
+        let open = open.on_click(cx.listener(|this, _, window, cx| this.canvas.update(cx, |canvas, cx| {
+            canvas.focus(window, cx);
+            canvas.enter(&Enter, window, cx);
+        })));
+        h_flex().justify_between().text_sm().text_color(cx.theme().muted_foreground).child(count).child(open)
+    }
+
+    fn body(&self, item: &Item, cell: &Value, cx: &mut Context<Self>) -> Div {
+        let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
+        let inner = cells::subject(cell);
+        let kind = &inner["kind"];
+        let states = states_of(inner);
+        let of = has_action(kind).then(|| (name_of(kind, &self.known.actions), action_of(kind, &self.known.actions)));
+        let plugin = of.and_then(|(_, found)| found).map(|(provider, _)| provider).filter(|provider| provider.id != OWN);
+        let count = (!states.is_empty()).then(|| format!("{} states", states.len()));
+        let under: Vec<_> = plugin.map(|plugin| plugin.name.clone()).into_iter().chain(count).collect();
+        let heading = SharedString::from(of.map_or(cells::kind_name_of(cell), |(name, _)| name).to_owned());
+        let notes = |kind: &Value| {
+            let notes: Vec<_> = notes(kind, &self.known.actions).into_iter().map(|(bad, text)| div().text_sm().text_color(if bad { danger } else { muted }).child(text)).collect();
+            notes
+        };
+        let more = match kind["type"].as_str() {
+            Some("multi") => {
+                let steps = steps(inner);
+                let step = steps.get(self.at.step.min(steps.len().saturating_sub(1)));
+                let settings = step.map(|step| v_flex().gap_4().pt_4().border_t_1().border_color(cx.theme().border).child(self.step.clone()).children(notes(step)));
+                vec![self.steps(item, steps, cx).into_any_element()].into_iter().chain(settings.map(IntoElement::into_any_element)).collect()
+            }
+            Some(FOLDER | DIAL_SLOT) => vec![self.contents(cell, cx).into_any_element()],
+            _ => Vec::new(),
+        };
+        v_flex()
+            .gap_4()
+            .child(
+                v_flex()
+                    .child(div().id("settings-of").role(Role::Heading).aria_label(heading.clone()).truncate().font_semibold().child(heading).test_support())
+                    .when(!under.is_empty(), |head| head.child(div().truncate().text_sm().text_color(muted).child(under.join(" · ")))),
+            )
+            .children(notes(kind))
+            .when(!states.is_empty(), |body| body.child(self.states(states, inner, cx)))
+            .child(self.form.clone())
+            .children(more)
+    }
+}
+
+impl Render for Inspector {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let canvas = self.canvas.read(cx);
+        if canvas.profile().is_none() {
+            return div().into_any_element();
+        }
+        let (selected, back) = (canvas.selected().map(|(item, cell)| (item, cell.clone())), canvas.is_back_selected());
+        let says = |heading: &'static str, text: &'static str, cx: &App| v_flex().gap_1().child(div().font_semibold().child(heading)).child(div().text_sm().text_color(cx.theme().muted_foreground).child(text));
+        let body = match &selected {
+            Some((item, cell)) => self.body(item, cell, cx),
+            None if back => says("Back", "It goes back out of the folder.", cx),
+            None => says("Empty", "Nothing is here yet.", cx),
+        };
+        let remove = selected.map(|(_, cell)| {
+            let what = match cells::subject(&cell)["kind"]["type"].as_str() {
+                Some(FOLDER) => "Remove folder",
+                Some("link") => "Remove link",
+                Some(DIAL_SLOT) => "Remove dial",
+                _ => "Remove action",
+            };
+            let remove = Button::new("remove").ghost().icon(lucide("trash-2")).label(what).on_click(cx.listener(|this, _, window, cx| this.canvas.update(cx, |canvas, cx| {
+                canvas.focus(window, cx);
+                canvas.remove(&Remove, window, cx);
+            })));
+            h_flex().p_3().justify_center().child(remove)
+        });
+        v_flex()
+            .id("inspector")
+            .role(Role::Region)
+            .aria_label("Settings of what is selected")
+            .w(WIDTH)
+            .h_full()
+            .flex_shrink_0()
+            .border_l_1()
+            .border_color(cx.theme().border)
+            // Out of a field, back to the canvas.
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                    this.canvas.update(cx, |canvas, cx| canvas.focus(window, cx));
+                    cx.stop_propagation();
+                }
+            }))
+            .child(v_flex().id("settings").flex_1().min_h_0().p_4().track_scroll(&self.scroll).overflow_y_scroll().child(body).vertical_scrollbar(&self.scroll))
+            .children(remove)
+            .into_any_element()
+    }
+}
+
+impl Render for Dragged {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        h_flex()
+            .h_8()
+            .px_3()
+            .rounded(theme.radius)
+            .bg(theme.secondary)
+            .border_1()
+            .border_color(theme.primary)
+            .shadow_lg()
+            // It is drawn outside of everything that says these.
+            .text_sm()
+            .text_color(theme.foreground)
+            .font_family(theme.font_family.clone())
+            .child(self.name.clone())
+    }
+}
+
+/// Whether the engine can find an icon by it: a program, not a command with arguments.
+fn has_icon(file: &str) -> bool {
+    match () {
+        _ if file.is_empty() => false,
+        _ if cfg!(target_os = "macos") => file.trim_end_matches('/').to_lowercase().ends_with(".app"),
+        _ if cfg!(target_os = "windows") => file.to_lowercase().ends_with(".exe") || file.starts_with("shell:AppsFolder\\"),
+        _ => file.ends_with(".desktop") || file.chars().all(|c| c.is_ascii_alphanumeric() || "_./~+-".contains(c)),
+    }
+}
+
+/// `kind`: of an item, or a step.
+fn action_of<'a>(kind: &Value, actions: &'a Actions) -> Option<(&'a Provider, &'a Action)> {
+    actions.find(kind["action_type"].as_str()?)
+}
+
+fn has_action(kind: &Value) -> bool {
+    kind["type"] == KEY || kind["type"] == DIAL
+}
+
+/// The name of an action, or its id when nothing here has it.
+fn name_of<'a>(kind: &'a Value, actions: &'a Actions) -> &'a str {
+    match action_of(kind, actions) {
+        Some((_, action)) => &action.label,
+        None => kind["action_type"].as_str().filter(|id| !id.is_empty()).unwrap_or("No action"),
+    }
+}
+
+fn steps(cell: &Value) -> &[Value] {
+    cell["kind"]["actions"].as_array().map_or(&[], Vec::as_slice)
+}
+
+/// The looks of a key that has more than one.
+fn states_of(cell: &Value) -> &[Value] {
+    cell["kind"]["states"].as_array().filter(|states| cell["kind"]["type"] == KEY && states.len() > 1).map_or(&[], Vec::as_slice)
+}
+
+fn state_name(n: usize) -> String {
+    format!("State {}", n + 1)
+}
+
+fn shows_titles(profile: &Value) -> bool {
+    profile["show_labels"] == true
+}
+
+/// What the user has to know of an action, and whether it keeps the action from working.
+fn notes(kind: &Value, actions: &Actions) -> Vec<(bool, SharedString)> {
+    let Some((provider, action)) = action_of(kind, actions) else {
+        let is_missing = kind["action_type"].as_str().is_some_and(|id| !id.is_empty());
+        return is_missing.then(|| (true, "The plugin of this action isn't installed.".into())).into_iter().collect();
+    };
+    let disabled = action.disabled.as_ref().map(|why| (true, format!("Disabled by NerveDeck: {why}").into()));
+    let setup = provider.needs_setup.then(|| (true, format!("{} needs setup before this action works.", provider.name).into()));
+    let page = action.inputs.iter().any(|input| input.kind == InputKind::Page).then(|| (false, "The settings of this action aren't in the new window yet.".into()));
+    disabled.into_iter().chain(setup).chain(page).collect()
+}
+
+fn row(key: impl Into<String>, label: impl Into<SharedString>, control: Control, value: Value) -> Row {
+    Row { key: key.into(), label: label.into(), control, value, half: false }
+}
+
+fn line(placeholder: impl Into<SharedString>) -> Control {
+    Control::Text { placeholder: placeholder.into(), tokens: false }
+}
+
+/// The fields of an item: how it looks, and what it does.
+fn rows(item: &Value, at: At, profile: &Value, known: &Known) -> Vec<Row> {
+    let cell = cells::subject(item);
+    let kind = &cell["kind"];
+    let mut rows = Vec::new();
+    if item["kind"]["type"] == DIAL_SLOT {
+        let layout = cells::slot_layout(&item["kind"]);
+        let choices = DIAL_LAYOUTS.map(|(id, name, _)| Choice { value: id.into(), label: name.into() }).to_vec();
+        let hint = DIAL_LAYOUTS.iter().find(|(id, ..)| *id == layout).map_or("", |(.., hint)| hint).into();
+        rows.push(row("layout", "Dial holds", Control::Segments { choices, hint }, json!(layout)));
+    }
+    let states = states_of(cell);
+    // The first state is what the key itself has.
+    let (label, titled) = match states.get(at.state).filter(|_| at.state > 0) {
+        Some(state) => (format!("Title of state {}", at.state + 1), state),
+        None if states.is_empty() => ("Title".to_owned(), cell),
+        None => ("Title of state 1".to_owned(), cell),
+    };
+    let action = action_of(kind, &known.actions).filter(|_| has_action(kind)).map(|(_, action)| action);
+    let title = titled["label"].as_str().unwrap_or_default();
+    // Without one of its own it goes by this.
+    let instead = action.map_or_else(|| cells::name(item), |action| &action.label).to_owned();
+    rows.push(row("title", label, line(instead), json!(title)));
+    if let Some(action) = action {
+        rows.extend(fields("inputs.", action, &kind["inputs"]));
+    }
+    if kind["type"] == DIAL {
+        let number = |key: &str, name: &'static str, or: i64| Row { half: true, ..row(key, name, Control::Number, if kind[key].is_number() { kind[key].clone() } else { json!(or) }) };
+        rows.extend([number("min", "Lowest", 0), number("max", "Highest", 100)]);
+        rows.push(row("unit", "Unit", line(""), json!(kind["unit"].as_str().unwrap_or_default())));
+    }
+    if kind["type"] == "link" {
+        // A device shows profiles of its own layout only.
+        let others = known.profiles.iter().filter(|other| profile["id"] != *other.id && profile["type"].as_str().unwrap_or("grid") == other.layout);
+        let others = others.map(|other| Choice { value: other.id.clone(), label: profile_name(other.name.as_deref().unwrap_or_default()) }).collect();
+        let to = kind["profile_id"].as_str().unwrap_or_default();
+        let instead = if to.is_empty() { "Choose a profile" } else { "A profile that isn't there" };
+        rows.push(row("profile_id", "Opens", Control::Choice { groups: vec![(SharedString::default(), others)], instead: instead.into() }, json!(to)));
+    }
+    rows.push(row("show_title", "Show title", Control::Switch, json!(cell["show_title"].as_bool().unwrap_or(shows_titles(profile)))));
+    rows
+}
+
+/// The fields of a step of a multi action, and what tells it from the others.
+fn step_rows(item: &Value, at: usize, known: &Known) -> (String, Vec<Row>) {
+    let steps = steps(item);
+    let at = at.min(steps.len().saturating_sub(1));
+    let Some(step) = steps.get(at).filter(|_| item["kind"]["type"] == "multi") else { return (String::new(), Vec::new()) };
+    let id = step["action_type"].as_str().unwrap_or_default();
+    let group = |(provider, actions): (&Provider, Vec<&Action>)| {
+        let name = if provider.needs_setup { format!("{} (needs setup)", provider.name) } else { provider.name.clone() };
+        (name.into(), actions.into_iter().map(|action| Choice { value: action.id.clone(), label: action.label.clone().into() }).collect())
+    };
+    let groups = known.actions.choices(KEY).map(group).collect();
+    let instead = if id.is_empty() { "Choose an action" } else { name_of(step, &known.actions) }.to_owned();
+    let mut rows = vec![row("step.action", "Action", Control::Choice { groups, instead: instead.into() }, json!(id))];
+    if let Some((_, action)) = known.actions.find(id) {
+        rows.extend(fields("step.inputs.", action, &step["inputs"]));
+    }
+    (format!("{at}/{}", step["cid"].as_str().unwrap_or_default()), rows)
+}
+
+/// The fields an action's settings have.
+fn fields(before: &str, action: &Action, inputs: &Value) -> Vec<Row> {
+    let inputs = action.filled_in(inputs);
+    let field = |input: &nervedeck_core::actions::Input| {
+        let value = inputs[&input.key].clone();
+        let is_empty = value.is_null() || value == "";
+        let text = match &value {
+            Value::String(_) => value.clone(),
+            Value::Null => json!(""),
+            other => json!(other.to_string()),
+        };
+        let placeholder = SharedString::from(input.placeholder.clone().unwrap_or_default());
+        let (control, value) = match input.kind {
+            InputKind::Page => return None,
+            InputKind::Readonly if is_empty => return None,
+            InputKind::Readonly => (Control::Note, text),
+            InputKind::Textarea => (Control::Lines { placeholder, tokens: input.placeholders }, text),
+            InputKind::Checkbox => (Control::Switch, json!(value == true)),
+            InputKind::Keybind => (Control::Shortcut, text),
+            InputKind::Combobox => (Control::App { placeholder }, if is_empty { json!("") } else { value }),
+            InputKind::Select => {
+                let choices = input.options.iter().map(|choice| Choice { value: choice.value.clone(), label: choice.label.clone().into() }).collect();
+                let instead = text.as_str().filter(|text| !text.is_empty()).unwrap_or("Choose").to_owned();
+                (Control::Choice { groups: vec![(SharedString::default(), choices)], instead: instead.into() }, text)
+            }
+            InputKind::Text | InputKind::File | InputKind::Unknown => (Control::Text { placeholder, tokens: input.placeholders }, text),
+        };
+        Some(row(format!("{before}{}", input.key), input.label.clone(), control, value))
+    };
+    action.inputs.iter().filter(|input| input.is_shown(&inputs)).filter_map(field).collect()
+}
+
+/// Set what the field `key` stands for. `shown`: whether the profile shows titles.
+fn put(item: &mut Value, key: &str, value: Value, at: At, shown: bool, actions: &Actions) {
+    if key == "layout" {
+        return cells::set_layout(item, value.as_str().unwrap_or("single"));
+    }
+    let cell = cells::subject_mut(item);
+    if let Some(field) = key.strip_prefix("step.") {
+        let at = at.step.min(steps(cell).len().saturating_sub(1));
+        let Some(step) = cell["kind"]["actions"].as_array_mut().and_then(|steps| steps.get_mut(at)) else { return };
+        return match field.strip_prefix("inputs.") {
+            Some(input) => set_input(step, input, value, actions),
+            None => {
+                let cid = step["cid"].as_str().map_or_else(cells::step_id, str::to_owned);
+                if let Some((_, action)) = value.as_str().and_then(|id| actions.find(id)) {
+                    *step = action.step(&cid);
+                }
+            }
+        };
+    }
+    if let Some(input) = key.strip_prefix("inputs.") {
+        return set_input(&mut cell["kind"], input, value, actions);
+    }
+    match key {
+        "title" => {
+            if !states_of(cell).is_empty() {
+                cell["kind"]["states"][at.state]["label"] = value.clone();
+            }
+            if at.state == 0 {
+                cell["label"] = value;
+            }
+        }
+        // Without its own word it goes with the profile.
+        "show_title" => cell["show_title"] = if value == shown { Value::Null } else { value },
+        "unit" => cell["kind"]["unit"] = if value == "" { Value::Null } else { value },
+        "min" | "max" | "profile_id" => cell["kind"][key] = value,
+        _ => log::error!("There is no field {key}"),
+    }
+}
+
+/// The first change of an action's settings also writes down what its other fields showed.
+fn set_input(kind: &mut Value, input: &str, value: Value, actions: &Actions) {
+    let mut inputs = action_of(kind, actions).map_or_else(|| kind["inputs"].clone(), |(_, action)| action.filled_in(&kind["inputs"]));
+    inputs[input] = value;
+    kind["inputs"] = inputs;
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    // Not all of it: GPUI has a `test` too.
+    #[cfg(target_os = "linux")]
+    use super::has_icon;
+    use super::{notes, put, rows, step_rows, Actions, At, Control, Known, ProfileEntry, CUSTOM};
+
+    fn known() -> Known {
+        let fade = json!({ "id": "fade", "label": "Fade", "type": "key", "inputs": [{ "key": "", "type": "plugin_settings" }] });
+        let glow = json!({ "id": "glow", "label": "Glow", "type": "key", "disabled": "too bright" });
+        let catalog = json!({ "plugins": [{ "manifest": { "id": "lights", "name": "Lights", "setup_required": true }, "actions": { "actions": [fade, glow] } }] });
+        let other = |id: &str, layout: &str| ProfileEntry { id: id.into(), name: Some(id.into()), layout: layout.into(), ..serde_json::from_value(json!({ "id": "", "type": "", "tags": [] })).unwrap() };
+        Known { actions: Actions::new(&catalog), profiles: vec![other("p", "grid"), other("q", "grid"), other("ring", "radial")] }
+    }
+
+    fn profile() -> Value {
+        json!({ "id": "p", "type": "grid", "show_labels": true })
+    }
+
+    fn key(action: &str, inputs: Value) -> Value {
+        json!({ "id": "k", "label": "K", "icon": null, "kind": { "type": "key", "action_type": action, "inputs": inputs } })
+    }
+
+    /// The fields by key, with what each shows.
+    fn shown(item: &Value, at: At) -> Vec<(String, Value)> {
+        rows(item, at, &profile(), &known()).into_iter().map(|row| (row.key, row.value)).collect()
+    }
+
+    fn is(fields: &[(&str, Value)]) -> Vec<(String, Value)> {
+        fields.iter().map(|(key, value)| ((*key).to_owned(), value.clone())).collect()
+    }
+
+    #[test]
+    fn an_action_shows_the_fields_it_uses_now() {
+        let first = if cfg!(target_os = "macos") { "cmd c" } else { "ctrl c" };
+        let preset = key("keybind", json!({}));
+        assert_eq!(shown(&preset, At::default()), is(&[("title", json!("K")), ("inputs.preset", json!(first)), ("show_title", json!(true))]), "what isn't set is what it starts with");
+        let own = key("keybind", json!({ "preset": CUSTOM, "keys": "ctrl k" }));
+        assert_eq!(shown(&own, At::default())[1..3], is(&[("inputs.preset", json!(CUSTOM)), ("inputs.keys", json!("ctrl k"))]));
+        assert_eq!(shown(&key("fade", json!({})), At::default()).len(), 2, "the plugin has a page for its settings");
+        assert_eq!(shown(&key("unknown", json!({ "x": 1 })), At::default()).len(), 2);
+
+        let link = json!({ "id": "l", "label": "", "show_title": false, "kind": { "type": "link", "profile_id": "q" } });
+        let rows = rows(&link, At::default(), &profile(), &known());
+        let Control::Choice { groups, .. } = &rows[1].control else { panic!("{rows:?}") };
+        assert_eq!(groups[0].1.iter().map(|choice| &*choice.value).collect::<Vec<_>>(), ["q"], "of its layout, and not itself");
+        assert_eq!((&rows[1].value, &rows[2].value), (&json!("q"), &json!(false)));
+    }
+
+    #[test]
+    fn a_field_changes_only_what_it_stands_for() {
+        let actions = known().actions;
+        let mut item = key("launch", json!({ "path": "a", "extra": [1] }));
+        let set = |item: &mut Value, key: &str, value: Value| put(item, key, value, At::default(), true, &actions);
+        set(&mut item, "title", json!("New"));
+        set(&mut item, "inputs.args", json!("--x"));
+        assert_eq!(item, json!({ "id": "k", "label": "New", "icon": null, "kind": { "type": "key", "action_type": "launch", "inputs": { "path": "a", "extra": [1], "args": "--x" } } }));
+        set(&mut item, "show_title", json!(false));
+        assert_eq!(item["show_title"], false);
+        set(&mut item, "show_title", json!(true));
+        assert_eq!(item["show_title"], Value::Null, "like the profile, whatever that will be");
+
+        let mut item = key("seek-forward", json!({}));
+        set(&mut item, "inputs.custom", json!("7"));
+        assert_eq!(item["kind"]["inputs"], json!({ "preset": "10", "custom": "7" }), "with what the other fields showed");
+
+        let turn = json!({ "id": "d", "label": "D", "icon": null, "kind": { "type": "dial", "action_type": "volume-dial", "inputs": {} } });
+        let mut dial = json!({ "id": "s", "label": "", "kind": { "type": "dial_slot", "layout": "single", "slices": [turn] } });
+        assert_eq!(shown(&dial, At::default()).iter().map(|(key, _)| &**key).collect::<Vec<_>>(), ["layout", "title", "inputs.step", "min", "max", "unit", "show_title"]);
+        set(&mut dial, "max", json!(5));
+        set(&mut dial, "unit", json!(""));
+        let inner = &dial["kind"]["slices"][0]["kind"];
+        assert_eq!((&inner["max"], &inner["unit"], &dial["kind"]["max"]), (&json!(5), &Value::Null, &Value::Null));
+        set(&mut dial, "layout", json!("stack"));
+        assert_eq!(shown(&dial, At::default()).iter().map(|(key, _)| &**key).collect::<Vec<_>>(), ["layout", "title", "show_title"], "its actions are inside now");
+    }
+
+    #[test]
+    fn each_state_has_its_title() {
+        let actions = known().actions;
+        let mut item = key("fade", json!({}));
+        item["kind"]["states"] = json!([{ "label": "old", "icon": "a" }, { "label": "Two", "icon": "b" }]);
+        let (first, second) = (At::default(), At { state: 1, ..At::default() });
+        assert_eq!([first, second].map(|at| shown(&item, at)[0].1.clone()), ["K", "Two"], "the first is what the key has");
+        put(&mut item, "title", json!("One"), first, true, &actions);
+        put(&mut item, "title", json!("2"), second, true, &actions);
+        assert_eq!((&item["label"], &item["kind"]["states"]), (&json!("One"), &json!([{ "label": "One", "icon": "a" }, { "label": "2", "icon": "b" }])));
+    }
+
+    #[test]
+    fn a_step_gets_another_action_and_keeps_its_id() {
+        let known = known();
+        let step = |cid: &str, action: &str| json!({ "cid": cid, "action_type": action, "inputs": {} });
+        let mut item = json!({ "id": "m", "label": "", "kind": { "type": "multi", "actions": [step("1", "lock"), step("2", "delay")] } });
+        let at = At { step: 1, ..At::default() };
+        let (of, rows) = step_rows(&item, 1, &known);
+        assert_eq!((&*of, rows.iter().map(|row| &*row.key).collect::<Vec<_>>()), ("1/2", vec!["step.action", "step.inputs.ms"]));
+        put(&mut item, "step.inputs.ms", json!("9"), at, true, &known.actions);
+        assert_eq!(item["kind"]["actions"], json!([step("1", "lock"), { "cid": "2", "action_type": "delay", "inputs": { "ms": "9" } }]));
+        put(&mut item, "step.action", json!("run"), at, true, &known.actions);
+        assert_eq!((&item["kind"]["actions"][1]["cid"], &item["kind"]["actions"][1]["action_type"]), (&json!("2"), &json!("run")));
+        assert_eq!(step_rows(&item, 9, &known).0, "1/2", "the last one, when there are fewer now");
+        assert_eq!(step_rows(&key("lock", json!({})), 0, &known).1, []);
+        let Control::Choice { groups, .. } = &rows[0].control else { panic!("{rows:?}") };
+        assert_eq!((&*groups[1].0, &*groups[1].1[0].value, groups[1].1.len()), ("Lights (needs setup)", "fade", 1), "not one that is disabled");
+    }
+
+    #[test]
+    fn what_keeps_an_action_from_working_is_said() {
+        let actions = known().actions;
+        let said = |action: &str| notes(&json!({ "action_type": action }), &actions).into_iter().map(|(bad, text)| (bad, text.to_string())).collect::<Vec<_>>();
+        assert_eq!(said("lock"), []);
+        assert_eq!(said("glow")[0], (true, "Disabled by NerveDeck: too bright".to_owned()));
+        assert_eq!(said("fade"), [(true, "Lights needs setup before this action works.".to_owned()), (false, "The settings of this action aren't in the new window yet.".to_owned())]);
+        assert_eq!(said("gone")[0].1, "The plugin of this action isn't installed.");
+        assert_eq!(said(""), []);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn an_icon_is_looked_for_by_a_program_only() {
+        assert_eq!(["firefox", "/usr/bin/gimp", "/usr/share/applications/My App.desktop", "", "ls -l", "echo $HOME"].map(has_icon), [true, true, true, false, false, false]);
+    }
+}

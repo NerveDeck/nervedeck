@@ -56,6 +56,8 @@ pub struct Canvas {
     /// The profiles that were open, by id: with the way back, and with what couldn't be saved yet.
     documents: HashMap<String, Document>,
     clipboard: Option<Value>,
+    /// The profile that is sent when typing in it pauses.
+    soon: Option<(String, Task<()>)>,
     /// The cell a drag started at. The drag itself may be over.
     dragging: Option<usize>,
     /// Selected by the last click, for a double click.
@@ -80,6 +82,7 @@ impl Canvas {
             at: None,
             documents: HashMap::new(),
             clipboard: None,
+            soon: None,
             dragging: None,
             clicked: None,
             on_screen: true,
@@ -94,6 +97,9 @@ impl Canvas {
     /// Show another profile, or the same one again because something about it may have changed.
     pub fn show(&mut self, open: Option<Open>, window: &mut Window, cx: &mut Context<Self>) {
         let another = self.open.as_ref().map(|open| &open.id) != open.as_ref().map(|open| &open.id);
+        if another {
+            self.flush(window, cx);
+        }
         self.open = open;
         if another {
             self.path.clear();
@@ -212,7 +218,7 @@ impl Canvas {
     }
 
     /// Go into the folder or dial that is selected, or out of the open one if that is the Back tile.
-    fn enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(cell), Some(place)) = (self.at, self.place()) else { return };
         if place.is_back(cell) {
             return self.leave(self.path.len().saturating_sub(1), window, cx);

@@ -144,7 +144,7 @@ const t = {
 try {
   await until("the app", () => ["Overlay commands on", "Control gateway accepting"].every((l) => t.log().includes(l)), 15000);
   await scenarios[process.argv[2]].steps(t);
-  if (t.apps().length !== 1) throw new Error(`${t.apps().length} apps are running`);
+  if (t.apps().length !== (scenarios[process.argv[2]].quits ? 0 : 1)) throw new Error(`${t.apps().length} apps are running`);
   if (/panicked at/.test(t.log())) throw new Error("something panicked in the app");
   // Ended without a word, as by a crash.
   for (const pid of t.apps()) process.kill(pid, "SIGKILL");

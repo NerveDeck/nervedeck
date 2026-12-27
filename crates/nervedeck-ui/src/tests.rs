@@ -17,6 +17,8 @@ use serde_json::{json, Value};
 use crate::frame::{self, Frame};
 use crate::profiles::{lines, Line};
 
+mod inspector;
+
 /// The engine's own layouts and one with keys, a display strip and dials.
 fn layouts() -> Vec<ProfileType> {
     let matrix = vec![vec![Control::Key; 4], vec![Control::Key; 4], vec![Control::Strip; 4], vec![Control::Dial; 4]];
@@ -133,6 +135,16 @@ impl Fake {
     fn answer(&mut self, request: Request) -> Outcome {
         Ok(match request {
             Request::GetProfileTypes {} => json!(layouts()),
+            Request::GetPlugins {} => {
+                let light = json!({ "id": "light", "label": "Light", "type": "key", "inputs": [{ "key": "", "type": "plugin_settings" }] });
+                json!(json!({ "plugins": [{ "manifest": { "id": "lights", "name": "Lights" }, "actions": { "actions": [light] } }] }).to_string())
+            }
+            Request::ListInstalledApps {} => {
+                let studio = json!({ "label": "Studio", "value": "/apps/studio.desktop", "working_dir": "/opt/studio" });
+                json!(json!([{ "label": "Files", "value": "/apps/files.desktop" }, studio]).to_string())
+            }
+            Request::ExtractAppIcon { exe_path } => json!(format!("{}.png", exe_path.rsplit('/').next().unwrap().trim_end_matches(".desktop"))),
+            Request::FetchUrlFavicon { .. } => json!("site.png"),
             Request::GetDeckIndex {} => deck::deck_index(&self.doc),
             Request::GetDeckProfile { id } => self.profile(&id).clone(),
             Request::SaveDeckProfile { profile } => {
@@ -390,7 +402,7 @@ fn the_window_follows_the_engine(cx: &mut TestAppContext) {
 
     open.fake.borrow_mut().asked.clear();
     open.hear(Event::PluginCatalogChanged, cx);
-    let asked = [Request::GetProfileTypes {}, Request::GetDeckIndex {}, Request::GetDeckProfile { id: "day".into() }];
+    let asked = [Request::GetProfileTypes {}, Request::GetPlugins {}, Request::GetDeckIndex {}, Request::GetDeckProfile { id: "day".into() }];
     assert_eq!(open.fake.borrow().asked, asked, "a plugin may have brought a layout, or settings for a tile");
 }
 

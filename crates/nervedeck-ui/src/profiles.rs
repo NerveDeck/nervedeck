@@ -14,6 +14,7 @@ use nervedeck_core::profile_types::{self, ProfileType};
 use crate::canvas::{profile_name, Canvas, Open};
 use crate::engine::ask;
 use crate::icons::icon;
+use crate::inspector::Inspector;
 
 pub mod edit;
 use edit::{Added, MoveDown, MoveUp, NewProfile, Rename, Renaming};
@@ -28,6 +29,7 @@ pub struct Profiles {
     /// The id of the profile shown.
     open: Option<String>,
     canvas: Entity<Canvas>,
+    inspector: Entity<Inspector>,
     search: Entity<InputState>,
     keys: FocusHandle,
     scroll: ScrollHandle,
@@ -49,11 +51,13 @@ impl Profiles {
         let canvas = cx.new(|cx| Canvas::new(window, cx));
         // A name may have been changed or changed back.
         cx.observe(&canvas, |_, _, cx| cx.notify()).detach();
+        let inspector = cx.new(|cx| Inspector::new(canvas.clone(), window, cx));
         let mut profiles = Self {
             types: Vec::new(),
             list: Vec::new(),
             open: None,
             canvas,
+            inspector,
             search,
             keys: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -65,9 +69,12 @@ impl Profiles {
         profiles
     }
 
-    /// Read the list again, and the layouts if there may be other ones.
-    pub fn load(&mut self, layouts: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let types = layouts.then(|| ask::<Vec<ProfileType>>(Request::GetProfileTypes {}, cx));
+    /// Read the list again, and what plugins bring to it if that may be something else now.
+    pub fn load(&mut self, plugins: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let types = plugins.then(|| ask::<Vec<ProfileType>>(Request::GetProfileTypes {}, cx));
+        if plugins {
+            self.load_actions(window, cx);
+        }
         let index = ask::<DeckIndex>(Request::GetDeckIndex {}, cx);
         self.asked += 1;
         let number = self.asked;
@@ -92,7 +99,21 @@ impl Profiles {
         .detach();
     }
 
+    fn load_actions(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let catalog = ask::<String>(Request::GetPlugins {}, cx);
+        let inspector = self.inspector.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            let catalog = catalog.await.and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()));
+            cx.update(|window, cx| match catalog {
+                Ok(catalog) => inspector.update(cx, |inspector, cx| inspector.set_actions(&catalog, window, cx)),
+                Err(e) => window.push_notification((NotificationType::Error, SharedString::from(format!("The plugins can't be read: {e}"))), cx),
+            })
+        })
+        .detach();
+    }
+
     fn take(&mut self, list: Vec<ProfileEntry>, window: &mut Window, cx: &mut Context<Self>) {
+        self.inspector.update(cx, |inspector, cx| inspector.set_profiles(list.clone(), window, cx));
         self.list = list;
         let is_there = |id: &str| self.list.iter().any(|p| p.id == id);
         self.canvas.update(cx, |canvas, _| canvas.keep(is_there));
@@ -296,6 +317,7 @@ impl Render for Profiles {
             .items_start()
             .child(self.list(window, cx))
             .child(div().flex_1().min_w_0().h_full().child(self.canvas.clone()))
+            .child(self.inspector.clone())
     }
 }
 

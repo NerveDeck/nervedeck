@@ -16,11 +16,14 @@ use serde_json::Value;
 mod arrange;
 mod canvas;
 mod cells;
+mod combo;
 mod document;
 mod engine;
 mod files;
+mod form;
 mod frame;
 mod icons;
+mod inspector;
 mod pictures;
 mod profiles;
 mod tile;
@@ -95,7 +98,10 @@ async fn show(engine: &Arc<Engine>, mut said: UnboundedReceiver<ToWindow>, cx: &
             }
             // A plugin's own settings page (plan 6.4).
             ToWindow::OpenPage { title, .. } => log::warn!("The settings page of {title} can't be shown in this window yet"),
-            ToWindow::Close => break,
+            ToWindow::Close => {
+                window.update(cx, |_, window, cx| frame.update(cx, |frame, cx| frame.finish(window, cx)))?;
+                break;
+            }
             ToWindow::Answer { .. } => {}
         }
     }

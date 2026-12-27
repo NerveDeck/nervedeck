@@ -11,7 +11,7 @@ const EMPTY = { id: "", kind: { type: "empty" } };
 const PICTURE = key("Picture", "imports/red.svg", { show_title: false });
 
 const row = (n, what) => Array(n).fill(what);
-const LAYOUTS = [
+export const LAYOUTS = [
   { id: "plus", label: "Plus", matrix: [row(4, "key"), row(4, "key"), row(4, "strip"), row(4, "dial")], strip: { w: 800, h: 100 } },
   { id: "mixer", label: "Mixer", matrix: [row(6, "dial"), row(6, "key"), ["key", "key", "", "", "key", "key"], row(3, "key")] },
 ];
@@ -59,9 +59,9 @@ const looks = (appearance) => ({
     t.poke(DOWN);
     await t.shows("plus", red);
     // Its second dial, by the dial itself, and its folder.
-    t.poke(`click 682 749 ${ENTER}`);
+    t.poke(`click 533 749 ${ENTER}`);
     await t.shows("stack", (colours) => !red(colours));
-    t.poke(`${ESC} click 830 280 ${ENTER} ${RIGHT}`);
+    t.poke(`${ESC} click 689 333 ${ENTER} ${RIGHT}`);
     await t.shows("folder", red);
     t.poke(`click 120 432 ${DOWN}`);
     await t.shows("mixer", red);
@@ -70,7 +70,7 @@ const looks = (appearance) => ({
 });
 
 /// What is on the cells of a profile, a folder or a dial, all the way down. The empty ones say nothing.
-const filled = (slices) => Object.fromEntries(slices.flatMap((cell, n) => {
+export const filled = (slices) => Object.fromEntries(slices.flatMap((cell, n) => {
   if (cell.kind.type === "empty") return [];
   return [[n, cell.kind.slices ? { ...cell, kind: { ...cell.kind, slices: filled(cell.kind.slices) } } : cell]];
 }));
@@ -98,24 +98,24 @@ const canvas_edit = {
     await t.shows("plus", red);
 
     // The first key onto the seventh.
-    const drag = t.poking("move 521 333 down left move 560 360 move 700 420 move 850 505 wait 2500 up left");
+    const drag = t.poking("move 371 333 down left move 410 360 move 550 420 move 700 505 wait 2500 up left");
     await t.sleep(300);
     await t.shows("dragged", red);
     await drag;
     await saved("two keys to change places", (now) => now[6].label === "Go live" && now[0].label === "Screenshot");
     assert.deepEqual(cells(), { ...was, 0: was[6], 6: was[0] }, "with their ids and all that is known of them");
     // A dial by the display above it, and a key on a dial, which has no place for it.
-    t.poke("drag 529 620 836 749");
+    t.poke("drag 379 620 686 749");
     await saved("two dials to change places", (now) => now[8].id === "tracks" && now[10].id === "sound");
-    t.poke("drag 680 333 836 749");
+    t.poke("drag 530 333 686 749");
     await t.shows("refused", red);
     assert.deepEqual(cells(), { ...was, 0: was[6], 6: was[0], 8: was[10], 10: was[8] });
 
     // The menu, by the right button. Then a copy into the folder, and all of it undone.
     t.poke("press right wait 100");
-    t.poke("move 521 492 press right");
+    t.poke("move 371 492 press right");
     await t.shows("menu", red);
-    t.poke(`${ESC} wait 100 key ctrl+46 click 838 333 ${ENTER} key ctrl+47`);
+    t.poke(`${ESC} wait 100 key ctrl+46 click 689 333 ${ENTER} key ctrl+47`);
     await saved("the copy", (now) => now[2].kind.slices[4]?.label === "Play");
     assert.notEqual(cells()[2].kind.slices[4].id, "Play", "it is another one");
     await t.shows("copied", red);

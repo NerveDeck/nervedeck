@@ -123,14 +123,14 @@ fn modifier_flag(vk: u32) -> u64 {
 
 /// A sendkeys token: a key (as a Windows VK) or a media key (NX_KEYTYPE_*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Token {
+pub(crate) enum Token {
     Key(u32),
     Media(i64),
 }
 
 /// Token grammar shared with Windows (`action::send_keys`). `mod` is Command
 /// here (Ctrl on Windows); `win`/`meta`/`cmd` are the Command key.
-fn parse_token(token: &str) -> Option<Token> {
+pub(crate) fn parse_token(token: &str) -> Option<Token> {
     let t = token.to_ascii_lowercase();
     let vk = match t.as_str() {
         "ctrl" | "control" | "lctrl" | "rctrl" => 0x11,
