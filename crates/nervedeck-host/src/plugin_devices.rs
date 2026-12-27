@@ -88,7 +88,7 @@ pub fn key(plugin: &str, device_id: &str) -> String {
 }
 
 /// The devices' records: `plugin-devices.json`, read once and kept (see `file_cache`). Every write
-/// goes through [`save`], so the list here is what the file holds.
+/// goes through [`change`], so the list here is what the file holds.
 static RECORDS: crate::file_cache::ListCache<DeviceRecord> = crate::file_cache::ListCache::new();
 
 fn read_file() -> Vec<DeviceRecord> {
@@ -100,13 +100,14 @@ pub fn load() -> Vec<DeviceRecord> {
     RECORDS.get(read_file)
 }
 
-fn save(list: &[DeviceRecord]) {
-    if let Ok(text) = serde_json::to_string_pretty(list) {
-        if let Err(e) = config::write_plugin_devices(&text) {
+/// Change the list and save it. `f` gives None when there is nothing to save.
+fn change<R>(f: impl FnOnce(&mut Vec<DeviceRecord>) -> Option<R>) -> Option<R> {
+    let write = |list: &[DeviceRecord]| {
+        if let Err(e) = serde_json::to_string_pretty(list).map_err(Into::into).and_then(|text| config::write_plugin_devices(&text)) {
             log::warn!("plugin-devices.json could not be written: {e:#}");
         }
-        RECORDS.set(list.to_vec());
-    }
+    };
+    RECORDS.change(read_file, write, f)
 }
 
 /// The record of device `id` (its key), if there is one.
@@ -122,14 +123,15 @@ pub fn is_enabled(id: &str) -> bool {
 
 /// Change record `id` and save it when it changed. False when there is no such device.
 fn edit(id: &str, f: impl FnOnce(&mut DeviceRecord)) -> bool {
-    let mut list = load();
-    let Some(r) = list.iter_mut().find(|r| r.id == id) else { return false };
-    let before = r.clone();
-    f(r);
-    if *r != before {
-        save(&list);
-    }
-    true
+    let mut found = false;
+    change(|list| {
+        let r = list.iter_mut().find(|r| r.id == id)?;
+        found = true;
+        let before = r.clone();
+        f(r);
+        (*r != before).then_some(())
+    });
+    found
 }
 
 pub fn set_background_hash(id: &str, which: crate::device_backgrounds::Which, hash: Option<String>) {
@@ -234,23 +236,24 @@ pub fn attach(app: &Host, plugin: &str, params: Value) -> Result<Value, String> 
     let profile_type = manifest.profile_type_of(&p.layout).ok_or_else(|| format!("device_attach: the manifest names no layout '{}'", p.layout))?;
     let on_demand = manifest.is_on_demand();
     let id = key(plugin, &p.device_id);
-    let mut list = load();
-    let is_new = !list.iter().any(|r| r.id == id);
     let label = p.label.or(p.model).unwrap_or_else(|| manifest.name.clone());
-    let has_shortcut = list.iter().any(|r| r.keybind.is_some());
-    match list.iter_mut().find(|r| r.id == id) {
-        Some(r) => {
-            r.profile_type = profile_type.clone();
-            r.label = label;
+    let is_new = change(|list| {
+        let has_shortcut = list.iter().any(|r| r.keybind.is_some());
+        match list.iter_mut().find(|r| r.id == id) {
+            Some(r) => {
+                r.profile_type = profile_type.clone();
+                r.label = label;
+                Some(false)
+            }
+            None => {
+                let mut new = DeviceRecord::new(plugin, &p.device_id, profile_type.clone(), label);
+                new.enabled = on_demand;
+                new.keybind = (on_demand && !has_shortcut).then(first_shortcut);
+                list.push(new);
+                Some(true)
+            }
         }
-        None => {
-            let mut new = DeviceRecord::new(plugin, &p.device_id, profile_type.clone(), label);
-            new.enabled = on_demand;
-            new.keybind = (on_demand && !has_shortcut).then(first_shortcut);
-            list.push(new);
-        }
-    }
-    save(&list);
+    }) == Some(true);
     let pid = if on_demand { app.plugin_host.pid(plugin) } else { None };
     if let Some(pid) = pid {
         nervedeck_os::window::exclude_pid(pid);
@@ -289,6 +292,7 @@ const RADIAL_DEVICE: &str = "radial";
 /// The old overlay's profiles moved (`nervedeck_core::overlay_move`): keep its shortcut and its default
 /// profile for the menu that shows them now, which may not be installed yet.
 pub fn keep_moved(moved: &nervedeck_core::overlay_move::Moved) -> anyhow::Result<()> {
+    let _alone = RECORDS.changing();
     // Read strictly: a damaged file must stop the move, not be written over.
     let text = config::read_plugin_devices()?;
     let list = with_moved(serde_json::from_str(&text)?, moved);
@@ -452,15 +456,15 @@ pub fn forget(app: &Host, id: &str) -> bool {
     if owner(app, id).is_some() {
         return false;
     }
-    let mut list = load();
-    let before = list.len();
-    list.retain(|r| r.id != id);
-    if list.len() == before {
-        return false;
+    let forgotten = change(|list| {
+        let before = list.len();
+        list.retain(|r| r.id != id);
+        (list.len() != before).then_some(())
+    });
+    if forgotten.is_some() {
+        crate::deck_views::forget(app, id);
     }
-    save(&list);
-    crate::deck_views::forget(app, id);
-    true
+    forgotten.is_some()
 }
 
 /// The Devices page's list: every known device, with whether it is plugged in now.

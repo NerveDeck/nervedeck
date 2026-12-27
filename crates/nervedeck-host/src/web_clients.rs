@@ -286,20 +286,20 @@ impl WebClients {
     /// Devices → phone `id` → Background (`hash` of its image, None for no picture). Returns the
     /// hash it had, so the caller can drop that image when nothing uses it any more.
     pub fn set_background(&self, id: &str, hash: Option<String>) -> Option<Option<String>> {
-        let mut list = load_approved();
-        let entry = list.iter_mut().find(|c| c.id == id)?;
-        let old = std::mem::replace(&mut entry.background, hash);
-        save_approved(&list);
-        Some(old)
+        change(|list| {
+            let entry = list.iter_mut().find(|c| c.id == id)?;
+            Some(std::mem::replace(&mut entry.background, hash))
+        })
     }
 
     /// Phone `id` reported its screen size (`set_device_info`). Saved only when it changed, which is the answer.
     pub fn set_screen(&self, id: &str, screen: Screen) -> bool {
-        let mut list = load_approved();
-        let Some(entry) = list.iter_mut().find(|c| c.id == id && c.screen != Some(screen)) else { return false };
-        entry.screen = Some(screen);
-        save_approved(&list);
-        true
+        change(|list| {
+            let entry = list.iter_mut().find(|c| c.id == id && c.screen != Some(screen))?;
+            entry.screen = Some(screen);
+            Some(())
+        })
+        .is_some()
     }
 
     /// Rename phone `id` (its name in Devices; the phone sends a generic one).
@@ -308,20 +308,22 @@ impl WebClients {
         if label.is_empty() {
             return false;
         }
-        let mut list = load_approved();
-        let Some(entry) = list.iter_mut().find(|c| c.id == id) else { return false };
-        entry.label = label.chars().take(60).collect();
-        save_approved(&list);
-        true
+        change(|list| {
+            let entry = list.iter_mut().find(|c| c.id == id)?;
+            entry.label = label.chars().take(60).collect();
+            Some(())
+        })
+        .is_some()
     }
 
     pub fn revoke(&self, id: &str) -> bool {
-        let mut list = load_approved();
-        let before = list.len();
-        list.retain(|c| c.id != id);
-        let removed = list.len() != before;
+        let removed = change(|list| {
+            let before = list.len();
+            list.retain(|c| c.id != id);
+            (list.len() != before).then_some(())
+        })
+        .is_some();
         if removed {
-            save_approved(&list);
             self.cancel_live(id);
         }
         if self.resolve_pending(id, ApprovalOutcome::Deny("revoked".into())) {
@@ -340,7 +342,7 @@ fn now_unix_secs() -> String {
 }
 
 /// The paired phones: `approved-clients.json`, read once and kept (see `file_cache`). Every write
-/// goes through [`save_approved`], so the list here is what the file holds.
+/// goes through [`change`], so the list here is what the file holds.
 static APPROVED: crate::file_cache::ListCache<ApprovedClient> = crate::file_cache::ListCache::new();
 
 fn read_approved_file() -> Vec<ApprovedClient> {
@@ -353,36 +355,35 @@ pub fn load_approved() -> Vec<ApprovedClient> {
     APPROVED.get(read_approved_file)
 }
 
-fn save_approved(list: &[ApprovedClient]) {
-    if let Ok(text) = serde_json::to_string_pretty(list) {
-        if let Err(e) = config::write_approved_clients(&text) {
+/// Change the list and save it. `f` gives None when there is nothing to save.
+fn change<R>(f: impl FnOnce(&mut Vec<ApprovedClient>) -> Option<R>) -> Option<R> {
+    let write = |list: &[ApprovedClient]| {
+        if let Err(e) = serde_json::to_string_pretty(list).map_err(Into::into).and_then(|text| config::write_approved_clients(&text)) {
             log::warn!("approved-clients.json could not be written: {e:#}");
         }
-        // What the next start would read: a phone with no key is not kept.
-        APPROVED.set(list.iter().filter(|c| c.public_key.is_some()).cloned().collect());
-    }
+    };
+    APPROVED.change(read_approved_file, write, f)
 }
 
 /// Lock phone `id`'s deck to `profile` (None: unlocked). Saved only when it changed.
 pub fn set_deck_lock(id: &str, profile: Option<String>) {
-    let mut list = load_approved();
-    let Some(entry) = list.iter_mut().find(|c| c.id == id) else { return };
-    if entry.deck_lock == profile {
-        return;
-    }
-    entry.deck_lock = profile;
-    save_approved(&list);
+    change(|list| {
+        let entry = list.iter_mut().find(|c| c.id == id && c.deck_lock != profile)?;
+        entry.deck_lock = profile;
+        Some(())
+    });
 }
 
 /// Devices → a device → Profiles: the profiles it may use (None = all of its type) and its own
 /// default. False when there is no such device.
 pub fn set_deck_scope(id: &str, profiles: Option<Vec<String>>, default: Option<String>) -> bool {
-    let mut list = load_approved();
-    let Some(entry) = list.iter_mut().find(|c| c.id == id) else { return false };
-    entry.deck_profiles = profiles;
-    entry.deck_default = default;
-    save_approved(&list);
-    true
+    change(|list| {
+        let entry = list.iter_mut().find(|c| c.id == id)?;
+        entry.deck_profiles = profiles;
+        entry.deck_default = default;
+        Some(())
+    })
+    .is_some()
 }
 
 /// The approved phone with this Noise static key (base64).
@@ -443,15 +444,19 @@ pub fn add_approved(id: &str, label: &str, phone_id: Option<&str>, public_key: &
         deck_profiles: None,
         deck_default: None,
     };
-    save_approved(&with_approved(load_approved(), entry));
+    change(|list| {
+        *list = with_approved(std::mem::take(list), entry);
+        Some(())
+    });
     Permissions::default()
 }
 
 /// See [`with_phone_id`].
 pub fn note_phone_id(id: &str, phone_id: &str) {
-    if let Some(list) = with_phone_id(&load_approved(), id, phone_id) {
-        save_approved(&list);
-    }
+    change(|list| {
+        *list = with_phone_id(list, id, phone_id)?;
+        Some(())
+    });
 }
 
 #[cfg(test)]

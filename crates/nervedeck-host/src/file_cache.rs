@@ -10,16 +10,18 @@
 //! use (a file read) and the caller's own closure, which must not take another lock.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 pub struct ListCache<T> {
     list: Mutex<Option<Vec<T>>>,
+    /// Held from reading the list until its change is written.
+    changing: Mutex<()>,
     reads: AtomicU64,
 }
 
 impl<T: Clone> ListCache<T> {
     pub const fn new() -> Self {
-        Self { list: Mutex::new(None), reads: AtomicU64::new(0) }
+        Self { list: Mutex::new(None), changing: Mutex::new(()), reads: AtomicU64::new(0) }
     }
 
     /// Run `f` on the list. `load` reads the file; it runs on the first use only.
@@ -35,6 +37,22 @@ impl<T: Clone> ListCache<T> {
     /// A copy of the list.
     pub fn get(&self, load: impl FnOnce() -> Vec<T>) -> Vec<T> {
         self.with(load, <[T]>::to_vec)
+    }
+
+    /// Change the list and `write` the file. Nobody else changes it between the two, so of two changes made at the
+    /// same moment (two plugins that start together) neither is lost. `f` gives None when there is nothing to write.
+    pub fn change<R>(&self, load: impl FnOnce() -> Vec<T>, write: impl FnOnce(&[T]), f: impl FnOnce(&mut Vec<T>) -> Option<R>) -> Option<R> {
+        let _alone = self.changing();
+        let mut list = self.get(load);
+        let done = f(&mut list)?;
+        write(&list);
+        self.set(list);
+        Some(done)
+    }
+
+    /// Nobody else changes the list while this is held. For a change that is more than [`Self::change`].
+    pub fn changing(&self) -> MutexGuard<'_, ()> {
+        self.changing.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Replace the list: the file now holds exactly this.
@@ -87,6 +105,30 @@ mod tests {
         let mut mine = cache.get(|| vec!["x".to_owned()]);
         mine.push("y".to_owned());
         assert_eq!(cache.get(|| unreachable!()), ["x"], "changing the copy does not change the list");
+    }
+
+    /// Two plugins that attach their devices together: one device was missing afterwards.
+    #[test]
+    fn changes_made_at_the_same_moment_are_all_kept() {
+        let cache: ListCache<u64> = ListCache::new();
+        let file = Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            for t in 0..8 {
+                let (cache, file) = (&cache, &file);
+                s.spawn(move || {
+                    for i in 0..20 {
+                        let write = |list: &[u64]| {
+                            std::thread::sleep(std::time::Duration::from_micros(50));
+                            *file.lock().unwrap() = list.to_vec();
+                        };
+                        cache.change(Vec::new, write, |list| Some(list.push(t * 100 + i)));
+                    }
+                });
+            }
+        });
+        assert_eq!(cache.get(Vec::new).len(), 160);
+        assert_eq!(*file.lock().unwrap(), cache.get(Vec::new), "the file holds the same");
+        assert_eq!(cache.change(Vec::new, |_| panic!("nothing to write"), |_| None::<()>), None);
     }
 
     #[test]
