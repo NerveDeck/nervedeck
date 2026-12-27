@@ -29,6 +29,7 @@ mod inspector;
 mod picker;
 mod pictures;
 mod profiles;
+mod rules;
 mod tile;
 #[cfg(test)]
 mod tests;

@@ -1,11 +1,13 @@
 //! The settings of a profile itself, not of what is in it: the fields, and what each one changes.
 
 use nervedeck_core::deck;
+use nervedeck_core::profile_types::RADIAL_TYPE;
 use serde_json::{json, Value};
 
 use crate::form::{line, row, Choice, Control, Row};
 use crate::inspector::Known;
 use crate::profiles::MISSING;
+use crate::rules;
 
 pub fn rows(profile: &Value, known: &Known) -> Vec<Row> {
     let tags = deck::clean_tags(&profile["tags"]);
@@ -18,6 +20,7 @@ pub fn rows(profile: &Value, known: &Known) -> Vec<Row> {
         row("show_labels", "Show titles", Control::Switch, json!(profile["show_labels"] == true)),
         Row { hint: what_for.into(), ..row("tags", "Tags", Control::Tags { others: others(profile, known) }, json!(tags)) },
     ];
+    rows.extend(rules::rows(&profile["auto_open"], deck::profile_type(profile) == RADIAL_TYPE, known));
     // It does nothing without the control API.
     if known.assistants || profile["assistant"] == true {
         let hint = "Assistants connected over MCP can see this profile and run what is in it.";
@@ -26,7 +29,11 @@ pub fn rows(profile: &Value, known: &Known) -> Vec<Row> {
     rows
 }
 
-pub fn put(profile: &mut Value, key: &str, value: Value) {
+/// Set what the field `key` stands for.
+pub fn put(profile: &mut Value, key: &str, value: Value, known: &Known) {
+    if let Some(key) = key.strip_prefix("auto_open.") {
+        return rules::put(&mut profile["auto_open"], key, value, known);
+    }
     match key {
         "icon" | "name" | "type" | "show_labels" | "tags" | "assistant" => profile[key] = value,
         _ => log::error!("There is no field {key}"),
@@ -58,7 +65,7 @@ mod tests {
 
     #[test]
     fn a_profile_shows_what_it_has() {
-        let shown = |profile: &Value, assistants| rows(profile, &known(assistants)).into_iter().map(|row| (row.key, row.value)).collect::<Vec<_>>();
+        let shown = |profile: &Value, assistants| rows(profile, &known(assistants)).into_iter().filter(|row| !row.key.starts_with("auto_open")).map(|row| (row.key, row.value)).collect::<Vec<_>>();
         let is = |fields: &[(&str, Value)]| fields.iter().map(|(key, value)| ((*key).to_owned(), value.clone())).collect::<Vec<_>>();
         let bare = json!({ "id": "p" });
         assert_eq!(shown(&bare, false), is(&[("icon", Value::Null), ("name", json!("")), ("type", json!("grid")), ("show_labels", json!(false)), ("tags", json!([]))]));
@@ -69,15 +76,16 @@ mod tests {
     #[test]
     fn the_tags_of_the_others_are_offered_once() {
         let rows = rows(&json!({ "id": "p", "tags": ["Own"] }), &known(false));
-        let Control::Tags { others } = &rows.last().unwrap().control else { panic!("{rows:?}") };
+        let Control::Tags { others } = &rows[4].control else { panic!("{rows:?}") };
         assert_eq!(*others, ["audio", "Video", "work"]);
     }
 
     #[test]
     fn a_field_is_all_that_changes() {
         let mut profile = json!({ "id": "p", "name": "P", "other": 1 });
-        put(&mut profile, "name", json!("Q"));
-        put(&mut profile, "other", json!(2));
-        assert_eq!(profile, json!({ "id": "p", "name": "Q", "other": 1 }));
+        put(&mut profile, "name", json!("Q"), &known(false));
+        put(&mut profile, "other", json!(2), &known(false));
+        put(&mut profile, "auto_open.add", Value::Null, &known(false));
+        assert_eq!(profile, json!({ "id": "p", "name": "Q", "other": 1, "auto_open": { "combine": "all", "conditions": [{ "kind": "app", "value": "" }] } }));
     }
 }

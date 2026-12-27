@@ -198,3 +198,71 @@ fn the_profile_is_deleted_from_its_settings(cx: &mut TestAppContext) {
     open.click("delete-profile", cx);
     assert!(!open.is_there("ok", cx), "not the last one");
 }
+
+#[gpui_kit::test]
+fn a_rule_is_built_one_condition_after_the_other(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    let rule = || open.has("day", "auto_open");
+    open.click("day", cx);
+    open.click("about", cx);
+    open.click("auto_open.add", cx);
+    assert_eq!(rule(), json!({ "combine": "all", "conditions": [{ "kind": "app", "value": "" }] }));
+    assert!(!open.is_there("auto_open.combine", cx), "there is only one");
+    // One of the apps that are open.
+    open.click("auto_open.0.value.offers", cx);
+    open.press("down enter", cx);
+    assert_eq!((open.text("auto_open.0.value", cx).as_deref(), &rule()["conditions"][0]["value"]), (Some("org.studio"), &json!("org.studio")));
+    open.click("auto_open.0.value", cx);
+    open.press("end", cx);
+    open.type_in("2", cx);
+    open.pause(cx);
+    assert_eq!(rule()["conditions"][0]["value"], "org.studio2", "or whatever is typed");
+
+    open.click("auto_open.add", cx);
+    open.choose("auto_open.1.kind", "file type isn", cx);
+    assert_eq!(rule()["conditions"][1], json!({ "kind": "signal", "signal": "files.kind", "value": [], "not": true }));
+    open.click("auto_open.1.value", cx);
+    open.pause(cx);
+    open.press("down enter down enter", cx);
+    open.pause(cx);
+    assert_eq!(rule()["conditions"][1]["value"], json!(["png", "pdf"]));
+    open.press("escape", cx);
+    open.pause(cx);
+    open.click("auto_open.0.remove", cx);
+    assert_eq!(rule()["conditions"].as_array().unwrap().len(), 1);
+    assert_eq!(open.text("auto_open.0.value", cx).as_deref(), Some(""), "it moved up");
+
+    // The field with the keyboard is gone, and the shortcuts work all the same.
+    for _ in 0..4 {
+        open.press(&ctrl("z"), cx);
+    }
+    assert_eq!(rule()["conditions"], json!([{ "kind": "app", "value": "org.studio2" }, { "kind": "title", "value": "" }]), "step by step");
+    open.press(&ctrl("z z z z"), cx);
+    assert_eq!((rule(), open.is_about(cx)), (Value::Null, true));
+}
+
+#[gpui_kit::test]
+fn a_rule_about_a_plugin_that_is_gone_is_kept(cx: &mut TestAppContext) {
+    let mut all = profiles();
+    let rule = json!({ "combine": "any", "conditions": [{ "kind": "signal", "signal": "files.kind", "value": ["png", "old"] }, { "kind": "title", "value": "x" }] });
+    all[1]["auto_open"] = rule.clone();
+    let open = window(cx, json!({}), all);
+    open.fake.borrow_mut().no_files = true;
+    open.click("day", cx);
+    open.click("about", cx);
+    assert!(!open.is_there("auto_open.0.value", cx));
+    open.click("auto_open.1.value", cx);
+    open.press("end", cx);
+    open.type_in("y", cx);
+    open.pause(cx);
+    assert_eq!(open.has("day", "auto_open")["conditions"][0], rule["conditions"][0]);
+    // It is back.
+    open.fake.borrow_mut().no_files = false;
+    open.hear(Event::SignalsChanged, cx);
+    assert!(open.is_there("auto_open.0.value", cx));
+    open.click("auto_open.0.value", cx);
+    open.pause(cx);
+    open.press("down down enter", cx);
+    open.pause(cx);
+    assert_eq!(open.has("day", "auto_open")["conditions"][0]["value"], json!(["old", "png", "pdf"]), "with what it doesn't offer any more");
+}

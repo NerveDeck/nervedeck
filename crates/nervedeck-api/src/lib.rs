@@ -83,6 +83,8 @@ pub enum Request {
     // ── Rules and shortcuts ──
     /// The app of the frontmost window that isn't ours.
     ForegroundAppName {},
+    /// The apps with a window that is open now and isn't ours, the last used first ([`OpenApp`]).
+    ListOpenApps {},
     /// Why a rule's `/regex/` won't compile; null when it's fine.
     CheckMatchPattern { pattern: String },
     /// Every signal a rule can use here, with its value now.
@@ -236,6 +238,13 @@ pub struct ProfileEntry {
     #[serde(rename = "type")]
     pub layout: String,
     pub tags: Vec<String>,
+}
+
+/// An app with an open window: what rules know it by, and its name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OpenApp {
+    pub id: String,
+    pub name: String,
 }
 
 /// What happened, for a window that is open. As JSON: `{ "event": "plugin-connected", "payload": … }`.

@@ -111,6 +111,8 @@ struct Fake {
     /// The icon packs there are besides Lava, or without it.
     packs: Vec<String>,
     no_lava: bool,
+    /// The plugin that knows which files are selected isn't running.
+    no_files: bool,
 }
 
 /// A PNG with one pixel.
@@ -217,6 +219,13 @@ impl Fake {
                 self.views.remove(&client);
                 Value::Null
             }
+            Request::ListSignals {} => {
+                let kinds = json!([{ "value": "png", "label": "PNG" }, { "value": "pdf", "label": "PDF" }]);
+                let state = json!({ "id": "core.window.state", "label": "Window state", "kind": "enum", "options": [{ "value": "normal", "label": "Normal" }], "owner": "core", "owner_name": null, "value": null, "has_value": false });
+                let files = json!({ "id": "files.kind", "label": "File type", "kind": "enum", "options": kinds, "owner": "files", "owner_name": "Files", "value": ["png"], "has_value": true });
+                if self.no_files { json!([state]) } else { json!([state, files]) }
+            }
+            Request::ListOpenApps {} => json!([{ "id": "org.studio", "name": "Studio" }, { "id": "code", "name": "code" }]),
             Request::GetIconImage { .. } => json!({ "mime": "image/png", "base64": DOT, "forever": true }),
             Request::ListIcons {} => {
                 let pack = |id: &str| json!({ "id": id, "name": id, "author": "Ada", "version": null, "url": "https://example.com", "icons": [{ "value": format!("packs/{id}/icons/fire.gif"), "name": "Fire", "tags": [], "animated": true }] });

@@ -8,7 +8,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use nervedeck_api::{ProfileEntry, Request};
+use nervedeck_api::{OpenApp, ProfileEntry, Request};
 use nervedeck_core::actions::{Action, Actions, InputKind, Provider, CUSTOM, OWN};
 use nervedeck_core::profile_types::{ProfileType, DIAL, DIAL_SLOT, FOLDER, KEY};
 use serde_json::{json, Value};
@@ -21,6 +21,7 @@ use crate::cells;
 use crate::engine::ask;
 use crate::form::{line, row, started_by, Choice, Control, Edited, Form, Row};
 use crate::icons::icon;
+use crate::rules::Signal;
 use crate::tile::{chip, lucide};
 
 const WIDTH: Pixels = px(300.);
@@ -40,6 +41,10 @@ pub struct Known {
     pub layouts: Vec<ProfileType>,
     /// AI assistants may be given profiles.
     pub assistants: bool,
+    /// What a rule can ask for. None until the engine has said it.
+    pub signals: Option<Vec<Signal>>,
+    /// The apps with a window that is open now, by what a rule compares.
+    pub open_apps: Vec<Choice>,
 }
 
 /// What the settings that are shown are of.
@@ -95,6 +100,8 @@ impl Inspector {
             cx.subscribe_in(form, window, Self::edited).detach();
         }
         cx.observe_in(&canvas, window, |this, _, window, cx| this.refresh(window, cx)).detach();
+        // Another app may have been opened meanwhile.
+        cx.observe_window_activation(window, |this, window, cx| if window.is_window_active() { this.look_around(window, cx) }).detach();
         let add = cx.new(|cx| Add::new(canvas.downgrade(), window, cx));
         cx.subscribe_in(&add, window, |this, _, new: &New, window, cx| this.canvas.update(cx, |canvas, cx| canvas.add(new, None, window, cx))).detach();
         cx.subscribe_in(&canvas, window, |this, _, _: &Choose, window, cx| this.add.update(cx, |add, cx| add.focus(window, cx))).detach();
@@ -119,6 +126,31 @@ impl Inspector {
 
     pub fn set_assistants(&mut self, assistants: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.learn(|known| known.assistants = assistants, window, cx);
+    }
+
+    /// What rules can be about may be something else now.
+    pub fn look_around(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.of, Some(Of::Profile(_))) {
+            return;
+        }
+        let (signals, open) = (ask::<Vec<Signal>>(Request::ListSignals {}, cx), ask::<Vec<OpenApp>>(Request::ListOpenApps {}, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            // One by one: to list the windows may take a while.
+            let signals = signals.await.inspect_err(|e| log::warn!("The signals aren't known: {e}")).unwrap_or_default();
+            this.update_in(cx, |this, window, cx| {
+                if this.known.signals.as_ref() != Some(&signals) {
+                    this.learn(|known| known.signals = Some(signals), window, cx);
+                }
+            })?;
+            let open = open.await.inspect_err(|e| log::warn!("The open apps aren't known: {e}")).unwrap_or_default();
+            let open: Vec<_> = open.into_iter().map(|app| Choice { value: app.id, label: app.name.into() }).collect();
+            this.update_in(cx, |this, window, cx| {
+                if this.known.open_apps != open {
+                    this.learn(|known| known.open_apps = open, window, cx);
+                }
+            })
+        })
+        .detach();
     }
 
     fn learn(&mut self, learn: impl FnOnce(&mut Known), window: &mut Window, cx: &mut Context<Self>) {
@@ -148,7 +180,11 @@ impl Inspector {
         if of != self.of.as_ref() {
             let of = of.cloned();
             self.left(window, cx);
+            let was_about = matches!(self.of, Some(Of::Profile(_)));
             self.of = of;
+            if !was_about {
+                self.look_around(window, cx);
+            }
             self.turn += 1;
             if std::mem::take(&mut self.at) != At::default() {
                 return self.refresh(window, cx);
@@ -185,7 +221,8 @@ impl Inspector {
                 }
                 self.typing = typing.then(|| key.clone());
                 if let Some(Of::Profile(id)) = &self.of {
-                    return self.canvas.update(cx, |canvas, cx| canvas.edit_profile(id, self.turn, *typing, |profile| about::put(profile, key, value.clone()), window, cx));
+                    let change = |profile: &mut Value| about::put(profile, key, value.clone(), &self.known);
+                    return self.canvas.update(cx, |canvas, cx| canvas.edit_profile(id, self.turn, *typing, change, window, cx));
                 }
                 let (known, at) = (self.known.clone(), self.at);
                 let shown = self.canvas.read(cx).profile().is_some_and(shows_titles);
@@ -631,7 +668,7 @@ fn fields(before: &str, action: &Action, inputs: &Value) -> Vec<Row> {
                 let instead = text.as_str().filter(|text| !text.is_empty()).unwrap_or("Choose").to_owned();
                 (Control::Choice { groups: vec![(SharedString::default(), choices)], instead: instead.into() }, text)
             }
-            InputKind::Text | InputKind::File | InputKind::Unknown => (Control::Text { placeholder, tokens: input.placeholders }, text),
+            InputKind::Text | InputKind::File | InputKind::Unknown => (Control::Text { placeholder, tokens: input.placeholders, offers: Vec::new() }, text),
         };
         Some(row(format!("{before}{}", input.key), input.label.clone(), control, value))
     };

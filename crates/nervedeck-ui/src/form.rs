@@ -4,6 +4,7 @@
 mod names;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::combobox::{Combobox, ComboboxEvent, ComboboxState};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::list::{ListEvent, ListState};
@@ -24,6 +25,9 @@ use crate::combo::{caps, combo};
 use crate::icons::icon;
 use crate::picker;
 use crate::tile::lucide;
+
+/// So many are found without a search.
+const FEW: usize = 8;
 
 /// What is filled in for `{…}` in a text when its action runs, and what that is called.
 const TOKENS: [(&str, &str); 10] = [
@@ -48,28 +52,48 @@ pub struct Row {
     pub value: Value,
     /// What there is to know about it, under it.
     pub hint: SharedString,
+    /// The hint is what is wrong with it.
+    pub wrong: bool,
     /// It needs only half of the width: two of those stand side by side.
     pub half: bool,
+    pub place: Place,
+    /// It can be taken away, with what is under it: that is the field `….remove`, with the last part of the key
+    /// replaced.
+    pub removes: bool,
+}
+
+/// Where a field is, and its name.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Place {
+    /// Under its name.
+    #[default]
+    Named,
+    /// It says itself what it is about, so the name is only read out.
+    Quiet,
+    /// So is this one, which belongs to the field above.
+    Under,
 }
 
 pub fn row(key: impl Into<String>, label: impl Into<SharedString>, control: Control, value: Value) -> Row {
-    Row { key: key.into(), label: label.into(), control, value, hint: SharedString::default(), half: false }
+    Row { key: key.into(), label: label.into(), control, value, hint: SharedString::default(), wrong: false, half: false, place: Place::Named, removes: false }
 }
 
 /// Plain text. `placeholder`: what it says while there is none.
 pub fn line(placeholder: impl Into<SharedString>) -> Control {
-    Control::Text { placeholder: placeholder.into(), tokens: false }
+    Control::Text { placeholder: placeholder.into(), tokens: false, offers: Vec::new() }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Control {
-    /// `tokens`: it can hold [`TOKENS`].
-    Text { placeholder: SharedString, tokens: bool },
+    /// `tokens`: it can hold [`TOKENS`]. `offers`: texts that can be chosen in place of what is there.
+    Text { placeholder: SharedString, tokens: bool, offers: Vec<Choice> },
     /// Text of several lines.
     Lines { placeholder: SharedString, tokens: bool },
     Number,
     /// One of many, in groups with a name. `instead`: what it says when the value is none of them.
     Choice { groups: Vec<(SharedString, Vec<Choice>)>, instead: SharedString },
+    /// Any of some.
+    Several { choices: Vec<Choice>, instead: SharedString },
     /// One of a few.
     Segments { choices: Vec<Choice> },
     Switch,
@@ -83,6 +107,10 @@ pub enum Control {
     Tags { others: Vec<String> },
     /// Only to read.
     Note,
+    /// The name of what comes after it.
+    Heading,
+    /// Something to do: it is changed to null.
+    Press { icon: &'static str },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -172,6 +200,7 @@ enum State {
     Choice(Entity<SelectState<Groups>>),
     App(Entity<InputState>, Entity<ListState<Names>>),
     Tags(Entity<InputState>, Entity<ListState<Names>>),
+    Several(Entity<ComboboxState<Groups>>),
 }
 
 struct Recording {
@@ -280,7 +309,23 @@ impl Form {
                 });
                 (State::Choice(select), vec![heard])
             }
-            Control::Segments { .. } | Control::Switch | Control::Shortcut | Control::Icon | Control::Note => (State::Nothing, Vec::new()),
+            Control::Several { choices, .. } => {
+                let groups = Groups::new(&[(SharedString::default(), choices.clone())]);
+                let search = choices.len() > FEW;
+                let several = cx.new(|cx| {
+                    let mut several = ComboboxState::new(groups, Vec::new(), window, cx).multiple(true).searchable(search);
+                    several.set_selected_values(&texts(&row.value), window, cx);
+                    several
+                });
+                let key = row.key.clone();
+                let heard = cx.subscribe(&several, move |this, _, event: &ComboboxEvent<Groups>, cx| {
+                    if let ComboboxEvent::Change(chosen) = event {
+                        this.chose(&key, chosen, cx);
+                    }
+                });
+                (State::Several(several), vec![heard])
+            }
+            Control::Segments { .. } | Control::Switch | Control::Shortcut | Control::Icon | Control::Note | Control::Heading | Control::Press { .. } => (State::Nothing, Vec::new()),
         };
         Field { row, state, _heard: heard }
     }
@@ -328,6 +373,21 @@ impl Form {
             }
             InputEvent::Focus => {}
         }
+    }
+
+    /// These of some are chosen now. What isn't among them, like an option a plugin had once, stays.
+    fn chose(&mut self, key: &str, chosen: &[String], cx: &mut Context<Self>) {
+        let Some(Row { value, control: Control::Several { choices, .. }, .. }) = self.fields.iter().map(|field| &field.row).find(|row| row.key == key) else { return };
+        let others = texts(value).into_iter().filter(|value| choices.iter().all(|choice| choice.value != *value));
+        let all: Vec<_> = others.chain(chosen.iter().cloned()).collect();
+        self.set(key, json!(all), false, cx);
+    }
+
+    /// Put one of the texts that are offered in place of what is there.
+    fn fill(&mut self, key: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = self.fields.iter().find(|field| field.row.key == key) else { return };
+        field.state.set_text(text.clone(), window, cx);
+        self.set(key, json!(text), false, cx);
     }
 
     /// One that others have already is spelled like theirs.
@@ -406,12 +466,29 @@ impl Form {
     }
 
     fn row(&self, field: &Field, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Row { key, label, value, hint, .. } = &field.row;
+        let Row { key, label, value, hint, wrong, .. } = &field.row;
         let id = ElementId::from(SharedString::from(key));
         let muted = cx.theme().muted_foreground;
-        let hint = (!hint.is_empty()).then(|| div().text_xs().text_color(muted).child(hint.clone()));
+        let hint = (!hint.is_empty()).then(|| div().text_xs().text_color(if *wrong { cx.theme().danger } else { muted }).child(hint.clone()));
         let control = match (&field.row.control, &field.state) {
-            (Control::Text { .. } | Control::Number, State::Text(input)) => Input::new(input).id(id).aria_label(label.clone()).into_any_element(),
+            (Control::Text { offers, .. }, State::Text(input)) => {
+                let input = Input::new(input).id(id).aria_label(label.clone());
+                input.when(!offers.is_empty(), |input| input.suffix(offer(key, offers, cx))).into_any_element()
+            }
+            (Control::Number, State::Text(input)) => Input::new(input).id(id).aria_label(label.clone()).into_any_element(),
+            (Control::Several { instead, .. }, State::Several(several)) => {
+                let several = Combobox::new(several).placeholder(instead.clone()).search_placeholder("Search");
+                div().id(id).w_full().role(Role::Group).aria_label(label.clone()).child(several).test_support().into_any_element()
+            }
+            (Control::Heading, _) => {
+                let line = div().id(id).role(Role::Heading).aria_label(label.clone()).font_medium().child(label.clone());
+                return v_flex().w_full().pt_4().gap_1().border_t_1().border_color(cx.theme().border).child(line).children(hint).into_any_element();
+            }
+            (Control::Press { icon }, _) => {
+                let of = key.clone();
+                let press = Button::new(id).outline().small().icon(lucide(icon)).label(label.clone());
+                return h_flex().child(press.on_click(cx.listener(move |_, _, _, cx| Self::press(&of, cx)))).into_any_element();
+            }
             (Control::Lines { .. }, State::Lines(lines)) => Textarea::new(lines).aria_label(label.clone()).into_any_element(),
             (Control::App { .. }, State::App(input, list)) => Input::new(input).id(id).aria_label(label.clone()).list(list).into_any_element(),
             (Control::Choice { groups, instead }, State::Choice(select)) => {
@@ -455,7 +532,18 @@ impl Form {
         };
         let tokens = matches!(field.row.control, Control::Text { tokens: true, .. } | Control::Lines { tokens: true, .. });
         let name = h_flex().h_6().justify_between().text_sm().text_color(muted).child(label.clone()).when(tokens, |name| name.child(insert(key, cx)));
-        v_flex().w_full().gap_1().child(name).child(control).children(hint).into_any_element()
+        let name = (field.row.place == Place::Named).then_some(name);
+        let remove = field.row.removes.then(|| {
+            let of = format!("{}.remove", key.rsplit_once('.').map_or(&**key, |(of, _)| of));
+            let remove = Button::new(SharedString::from(&of)).ghost().small().flex_shrink_0().icon(lucide("x")).accessibility_label(format!("Remove {}", label.to_lowercase())).tooltip("Remove");
+            remove.on_click(cx.listener(move |_, _, _, cx| Self::press(&of, cx)))
+        });
+        let control = h_flex().w_full().gap_1().child(div().flex_1().min_w_0().child(control)).children(remove);
+        v_flex().w_full().gap_1().children(name).child(control).children(hint).into_any_element()
+    }
+
+    fn press(key: &str, cx: &mut Context<Self>) {
+        cx.emit(Edited::To { key: key.to_owned(), value: Value::Null, typing: false });
     }
 
     /// A tag, and the way to take it off.
@@ -507,6 +595,16 @@ impl Field {
                     select.set_selected_value(&text_of(&self.row), window, cx);
                 });
             }
+        } else if let (State::Several(several), Control::Several { choices, .. }) = (&self.state, &self.row.control) {
+            let others = !matches!(&before.control, Control::Several { choices: before, .. } if before == choices);
+            if others || changed {
+                several.update(cx, |several, cx| {
+                    if others {
+                        several.set_items(Groups::new(&[(SharedString::default(), choices.clone())]), window, cx);
+                    }
+                    several.set_selected_values(&texts(&self.row.value), window, cx);
+                });
+            }
         } else if let (State::Tags(_, list), Control::Tags { others }) = (&self.state, &self.row.control) {
             // What is being typed is the next one.
             if self.row.control != before.control {
@@ -524,7 +622,7 @@ impl Field {
             match &self.state {
                 State::Text(input) | State::App(input, _) => input.update(cx, |input, cx| input.set_placeholder(placeholder, window, cx)),
                 State::Lines(lines) => lines.update(cx, |lines, cx| lines.set_placeholder(placeholder, window, cx)),
-                State::Nothing | State::Choice(_) | State::Tags(..) => {}
+                State::Nothing | State::Choice(_) | State::Several(_) | State::Tags(..) => {}
             }
         }
     }
@@ -535,7 +633,7 @@ impl State {
         match self {
             Self::Text(input) | Self::App(input, _) => input.read(cx).value().to_string(),
             Self::Lines(lines) => lines.read(cx).value().to_string(),
-            Self::Nothing | Self::Choice(_) | Self::Tags(..) => String::new(),
+            Self::Nothing | Self::Choice(_) | Self::Several(_) | Self::Tags(..) => String::new(),
         }
     }
 
@@ -547,29 +645,34 @@ impl State {
         match self {
             Self::Text(input) | Self::App(input, _) => input.update(cx, |input, cx| input.set_value(text, window, cx)),
             Self::Lines(lines) => lines.update(cx, |lines, cx| lines.set_value(text, window, cx)),
-            Self::Nothing | Self::Choice(_) | Self::Tags(..) => {}
+            Self::Nothing | Self::Choice(_) | Self::Several(_) | Self::Tags(..) => {}
         }
     }
 }
 
 impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut rows: Vec<Div> = Vec::new();
         let mut fields = self.fields.iter().peekable();
         while let Some(field) = fields.next() {
             let row = self.row(field, window, cx);
+            let place = div().w_full().map(|place| match field.row.place {
+                _ if rows.is_empty() => place,
+                Place::Under => place.pt_1(),
+                Place::Named | Place::Quiet => place.pt_4(),
+            });
             if field.row.control == Control::Icon {
                 let next = fields.next().map(|next| self.row(next, window, cx));
-                rows.push(h_flex().items_end().gap_2().child(row).children(next.map(|next| div().flex_1().min_w_0().child(next))).into_any_element());
+                rows.push(place.child(h_flex().items_end().gap_2().child(row).children(next.map(|next| div().flex_1().min_w_0().child(next)))));
                 continue;
             }
             let beside = field.row.half.then(|| fields.next_if(|next| next.row.half)).flatten().map(|next| self.row(next, window, cx));
-            rows.push(match beside {
+            rows.push(place.child(match beside {
                 Some(beside) => h_flex().gap_3().child(div().flex_1().min_w_0().child(row)).child(div().flex_1().min_w_0().child(beside)).into_any_element(),
                 None => row,
-            });
+            }));
         }
-        v_flex().w_full().gap_4().children(rows)
+        v_flex().w_full().children(rows)
     }
 }
 
@@ -585,6 +688,24 @@ fn insert(key: &str, cx: &Context<Form>) -> impl IntoElement {
     };
     let id = SharedString::from(format!("{key}.insert"));
     Button::new(id).ghost().xsmall().icon(lucide("braces")).accessibility_label("Insert a placeholder").tooltip("Insert a placeholder").dropdown_menu_with_anchor(Anchor::TopRight, menu)
+}
+
+/// The button in the text called `key` that has other ones to choose from.
+fn offer(key: &str, offers: &[Choice], cx: &Context<Form>) -> impl IntoElement {
+    let (form, of, offers) = (cx.weak_entity(), key.to_owned(), offers.to_vec());
+    let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+        offers.iter().fold(menu.label("Open now"), |menu, offer| {
+            let (form, of, text) = (form.clone(), of.clone(), offer.value.clone());
+            menu.item(PopupMenuItem::new(offer.label.clone()).on_click(move |_, window, cx| drop(form.update(cx, |form, cx| form.fill(&of, text.clone(), window, cx)))))
+        })
+    };
+    let id = SharedString::from(format!("{key}.offers"));
+    Button::new(id).ghost().xsmall().icon(lucide("app-window")).accessibility_label("Choose an open app").tooltip("Choose an open app").dropdown_menu_with_anchor(Anchor::TopRight, menu)
+}
+
+/// The texts in a list.
+fn texts(value: &Value) -> Vec<String> {
+    value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
 }
 
 /// What a field shows for its value.

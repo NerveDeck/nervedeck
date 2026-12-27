@@ -61,7 +61,7 @@ impl Opened {
     }
 
     /// Open a list and choose what is found first.
-    fn choose(&self, id: &'static str, search: &str, cx: &mut TestAppContext) {
+    pub(super) fn choose(&self, id: &'static str, search: &str, cx: &mut TestAppContext) {
         self.click(id, cx);
         self.pause(cx);
         self.type_in(search, cx);

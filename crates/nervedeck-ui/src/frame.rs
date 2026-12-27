@@ -49,6 +49,20 @@ impl Frame {
     pub fn new(settings: &Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_window_appearance(window, |frame, window, cx| frame.look(window, cx)).detach();
         let profiles = cx.new(|cx| Profiles::new(window, cx));
+        // The field with the keyboard is gone: without this no shortcut would do anything.
+        cx.on_focus_lost(window, |frame, window, cx| {
+            if window.has_active_dialog(cx) {
+                return;
+            }
+            match frame.page {
+                Page::Profiles => {
+                    let canvas = frame.profiles.read(cx).canvas().clone();
+                    canvas.update(cx, |canvas, cx| canvas.focus(window, cx));
+                }
+                _ => frame.focus.focus(window, cx),
+            }
+        })
+        .detach();
         let mut frame = Self { page: Page::Profiles, profiles, mode: None, focus: cx.focus_handle() };
         frame.settle(settings, window, cx);
         frame.focus.focus(window, cx);
@@ -95,6 +109,10 @@ impl Frame {
             // A plugin may have brought a layout.
             Event::PluginCatalogChanged => self.profiles.update(cx, |profiles, cx| profiles.load(true, window, cx)),
             Event::ProfilesChanged => self.profiles.update(cx, |profiles, cx| profiles.load(false, window, cx)),
+            Event::SignalsChanged => {
+                let inspector = self.profiles.read(cx).inspector().clone();
+                inspector.update(cx, |inspector, cx| inspector.look_around(window, cx));
+            }
             Event::AppLog { level, message } => {
                 let kind = if level == "error" { NotificationType::Error } else { NotificationType::Warning };
                 window.push_notification((kind, SharedString::from(message)), cx);

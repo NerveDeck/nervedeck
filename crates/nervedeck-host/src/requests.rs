@@ -62,6 +62,7 @@ pub fn answer(host: Host, request: Request) -> Answer {
         ReportInstanceError { instance_id, message } => now(cmd_actions::report_instance_error(instance_id, message, host)),
 
         ForegroundAppName {} => now(Ok(cmd_system::foreground_app_name())),
+        ListOpenApps {} => later(async move { cmd_system::list_open_apps() }),
         CheckMatchPattern { pattern } => now(Ok(cmd_system::check_match_pattern(pattern))),
         ListSignals {} => now(Ok(signals::list_signals(host))),
         ReadSignal { id } => now(Ok(signals::read_signal(id, host))),

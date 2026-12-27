@@ -2,6 +2,7 @@
 //! arming, foreground app, autostart, the gateway allowlist.
 
 use super::*;
+use nervedeck_api::OpenApp;
 
 pub fn get_gateway_info(app: Host) -> serde_json::Value {
     let name = hostname();
@@ -186,6 +187,22 @@ pub fn revoke_web_client(client_id: String, app: Host) -> Result<(), String> {
 /// NerveDeck's (exe name, bundle id or window class).
 pub fn foreground_app_name() -> Option<String> {
     nervedeck_os::window::target().map(|w| w.app_id).filter(|a| !a.is_empty())
+}
+
+/// The apps with an open window that isn't NerveDeck's, the last used first.
+pub fn list_open_apps() -> Result<Vec<OpenApp>, String> {
+    Ok(apps_of(nervedeck_os::window::list().map_err(|e| e.to_string())?.into_iter().map(|w| (w.app_id, w.app_name))))
+}
+
+/// Each app once, by the id the signal `core.window.app` has for it.
+fn apps_of(windows: impl Iterator<Item = (String, Option<String>)>) -> Vec<OpenApp> {
+    let mut apps: Vec<OpenApp> = Vec::new();
+    for (id, name) in windows {
+        if !id.is_empty() && apps.iter().all(|app| app.id != id) {
+            apps.push(OpenApp { name: name.filter(|name| !name.is_empty()).unwrap_or_else(|| id.clone()), id });
+        }
+    }
+    apps
 }
 
 /// Why an auto-open condition's `/regex/` won't compile, for the profile editors;
@@ -605,4 +622,14 @@ pub fn get_mcp_setup(app: Host) -> serde_json::Value {
         "config": serde_json::to_string_pretty(&config).unwrap(),
         "claude_code": format!("claude mcp add nervedeck -- {quoted} mcp"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_app_with_several_windows_is_listed_once() {
+        let windows = [("org.kde.kate", Some("Kate")), ("code", None), ("", Some("Splash")), ("org.kde.kate", Some("Kate")), ("vlc", Some(""))];
+        let apps = super::apps_of(windows.into_iter().map(|(id, name)| (id.to_owned(), name.map(str::to_owned))));
+        assert_eq!(apps.into_iter().map(|app| (app.id, app.name)).collect::<Vec<_>>(), [("org.kde.kate", "Kate"), ("code", "code"), ("vlc", "vlc")].map(|(id, name)| (id.to_owned(), name.to_owned())));
+    }
 }
