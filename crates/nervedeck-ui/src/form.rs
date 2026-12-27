@@ -219,6 +219,8 @@ impl Form {
                 } else {
                     let apps = Apps { input: input.clone(), all: None, found: Vec::new(), at: None };
                     let list = cx.new(|cx| ListState::new(apps, window, cx));
+                    // Before anything is typed, so that a name is known as the app's.
+                    list.update(cx, |_, cx| Apps::look(String::new(), cx).detach());
                     let key = row.key.clone();
                     heard.push(cx.subscribe(&list, move |this, list, event: &ListEvent, cx| {
                         if let ListEvent::Confirm(at) = event {
@@ -274,7 +276,11 @@ impl Form {
                 let text = field.state.text(cx);
                 let value = match field.row.control {
                     Control::Number => number(&text),
-                    Control::App { .. } => Some(json!({ "label": text, "value": text })),
+                    // A name that is typed, or typed again, is the app of that name.
+                    Control::App { .. } => {
+                        let app = if let State::App(_, list) = &field.state { list.read(cx).delegate().named(&text).cloned() } else { None };
+                        Some(app.unwrap_or_else(|| json!({ "label": text, "value": text })))
+                    }
                     _ => Some(json!(text)),
                 };
                 value.into_iter().for_each(|value| self.set(key, value, true, cx));
@@ -552,6 +558,24 @@ impl Apps {
         self.all.as_ref()?.get(*self.found.get(row)?)
     }
 
+    fn named(&self, name: &str) -> Option<&Value> {
+        self.all.as_ref()?.iter().find(|app| app["label"] == name)
+    }
+
+    /// Get to know them, and find those with `query` in their name.
+    fn look(query: String, cx: &mut Context<ListState<Self>>) -> Task<()> {
+        let apps = installed(cx);
+        cx.spawn(async move |this, cx| {
+            let apps = apps.await;
+            drop(this.update(cx, |list, cx| {
+                let this = list.delegate_mut();
+                this.all = Some(apps.inspect_err(|e| log::warn!("The installed apps aren't known: {e}")).unwrap_or_default());
+                this.find(&query);
+                cx.notify();
+            }));
+        })
+    }
+
     fn find(&mut self, text: &str) {
         let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
         let has = |app: &Value| {
@@ -565,21 +589,12 @@ impl Apps {
 impl ListDelegate for Apps {
     type Item = ListItem;
 
-    fn perform_search(&mut self, query: &str, window: &mut Window, cx: &mut Context<ListState<Self>>) -> Task<()> {
-        if self.all.is_some() {
-            self.find(query);
-            return Task::ready(());
+    fn perform_search(&mut self, query: &str, _: &mut Window, cx: &mut Context<ListState<Self>>) -> Task<()> {
+        if self.all.is_none() {
+            return Self::look(query.to_owned(), cx);
         }
-        let (apps, query) = (installed(cx), query.to_owned());
-        cx.spawn_in(window, async move |this, cx| {
-            let apps = apps.await;
-            drop(this.update(cx, |list, cx| {
-                let this = list.delegate_mut();
-                this.all = Some(apps.inspect_err(|e| log::warn!("The installed apps aren't known: {e}")).unwrap_or_default());
-                this.find(&query);
-                cx.notify();
-            }));
-        })
+        self.find(query);
+        Task::ready(())
     }
 
     fn items_count(&self, _: usize, _: &App) -> usize {

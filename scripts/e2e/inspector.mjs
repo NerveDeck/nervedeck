@@ -65,6 +65,11 @@ export const inspector = {
     await t.shows("presets", any);
     t.poke(`${CUSTOM} wait 300 ${DOWN} ${ENTER}`);
     await saved("the field for one's own", (now) => now[1].kind.inputs.preset === "__custom__");
+    // The keys that start it can be recorded too. Letting go of one doesn't start it again.
+    t.poke("key 15 key 28 wait 100 key 57 wait 100 key 48 wait 200");
+    await saved("the space bar, started with the keyboard", (now) => now[1].kind.inputs.keys === "space");
+    t.poke("click 1120 408 wait 100 key 28 wait 100 key 48 wait 200");
+    await saved("the enter key", (now) => now[1].kind.inputs.keys === "enter");
     t.poke("click 1120 408 wait 100");
     await t.shows("recording", any);
     t.poke("key shift+3");

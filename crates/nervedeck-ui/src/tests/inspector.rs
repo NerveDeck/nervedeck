@@ -204,6 +204,15 @@ fn an_app_brings_its_icon_and_its_folder(cx: &mut TestAppContext) {
     let inputs = json!({ "path": { "label": "Studio", "value": "/apps/studio.desktop", "working_dir": "/opt/studio" }, "auto_icon": "studio.png", "cwd": "/opt/studio" });
     assert_eq!((open.at(0)["icon"].as_str(), &open.at(0)["kind"]["inputs"]), (Some("studio.png"), &inputs));
     assert_eq!(open.text("inputs.path", cx).as_deref(), Some("Studio"));
+    // It is still that app when its name is typed again.
+    open.type_in("s", cx);
+    open.pause(cx);
+    assert_eq!(open.at(0)["kind"]["inputs"]["path"], json!({ "label": "Studios", "value": "Studios" }));
+    open.press("backspace", cx);
+    open.click(("cell", 3usize), cx);
+    open.pause(cx);
+    assert_eq!(open.at(0)["kind"]["inputs"], inputs);
+    open.click(("cell", 0usize), cx);
     // Another one, typed; the icon that came with the first goes with it, and so does the folder.
     open.fill("inputs.path", "gimp", cx);
     open.click(("cell", 3usize), cx);

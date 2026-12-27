@@ -17,7 +17,7 @@ use crate::canvas::edit::{Enter, Item, Remove};
 use crate::canvas::{profile_name, Canvas};
 use crate::cells;
 use crate::engine::ask;
-use crate::form::{installed, started_by, Choice, Control, Edited, Form, Row};
+use crate::form::{started_by, Choice, Control, Edited, Form, Row};
 use crate::icons::icon;
 use crate::tile::lucide;
 
@@ -153,8 +153,8 @@ impl Inspector {
         }
     }
 
-    /// Give a key the icon of the app or the page that was just chosen for it, and an app the folder it starts in.
-    /// It is one step back together with the choice.
+    /// Give a key the icon of the app or the page that was just chosen for it. It is one step back together with
+    /// the choice.
     fn adopt(&self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(item) = self.item.clone() else { return };
         let Some(cell) = self.canvas.read(cx).find(&item).map(cells::subject).filter(|cell| cell["kind"]["type"] == KEY) else { return };
@@ -168,27 +168,20 @@ impl Inspector {
                 let by = started_by(&app).trim().trim_matches('"').trim();
                 let from = [by, app["executable"].as_str().unwrap_or_default()].into_iter().filter(|file| has_icon(file));
                 let icons: Vec<_> = from.map(|file| ask::<String>(Request::ExtractAppIcon { exe_path: file.to_owned() }, cx)).collect();
-                let apps = installed(cx);
                 cx.spawn_in(window, async move |_, cx| {
                     let mut icon = None;
                     for found in icons {
                         icon = icon.or(found.await.inspect_err(|e| log::debug!("No icon of the app: {e}")).ok());
                     }
-                    let folder = apps.await.ok().map(|apps| apps.iter().find(|known| known["value"] == *started_by(&app)).map(|known| known["working_dir"].clone()).unwrap_or_default());
+                    let Some(icon) = icon else { return Ok(()) };
                     let adopt = |cell: &mut Value| {
                         let cell = cells::subject_mut(cell);
-                        if cell["kind"]["inputs"]["path"] != app {
-                            return;
-                        }
                         // One that was picked by hand stays.
                         let now = cell["icon"].as_str();
                         let replaced = now.is_none() || now == own_icon.as_deref() || now == cell["kind"]["inputs"]["auto_icon"].as_str();
-                        if let Some(icon) = icon.filter(|_| replaced) {
+                        if replaced && cell["kind"]["inputs"]["path"] == app {
                             cell["kind"]["inputs"]["auto_icon"] = json!(icon);
                             cell["icon"] = json!(icon);
-                        }
-                        if let Some(folder) = folder.filter(|folder| cell["kind"]["inputs"].get("cwd").unwrap_or(&Value::Null) != folder) {
-                            cell["kind"]["inputs"]["cwd"] = folder;
                         }
                     };
                     canvas.update_in(cx, |canvas, window, cx| canvas.edit_item(&item, turn, false, adopt, window, cx))
@@ -632,6 +625,10 @@ fn put(item: &mut Value, key: &str, value: Value, at: At, shown: bool, actions: 
 /// The first change of an action's settings also writes down what its other fields showed.
 fn set_input(kind: &mut Value, input: &str, value: Value, actions: &Actions) {
     let mut inputs = action_of(kind, actions).map_or_else(|| kind["inputs"].clone(), |(_, action)| action.filled_in(&kind["inputs"]));
+    if kind["action_type"] == "launch" && input == "path" {
+        // Some apps only start in a folder of their own.
+        inputs["cwd"] = value["working_dir"].clone();
+    }
     inputs[input] = value;
     kind["inputs"] = inputs;
 }
