@@ -125,6 +125,8 @@ fn one_is_dragged_to_where_it_should_be(cx: &mut TestAppContext) {
     let open = opened(cx);
     open.click(("cell", 7usize), cx);
     let drag = |name: &str, to: usize, cx: &mut TestAppContext| {
+        open.press("enter", cx);
+        open.type_in(name, cx);
         let row = open.row(name, cx);
         open.drag(row, ("cell", to), cx);
         let at = open.canvas(cx).1;
@@ -132,6 +134,7 @@ fn one_is_dragged_to_where_it_should_be(cx: &mut TestAppContext) {
         at
     };
     assert_eq!(drag("Launch App", 5, cx), Some(5), "it is selected there");
+    assert_eq!(open.offers(cx)[0], "Multi action", "what was searched for it is gone");
     assert_eq!(open.saved("plus", None)[2], (5, "Launch App".into()));
     drag("Run Command", 0, cx);
     assert_eq!(open.saved("plus", None)[0], (0, "Run Command".into()), "in place of the action that was there");
@@ -140,6 +143,7 @@ fn one_is_dragged_to_where_it_should_be(cx: &mut TestAppContext) {
     assert_eq!((drag("Folder", 0, cx), drag("Run Command", 8, cx)), (Some(7), Some(7)));
     assert_eq!(open.saved("plus", None), before);
     // Let go on its row, it goes nowhere.
+    open.press("enter", cx);
     let row = open.row("Link", cx);
     open.doing(cx, |window, cx| {
         let at = window.find(row).bounds().center();

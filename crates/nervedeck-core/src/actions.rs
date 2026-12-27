@@ -184,7 +184,7 @@ impl Action {
         if self.kind == KEY && self.states.len() > 1 {
             kind["states"] = json!(self.states);
         }
-        if self.kind == DIAL && self.max.as_f64() > self.min.as_f64() {
+        if self.kind == DIAL && self.min.as_f64().zip(self.max.as_f64()).is_some_and(|(min, max)| max > min) {
             (kind["min"], kind["max"], kind["unit"]) = (self.min.clone(), self.max.clone(), self.unit.clone());
         }
         json!({ "id": "", "label": self.label, "icon": self.item_icon.as_ref().or(self.icon.as_ref()), "kind": kind })
@@ -298,7 +298,7 @@ mod tests {
         let states = json!([{ "label": "On", "icon": "mic" }, { "label": "Off", "icon": "mic-off" }]);
         let mute = json!({ "id": "mic", "label": "Mute", "type": "key", "icon": "list", "itemIcon": "mic", "states": states, "inputs": [{ "key": "to", "default": "all" }] });
         let level = json!({ "id": "level", "label": "Level", "type": "dial", "icon": "gauge", "min": 0, "max": 100, "unit": "%" });
-        let actions = Actions::new(&json!({ "plugins": [{ "manifest": { "id": "sound", "name": "Sound" }, "actions": { "actions": [mute, level, { "id": "plain", "label": "Plain", "type": "dial", "states": [{ "label": "One" }] }] } }] }));
+        let actions = Actions::new(&json!({ "plugins": [{ "manifest": { "id": "sound", "name": "Sound" }, "actions": { "actions": [mute, level, { "id": "plain", "label": "Plain", "type": "dial", "max": 5, "states": [{ "label": "One" }] }] } }] }));
         let item = |id: &str| actions.find(id).map(|(provider, action)| action.item(provider)).unwrap();
         assert_eq!(item("mic"), json!({ "id": "", "label": "Mute", "icon": "mic", "kind": { "type": "key", "plugin": "sound", "action_type": "mic", "inputs": { "to": "all" }, "states": states } }));
         assert_eq!(item("level")["kind"], json!({ "type": "dial", "plugin": "sound", "action_type": "level", "inputs": {}, "min": 0, "max": 100, "unit": "%" }));

@@ -5,10 +5,10 @@ import { actionId, BACK, fakeDial } from "./real.mjs";
 
 const lock = (id) => ({ id, label: id, icon: "lock", kind: { type: "key", plugin: "nervedeck-actions", action_type: "lock", inputs: {} } });
 const EMPTY = { id: "", kind: { type: "empty" } };
-const SCENES = "530 333", FREE = "689 333", FIFTH = "371 492", LAST = "848 492", DIAL = "379 749", SECOND_DIAL = "533 749";
-/// Rows of the list: what is first and second, and the first action.
-const ROWS = { first: "1080 291", second: "1080 323", action: "1080 419", plugins: "1080 483" };
-const ENTER = "key 28", MUTE = "key 50 key 22 key 20 key 18", LEVEL = "key 38 key 18 key 47";
+const SCENES = "530 333", FREE = "689 333", FIFTH = "371 492", SIXTH = "530 492", LAST = "848 492", DIAL = "379 749", SECOND_DIAL = "533 749";
+/// Rows of the list: what holds others, the first action and a plugin's.
+const ROWS = { first: "1080 291", second: "1080 323", third: "1080 355", action: "1080 419", plugins: "1080 483" };
+const ENTER = "key 28", DOWN = "key 108", MUTE = "key 50 key 22 key 20 key 18", LEVEL = "key 38 key 18 key 47";
 /// The window is there.
 const drawn = (colours) => Object.keys(colours).length > 50;
 
@@ -21,7 +21,7 @@ export const add = {
     plugin("com.example.deck", "Fake Deck", { Devices: { Layouts: LAYOUTS } });
     const profile = (id, name, type, slices) => ({ id, name, icon: "radio", type, show_labels: true, slices });
     const scenes = { id: "Scenes", label: "Scenes", icon: "layout-grid", kind: { type: "folder", slices: [{ ...BACK, id: "scenes-back" }] } };
-    write("deck_profiles.json", [profile("plus", "Streaming", "oa-com-example-deck:plus", [lock("Go"), scenes, EMPTY]), profile("ring", "Quick actions", "radial", [lock("Go")])]);
+    write("deck_profiles.json", [profile("plus", "Streaming", "oa-com-example-deck:plus", [lock("Go"), scenes, EMPTY]), profile("ring", "Quick actions", "radial", [lock("Go")]), profile("other", "Studio", "oa-com-example-deck:plus", [])]);
   },
   async steps(t) {
     await t.menu.next("attach");
@@ -59,6 +59,13 @@ export const add = {
     t.poke(ENTER);
     await saved("the action that was searched", (now) => now[4].kind.action_type.includes("mute"));
 
+    // A link leads nowhere until a profile is chosen.
+    t.poke(`click ${SIXTH} click ${ROWS.third} wait 200`);
+    await saved("the link", (now) => now[5].kind.type === "link" && now[5].kind.profile_id === null);
+    await t.shows("link", drawn);
+    t.poke(`click ${SIXTH} click 1120 333 wait 300 ${DOWN} ${ENTER}`);
+    await saved("where it leads", (now) => now[5].kind.profile_id === "other");
+
     // The action of a plugin, alone on a dial and as one of several.
     const level = actionId("oa-com-example-dial", "level");
     t.poke(`click ${DIAL} move 120 700 wait 200`);
@@ -72,7 +79,7 @@ export const add = {
     await saved("a dial in the stack", (now) => now[9].kind.slices[0].kind.action_type === level);
     await t.shows("stacked", drawn);
 
-    t.poke("key ctrl+44 ".repeat(6).trim());
+    t.poke("key ctrl+44 ".repeat(8).trim());
     await saved("all to be undone", (now) => !now[2]);
     assert.deepEqual(all(), before);
     assert.ok(!/ERROR nervedeck/.test(t.log()), "something went wrong");

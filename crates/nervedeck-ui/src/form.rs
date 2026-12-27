@@ -353,8 +353,10 @@ impl Form {
             (Control::Text { .. } | Control::Number, State::Text(input)) => Input::new(input).id(id).aria_label(label.clone()).into_any_element(),
             (Control::Lines { .. }, State::Lines(lines)) => Textarea::new(lines).aria_label(label.clone()).into_any_element(),
             (Control::App { .. }, State::App(input, list)) => Input::new(input).id(id).aria_label(label.clone()).list(list).into_any_element(),
-            (Control::Choice { instead, .. }, State::Choice(select)) => {
-                Select::new(select).id(id).accessibility_label(label.clone()).placeholder(instead.clone()).search_placeholder("Search").into_any_element()
+            (Control::Choice { groups, instead }, State::Choice(select)) => {
+                let nothing = if groups.iter().all(|(_, choices)| choices.is_empty()) { "There is nothing to choose from." } else { "Nothing has that name." };
+                let empty = move |_: &mut Window, _: &App| div().px_3().py_2().text_sm().text_color(muted).child(nothing);
+                Select::new(select).id(id).accessibility_label(label.clone()).placeholder(instead.clone()).search_placeholder("Search").empty(empty).into_any_element()
             }
             (Control::Segments { choices, hint }, _) => {
                 let (of, values) = (key.clone(), choices.iter().map(|choice| choice.value.clone()).collect::<Vec<_>>());

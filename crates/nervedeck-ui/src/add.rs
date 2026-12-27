@@ -66,11 +66,10 @@ impl Add {
     pub fn new(canvas: WeakEntity<Canvas>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let offers = Offers { canvas, groups: Vec::new(), found: Vec::new(), words: String::new(), on: None, chosen: None };
         let list = cx.new(|cx| ListState::new(offers, window, cx).searchable(true));
-        cx.subscribe_in(&list, window, |this, list, event: &ListEvent, window, cx| {
-            let ListEvent::Confirm(_) = event else { return };
-            if let Some(new) = list.update(cx, |list, _| list.delegate_mut().chosen.take()) {
-                this.search_for_nothing(window, cx);
-                cx.emit(new);
+        cx.subscribe(&list, |_, list, event: &ListEvent, cx| {
+            if let ListEvent::Confirm(_) = event {
+                let chosen = list.update(cx, |list, _| list.delegate_mut().chosen.take());
+                chosen.into_iter().for_each(|new| cx.emit(new));
             }
         })
         .detach();
@@ -83,7 +82,11 @@ impl Add {
         self.list.update(cx, |list, cx| list.focus(window, cx));
     }
 
-    fn search_for_nothing(&self, window: &mut Window, cx: &mut App) {
+    /// What was searched is found, or something else is done now.
+    pub fn search_for_nothing(&self, window: &mut Window, cx: &mut App) {
+        if self.list.read(cx).delegate().words.is_empty() {
+            return;
+        }
         self.list.update(cx, |list, cx| {
             list.set_query("", window, cx);
             // That chose the first row, for Enter.

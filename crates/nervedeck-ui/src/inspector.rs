@@ -125,6 +125,7 @@ impl Inspector {
             }
             return;
         };
+        self.add.update(cx, |add, cx| add.search_for_nothing(window, cx));
         let of = format!("{}/{}", item.profile, item.id);
         self.form.update(cx, |form, cx| form.show(&of, rows, window, cx));
         self.step.update(cx, |form, cx| form.show(&format!("{of}/{step}"), step_rows, window, cx));
@@ -527,9 +528,13 @@ fn rows(item: &Value, at: At, profile: &Value, known: &Known) -> Vec<Row> {
     if kind["type"] == "link" {
         // A device shows profiles of its own layout only.
         let others = known.profiles.iter().filter(|other| profile["id"] != *other.id && profile["type"].as_str().unwrap_or("grid") == other.layout);
-        let others = others.map(|other| Choice { value: other.id.clone(), label: profile_name(other.name.as_deref().unwrap_or_default()) }).collect();
+        let others: Vec<_> = others.map(|other| Choice { value: other.id.clone(), label: profile_name(other.name.as_deref().unwrap_or_default()) }).collect();
         let to = kind["profile_id"].as_str().unwrap_or_default();
-        let instead = if to.is_empty() { "Choose a profile" } else { "A profile that isn't there" };
+        let instead = match () {
+            _ if !to.is_empty() => "A profile that isn't there",
+            _ if others.is_empty() => "No other profile of this layout",
+            _ => "Choose a profile",
+        };
         rows.push(row("profile_id", "Opens", Control::Choice { groups: vec![(SharedString::default(), others)], instead: instead.into() }, json!(to)));
     }
     rows.push(row("show_title", "Show title", Control::Switch, json!(cell["show_title"].as_bool().unwrap_or(shows_titles(profile)))));
