@@ -1,7 +1,7 @@
 //! The window around the pages: the title bar with what leads to them, and dark or light.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::NotificationType;
+use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, IconName, Selectable as _, Sizable as _, Theme, ThemeMode, TitleBar, WindowExt as _};
 use gpui_kit::*;
@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::canvas::edit::{self, shortcut, Redo, Undo};
 use crate::devices::{self, Devices, Review};
 use crate::picker;
+use crate::plugins::Plugins;
 use crate::profiles::edit::NewProfile;
 use crate::profiles::{self, Profiles};
 
@@ -42,6 +43,7 @@ pub struct Frame {
     page: Page,
     profiles: Entity<Profiles>,
     devices: Entity<Devices>,
+    plugins: Entity<Plugins>,
     /// Dark or light as set in the settings; `None`: as the system.
     mode: Option<ThemeMode>,
     focus: FocusHandle,
@@ -73,7 +75,8 @@ impl Frame {
             }
         })
         .detach();
-        let mut frame = Self { page: Page::Profiles, profiles, devices, mode: None, focus: cx.focus_handle() };
+        let plugins = cx.new(|cx| Plugins::new(window, cx));
+        let mut frame = Self { page: Page::Profiles, profiles, devices, plugins, mode: None, focus: cx.focus_handle() };
         frame.settle(settings, window, cx);
         frame.focus.focus(window, cx);
         let this = cx.weak_entity();
@@ -120,8 +123,13 @@ impl Frame {
                 canvas.update(cx, |canvas, cx| canvas.hear(&client, view, window, cx));
             }
             Event::DevicesChanged => self.devices.update(cx, |devices, cx| devices.load(window, cx)),
-            // A plugin may have brought a layout.
-            Event::PluginCatalogChanged => self.profiles.update(cx, |profiles, cx| profiles.load(true, window, cx)),
+            Event::PluginCatalogChanged => {
+                // A plugin may have brought a layout.
+                self.profiles.update(cx, |profiles, cx| profiles.load(true, window, cx));
+                self.plugins.update(cx, |plugins, cx| plugins.reload(window, cx));
+            }
+            Event::PluginStatuses(runs) => self.plugins.update(cx, |plugins, cx| plugins.set_runs(&runs, window, cx)),
+            Event::PluginNotice { level, plugin, message, .. } => self.notice(&level, plugin, message, window, cx),
             Event::ProfilesChanged => self.profiles.update(cx, |profiles, cx| profiles.load(false, window, cx)),
             Event::SignalsChanged => {
                 let inspector = self.profiles.read(cx).inspector().clone();
@@ -135,6 +143,22 @@ impl Frame {
             Event::WebClientPending { .. } => {}
             _ => {}
         }
+    }
+
+    /// A plugin has something to say, or something is wrong with it.
+    fn notice(&mut self, level: &str, plugin: String, message: String, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        let show = move |_: &mut Notification, _: &mut Window, _: &mut Context<Notification>| {
+            let (this, plugin) = (this.clone(), plugin.clone());
+            Button::new("show-plugin").small().label("Show plugin").on_click(move |_, window, cx| {
+                let _ = this.update(cx, |frame, cx| {
+                    frame.go(Page::Plugins, window, cx);
+                    frame.plugins.update(cx, |plugins, cx| plugins.choose(plugin.clone(), window, cx));
+                });
+            })
+        };
+        let kind = if level == "error" { NotificationType::Error } else { NotificationType::Info };
+        window.push_notification(Notification::new().with_type(kind).message(message).action(show), cx);
     }
 
     /// Undo or redo, wherever the keyboard is on the page: a text field has its own.
@@ -157,6 +181,7 @@ impl Frame {
         let canvas = self.profiles.read(cx).canvas().clone();
         canvas.update(cx, |canvas, cx| canvas.set_on_screen(page == Page::Profiles, window, cx));
         self.devices.update(cx, |devices, cx| devices.set_on_screen(page == Page::Devices, window, cx));
+        self.plugins.update(cx, |plugins, cx| plugins.set_on_screen(page == Page::Plugins, window, cx));
         self.focus.focus(window, cx);
         cx.notify();
     }
@@ -196,6 +221,7 @@ impl Render for Frame {
         let page = match self.page {
             Page::Profiles => self.profiles.clone().into_any_element(),
             Page::Devices => self.devices.clone().into_any_element(),
+            Page::Plugins => self.plugins.clone().into_any_element(),
             _ => h_flex().size_full().justify_center().text_color(cx.theme().muted_foreground).child("This page isn't in the new window yet.").into_any_element(),
         };
         // The button in the title bar asks nobody.

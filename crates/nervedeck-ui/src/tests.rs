@@ -22,6 +22,7 @@ mod add;
 mod devices;
 mod inspector;
 mod picker;
+mod plugins;
 mod shortcut;
 
 /// The engine's own layouts and one with keys, a display strip and dials.
@@ -122,6 +123,9 @@ struct Fake {
     devices: Vec<Value>,
     /// What there is to say of this PC's addresses.
     gateway: Value,
+    /// Plugins besides Lights, as the catalog has them, and how each runs.
+    plugins: Vec<Value>,
+    runs: Value,
 }
 
 /// A PNG with one pixel.
@@ -179,7 +183,22 @@ impl Fake {
             Request::GetProfileTypes {} => json!(layouts()),
             Request::GetPlugins {} => {
                 let light = json!({ "id": "light", "label": "Light", "type": "key", "inputs": [{ "key": "", "type": "plugin_settings" }] });
-                json!(json!({ "plugins": [{ "manifest": { "id": "lights", "name": "Lights", "setup_required": self.needs_setup }, "actions": { "actions": [light] } }] }).to_string())
+                let lights = json!({ "manifest": { "id": "lights", "name": "Lights", "setup_required": self.needs_setup }, "actions": { "actions": [light] } });
+                json!(json!({ "plugins": std::iter::once(&lights).chain(&self.plugins).collect::<Vec<_>>() }).to_string())
+            }
+            Request::GetPluginStatuses {} => if self.runs.is_null() { json!({}) } else { self.runs.clone() },
+            Request::GetPluginReadme { plugin_id } => json!(format!("# {plugin_id}")),
+            Request::GetPluginLog { .. } => json!("started\n"),
+            Request::StopPluginProcess { .. } | Request::RestartPluginProcess { .. } | Request::RemovePlugin { .. } if self.refuses.is_some() => return Err(self.refuses.clone().unwrap()),
+            Request::StopPluginProcess { id } | Request::RestartPluginProcess { id } => {
+                self.runs[&id] = json!(if self.runs[&id] == "running" { "stopped" } else { "running" });
+                self.news.push(Event::PluginStatuses(self.runs.clone()));
+                Value::Null
+            }
+            Request::RemovePlugin { id } => {
+                self.plugins.retain(|plugin| plugin["manifest"]["id"] != *id);
+                self.news.push(Event::PluginCatalogChanged);
+                Value::Null
             }
             Request::ListInstalledApps {} => {
                 let studio = json!({ "label": "Studio", "value": app_file("studio"), "working_dir": "/opt/studio" });
@@ -409,6 +428,29 @@ impl Opened {
 
     fn drag(&self, from: impl Into<gpui_kit::ElementId>, to: impl Into<gpui_kit::ElementId>, cx: &mut TestAppContext) {
         self.doing(cx, |window, cx| window.drag_to(from, to, cx));
+    }
+
+    fn later(&self, seconds: u64, cx: &mut TestAppContext) {
+        cx.executor().advance_clock(std::time::Duration::from_secs(seconds));
+        cx.run_until_parked();
+    }
+
+    /// Show the page with this number.
+    fn go(&self, number: usize, cx: &mut TestAppContext) {
+        self.press(&format!("{}-{number}", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" }), cx);
+    }
+
+    fn label_of(&self, id: &'static str, cx: &mut TestAppContext) -> Option<String> {
+        self.doing(cx, |window, _| Some(window.try_find(id)?.label()?.to_string()))
+    }
+
+    fn shows(&self, id: impl Into<gpui_kit::SharedString>, cx: &mut TestAppContext) -> bool {
+        let id = id.into();
+        self.doing(cx, |window, _| window.try_find(id).is_some())
+    }
+
+    fn notices(&self, cx: &mut TestAppContext) -> usize {
+        self.doing(cx, |window, cx| gpui_kit::component::WindowExt::notifications(window, cx).len())
     }
 
     fn hear(&self, event: Event, cx: &mut TestAppContext) {

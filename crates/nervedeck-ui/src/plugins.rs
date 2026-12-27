@@ -1,4 +1,457 @@
-//! The plugins page.
+//! The plugins: the list of those that are installed, and the open one with its readme, its actions and its log.
 
-#[allow(dead_code)] // The page comes next.
+use std::collections::HashMap;
+
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::notification::NotificationType;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::text::{MarkdownExtensions, TextView};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use nervedeck_api::Request;
+use serde_json::Value;
+
+use crate::engine::ask;
+use crate::tile::lucide;
+use crate::{icons, parts};
+
 mod known;
+use known::{Installed, Picture, Plugin};
+
+/// The parts of a plugin's page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Part {
+    Readme,
+    Actions,
+    Log,
+}
+
+const PARTS: [(Part, &str); 3] = [(Part::Readme, "Overview"), (Part::Actions, "Actions"), (Part::Log, "Log")];
+
+/// So many of the last lines of a log are shown.
+const LOG_LINES: usize = 500;
+
+/// What the engine is doing with a plugin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Doing {
+    Starting,
+    Stopping,
+    Removing,
+}
+
+pub struct Plugins {
+    /// None until the page is seen for the first time.
+    installed: Option<Vec<Installed>>,
+    /// How each runs: "running", "stopped", "crashed" or "outdated".
+    runs: HashMap<String, String>,
+    /// The id of the plugin the page shows.
+    open: Option<String>,
+    part: Part,
+    /// Of the open plugin. None: on its way.
+    readme: Option<Result<SharedString, String>>,
+    log: Option<Result<SharedString, String>>,
+    /// How often something was asked for. Only the answer to the last time counts.
+    asked: usize,
+    read: usize,
+    doing: HashMap<String, Doing>,
+    on_screen: bool,
+    keys: FocusHandle,
+    scroll: ScrollHandle,
+    page: ScrollHandle,
+    facts: ScrollHandle,
+}
+
+impl Plugins {
+    pub fn new(_: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self {
+            installed: None,
+            runs: HashMap::new(),
+            open: None,
+            part: Part::Readme,
+            readme: None,
+            log: None,
+            asked: 0,
+            read: 0,
+            doing: HashMap::new(),
+            on_screen: false,
+            keys: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            page: ScrollHandle::new(),
+            facts: ScrollHandle::new(),
+        }
+    }
+
+    pub fn set_on_screen(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_screen = on;
+        if on && self.installed.is_none() {
+            self.load(window, cx);
+        }
+    }
+
+    /// Plugins came, went or changed. Before the page was seen nobody needs to know.
+    pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.installed.is_some() {
+            self.load(window, cx);
+        }
+    }
+
+    fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (catalog, runs) = (ask::<String>(Request::GetPlugins {}, cx), ask::<HashMap<String, String>>(Request::GetPluginStatuses {}, cx));
+        self.asked += 1;
+        let number = self.asked;
+        cx.spawn_in(window, async move |this, cx| {
+            let answers = async { Ok::<_, String>((serde_json::from_str::<Value>(&catalog.await?).map_err(|e| e.to_string())?, runs.await?)) };
+            let answers = answers.await;
+            this.update_in(cx, |this, window, cx| match answers {
+                Ok((catalog, runs)) if number == this.asked => {
+                    this.runs = runs;
+                    this.take(known::installed(&catalog), window, cx);
+                }
+                Ok(_) => {}
+                Err(e) => failed(format!("The plugins can't be read: {e}"), window, cx),
+            })
+        })
+        .detach();
+    }
+
+    fn take(&mut self, installed: Vec<Installed>, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.plugin();
+        self.installed = Some(installed);
+        if self.plugin().is_none() {
+            self.open = self.ids().into_iter().next();
+        }
+        if self.plugin() != before {
+            self.fetch(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The engine says how the plugins run now.
+    pub fn set_runs(&mut self, runs: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        self.runs = serde_json::from_value(runs.clone()).unwrap_or_default();
+        // It wrote something as it started or ended.
+        if self.on_screen && self.part == Part::Log {
+            self.fetch_log(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.installed.iter().flatten().map(|plugin| plugin.id.clone()).collect()
+    }
+
+    fn find(&self, id: &str) -> Option<Plugin> {
+        let installed = self.installed.iter().flatten().find(|plugin| plugin.id == id).cloned();
+        installed.map(|installed| Plugin { installed: Some(installed), ..Default::default() })
+    }
+
+    /// The open one.
+    fn plugin(&self) -> Option<Plugin> {
+        self.find(self.open.as_deref()?)
+    }
+
+    /// Show the plugin with this id.
+    pub fn choose(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open.as_ref() != Some(&id) {
+            self.open = Some(id);
+            self.part = Part::Readme;
+            self.page.set_offset(Point::default());
+            self.facts.set_offset(Point::default());
+            self.fetch(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn turn(&mut self, part: Part, window: &mut Window, cx: &mut Context<Self>) {
+        self.part = part;
+        self.page.set_offset(Point::default());
+        if part == Part::Log {
+            self.fetch_log(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// What there is to read of the open plugin.
+    fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.read += 1;
+        (self.readme, self.log) = (None, None);
+        let Some(plugin) = self.plugin() else { return };
+        let (number, readme) = (self.read, ask::<String>(Request::GetPluginReadme { plugin_id: plugin.id().to_owned() }, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            let readme = readme.await;
+            this.update(cx, |this, cx| {
+                if number == this.read {
+                    this.readme = Some(readme.map(SharedString::from));
+                    cx.notify();
+                }
+            })
+        })
+        .detach();
+        if self.part == Part::Log {
+            self.fetch_log(window, cx);
+        }
+    }
+
+    fn fetch_log(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(plugin) = self.plugin() else { return };
+        let (number, log) = (self.read, ask::<String>(Request::GetPluginLog { plugin_id: plugin.id().to_owned() }, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            let log = log.await;
+            this.update(cx, |this, cx| {
+                if number == this.read {
+                    this.log = Some(log.map(|log| SharedString::from(log.trim_end().to_owned())));
+                    // The newest is at the end.
+                    this.page.scroll_to_bottom();
+                    cx.notify();
+                }
+            })
+        })
+        .detach();
+    }
+
+    /// Have the engine do this with a plugin, and show that it does.
+    fn act(&mut self, id: &str, doing: Doing, request: Request, wrong: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.doing.contains_key(id) {
+            return;
+        }
+        self.doing.insert(id.to_owned(), doing);
+        let (id, done) = (id.to_owned(), ask::<Value>(request, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            let done = done.await;
+            this.update_in(cx, |this, window, cx| {
+                this.doing.remove(&id);
+                if let Err(e) = done {
+                    failed(format!("{wrong} {e}"), window, cx);
+                }
+                this.load(window, cx);
+                cx.notify();
+            })
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn ask_to_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(plugin) = self.plugin() else { return };
+        let unpacked = plugin.installed.as_ref().is_some_and(|plugin| plugin.unpacked);
+        let what = if unpacked { "Its actions stop working until you load it again. Its folder stays as it is." } else { "Its actions stop working until you install it again." };
+        let (this, title, id) = (cx.weak_entity(), format!("Remove “{}”?", plugin.name()), plugin.id().to_owned());
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (this, id) = (this.clone(), id.clone());
+            alert.title(title.clone()).description(what).ok_text("Remove").ok_variant(ButtonVariant::Danger).show_cancel(true).on_ok(move |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    // The dialog gives it back only when it has faded out.
+                    this.keys.focus(window, cx);
+                    this.act(&id, Doing::Removing, Request::RemovePlugin { id: id.clone() }, "The plugin can't be removed.", window, cx);
+                });
+                true
+            })
+        });
+    }
+
+    /// The arrow keys, Home and End go through the list.
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let mut ids = self.ids();
+        let at = ids.iter().position(|id| Some(id) == self.open.as_ref());
+        let Some(to) = parts::step(&event.keystroke, at, ids.len()) else { return };
+        // The heading is the first line.
+        self.scroll.scroll_to_item(to + 1);
+        self.choose(ids.swap_remove(to), window, cx);
+        cx.stop_propagation();
+    }
+
+    /// How it runs, if that is not as it should be. That it doesn't run is fine: it starts when it is needed.
+    fn trouble(&self, id: &str) -> Option<&'static str> {
+        match self.runs.get(id).map(String::as_str) {
+            Some("crashed") => Some("Crashed"),
+            Some("outdated") => Some("Too old"),
+            _ => None,
+        }
+    }
+
+    fn entry(&self, plugin: &Installed, focused: bool, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.open.as_deref() == Some(&plugin.id);
+        let danger = cx.theme().danger;
+        let trouble = self.trouble(&plugin.id);
+        let says = [Some(&*plugin.name), trouble].into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let id = plugin.id.clone();
+        parts::entry(parts::line(on, focused, cx), SharedString::from(format!("plugin-{id}")), says, on, cx)
+            .child(icons::icon(plugin.icon.as_deref(), "puzzle", px(16.), cx))
+            .child(div().flex_1().min_w_0().truncate().child(plugin.name.clone()))
+            .children(trouble.map(|trouble| div().flex_shrink_0().text_xs().font_normal().text_color(danger).child(trouble)))
+            .on_click(cx.listener(move |this, _, window, cx| this.choose(id.clone(), window, cx)))
+            .test_support()
+            .into_any_element()
+    }
+
+    fn list(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let focused = self.keys.is_focused(window) && window.last_input_was_keyboard();
+        let installed: Vec<_> = self.installed.iter().flatten().map(|plugin| self.entry(plugin, focused, cx)).collect();
+        let plugins = v_flex()
+            .id("plugins")
+            .role(Role::ListBox)
+            .aria_label("Plugins")
+            .track_focus(&self.keys)
+            .tab_index(0)
+            .on_key_down(cx.listener(Self::on_key))
+            .size_full()
+            .p_3()
+            .gap_1()
+            .track_scroll(&self.scroll)
+            .overflow_y_scroll()
+            .child(parts::group("Installed", true, cx))
+            .children(installed);
+        parts::list(cx).child(div().relative().flex_1().min_h_0().child(plugins).vertical_scrollbar(&self.scroll))
+    }
+
+    /// Start or stop.
+    fn run(&self, plugin: &Plugin, cx: &mut Context<Self>) -> Button {
+        let (id, doing) = (plugin.id().to_owned(), self.doing.get(plugin.id()).copied());
+        let runs = self.runs.get(&id).is_some_and(|run| run == "running");
+        let button = if runs { Button::new("stop").icon(lucide("square")).label("Stop") } else { Button::new("start").icon(lucide("play")).label("Start") };
+        button.outline().small().loading(matches!(doing, Some(Doing::Starting | Doing::Stopping))).disabled(doing.is_some()).on_click(cx.listener(move |this, _, window, cx| match runs {
+            true => this.act(&id, Doing::Stopping, Request::StopPluginProcess { id: id.clone() }, "The plugin can't be stopped.", window, cx),
+            false => this.act(&id, Doing::Starting, Request::RestartPluginProcess { id: id.clone() }, "The plugin can't be started.", window, cx),
+        }))
+    }
+
+    fn middle(&self, plugin: &Plugin, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let name = SharedString::from(plugin.name().to_owned());
+        let title = div().id("open-plugin").role(Role::Heading).aria_label(name.clone()).flex_1().min_w_0().truncate().font_semibold().child(name).test_support();
+        let bar = parts::bar(cx).child(title).children(plugin.installed.is_some().then(|| self.run(plugin, cx)));
+        let about = v_flex().flex_1().min_w_0().gap_1().child(div().text_lg().font_semibold().truncate().child(plugin.name().to_owned())).child(div().text_sm().text_color(muted).line_clamp(3).child(plugin.summary().to_owned()));
+        let head = h_flex().flex_shrink_0().p_6().pb_4().gap_4().items_start().child(picture(plugin, px(56.), cx)).child(about);
+        let parts = self.parts(plugin);
+        let at = parts.iter().position(|(part, _)| *part == self.part).unwrap_or_default();
+        let tabs = TabBar::new("parts").segmented().small().selected_index(at).children(parts.iter().map(|(_, name)| Tab::new().label(*name)));
+        let tabs = tabs.on_click(cx.listener(move |this, at: &usize, window, cx| this.turn(parts[*at].0, window, cx)));
+        let what = match self.part {
+            Part::Readme => self.readme(cx).into_any_element(),
+            Part::Actions => actions(plugin, cx).into_any_element(),
+            Part::Log => self.log(cx).into_any_element(),
+        };
+        let page = div().id("part").size_full().px_6().pb_6().track_scroll(&self.page).overflow_y_scroll().child(what);
+        let copy = (self.part == Part::Log).then(|| {
+            let log = self.log.clone().and_then(Result::ok).unwrap_or_default();
+            Button::new("copy-log").ghost().small().icon(lucide("copy")).label("Copy").disabled(log.is_empty()).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(log.to_string())))
+        });
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(bar)
+            .child(head)
+            .child(h_flex().flex_shrink_0().px_6().pb_4().justify_between().child(tabs).children(copy))
+            .child(div().relative().flex_1().min_h_0().child(page).vertical_scrollbar(&self.page))
+    }
+
+    /// Those there is something in.
+    fn parts(&self, plugin: &Plugin) -> Vec<(Part, &'static str)> {
+        PARTS.into_iter().filter(|(part, _)| *part == Part::Readme || plugin.installed.is_some()).collect()
+    }
+
+    fn readme(&self, cx: &App) -> Div {
+        let quiet = |text: String| div().text_sm().text_color(cx.theme().muted_foreground).child(text);
+        match &self.readme {
+            None => div(),
+            Some(Err(e)) => quiet(format!("The readme can't be read: {e}")),
+            Some(Ok(text)) if text.trim().is_empty() => quiet("This plugin has no readme.".into()),
+            // Whoever made the plugin wrote it: it can only show text, and lead to the web.
+            Some(Ok(text)) => {
+                let text = TextView::markdown("readme", text.clone()).markdown_extensions(MarkdownExtensions::default().raw_html(false)).selectable(true);
+                let text = text.link(|link, _| is_web(&link.url).then(|| link.clone())).image_source(|_| ImageSource::Custom(std::sync::Arc::new(|_, _| None)));
+                div().max_w(px(720.)).text_sm().child(text)
+            }
+        }
+    }
+
+    fn log(&self, cx: &App) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let (text, quiet) = match &self.log {
+            None => (SharedString::default(), true),
+            Some(Err(e)) => (format!("The log can't be read: {e}").into(), true),
+            Some(Ok(log)) if log.is_empty() => ("Nothing yet.".into(), true),
+            Some(Ok(log)) => (last_lines(log, LOG_LINES).to_owned().into(), false),
+        };
+        div().when(quiet, |log| log.text_sm().text_color(muted)).when(!quiet, |log| log.text_xs().font_family(cx.theme().mono_font_family.clone())).child(text)
+    }
+
+    /// What there is to know of it, and the way to be rid of it.
+    fn side(&self, plugin: &Plugin, cx: &mut Context<Self>) -> impl IntoElement {
+        let (muted, border) = (cx.theme().muted_foreground, cx.theme().border);
+        let run = match self.runs.get(plugin.id()).map(String::as_str) {
+            _ if plugin.installed.is_none() => None,
+            Some("running") => Some("Running"),
+            Some("crashed") => Some("Crashed"),
+            Some("outdated") => Some("Too old for this NerveDeck"),
+            _ => Some("Not running"),
+        };
+        let facts = [("Status", run.map(str::to_owned)), ("Version", plugin.version().map(str::to_owned)), ("Made by", Some(plugin.author().to_owned()).filter(|author| !author.is_empty()))];
+        let facts = facts.into_iter().filter_map(|(name, is)| Some((name, is?))).enumerate().map(|(n, (name, is))| {
+            let line = h_flex().h_9().gap_4().justify_between().text_sm().when(n > 0, |line| line.border_t_1().border_color(border));
+            let line = line.id(name).role(Role::Group).aria_label(format!("{name}: {is}"));
+            line.child(div().flex_shrink_0().text_color(muted).child(name)).child(div().min_w_0().truncate().child(is)).test_support()
+        });
+        let quiet = |text: &'static str| div().text_xs().text_color(muted).child(text);
+        let rests = (run == Some("Not running")).then(|| quiet("It starts by itself when something of it is used."));
+        let unpacked = plugin.installed.as_ref().is_some_and(|plugin| plugin.unpacked).then(|| quiet("It runs from the folder it was loaded from."));
+        let source = plugin.source().map(str::to_owned).map(|url| {
+            let source = Button::new("source").outline().small().icon(lucide("external-link")).label("Source code");
+            h_flex().child(source.on_click(move |_, _, cx| drop(ask::<()>(Request::OpenExternal { url: url.clone() }, cx))))
+        });
+        let body = v_flex().gap_4().child(v_flex().children(facts.collect::<Vec<_>>())).children(rests).children(unpacked).children(source);
+        let doing = self.doing.get(plugin.id()).copied();
+        let remove = plugin.installed.is_some().then(|| {
+            let remove = Button::new("remove").ghost().icon(lucide("trash-2")).label("Remove plugin").loading(doing == Some(Doing::Removing)).disabled(doing.is_some());
+            parts::below(remove.on_click(cx.listener(|this, _, window, cx| this.ask_to_remove(window, cx))))
+        });
+        parts::settings("plugin-facts", "About the plugin", Some(body), &self.facts, cx).children(remove)
+    }
+}
+
+impl Render for Plugins {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = h_flex().size_full().items_start().child(self.list(window, cx));
+        match self.plugin() {
+            Some(plugin) => page.child(self.middle(&plugin, cx)).child(self.side(&plugin, cx)),
+            None => page,
+        }
+    }
+}
+
+/// Its icon, as large as said.
+fn picture(plugin: &Plugin, size: Pixels, cx: &mut App) -> AnyElement {
+    match plugin.picture() {
+        Picture::Icon(icon) => icons::icon(Some(icon), "puzzle", size, cx),
+        _ => icons::icon(None, "puzzle", size, cx),
+    }
+}
+
+fn actions(plugin: &Plugin, cx: &mut App) -> Div {
+    let (muted, border) = (cx.theme().muted_foreground, cx.theme().border);
+    let actions = plugin.installed.iter().flat_map(|plugin| &plugin.actions).enumerate().map(|(n, action)| {
+        let kind = action.disabled.clone().unwrap_or_else(|| if action.dial { "Dial" } else { "Key" }.into());
+        let line = h_flex().h_10().gap_3().text_sm().when(n > 0, |line| line.border_t_1().border_color(border));
+        let line = line.child(icons::icon(action.icon.as_deref(), "puzzle", px(20.), cx)).child(div().flex_1().min_w_0().truncate().child(action.label.clone()));
+        line.child(div().min_w_0().truncate().text_xs().text_color(muted).child(kind))
+    });
+    let actions: Vec<_> = actions.collect();
+    let none = actions.is_empty().then(|| div().text_sm().text_color(muted).child("This plugin has no actions."));
+    v_flex().max_w(px(720.)).children(none).children(actions)
+}
+
+fn is_web(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
+fn last_lines(text: &str, count: usize) -> &str {
+    let start = text.rmatch_indices('\n').nth(count - 1).map_or(0, |(at, _)| at + 1);
+    &text[start..]
+}
+
+fn failed(e: String, window: &mut Window, cx: &mut Context<Plugins>) {
+    window.push_notification((NotificationType::Error, SharedString::from(e)), cx);
+}

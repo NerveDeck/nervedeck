@@ -26,16 +26,6 @@ fn opened(cx: &mut TestAppContext, pending: Vec<Value>) -> Opened {
 }
 
 impl Opened {
-    fn later(&self, seconds: u64, cx: &mut TestAppContext) {
-        cx.executor().advance_clock(std::time::Duration::from_secs(seconds));
-        cx.run_until_parked();
-    }
-
-    /// Show the page with this number.
-    fn go(&self, number: usize, cx: &mut TestAppContext) {
-        self.press(&format!("{}-{number}", if cfg!(target_os = "macos") { "cmd" } else { "ctrl" }), cx);
-    }
-
     /// The list, and what is open is marked.
     fn devices(&self, cx: &mut TestAppContext) -> Vec<String> {
         let mut ids = vec!["pair".to_owned()];
@@ -47,15 +37,6 @@ impl Opened {
         })
     }
 
-    fn label_of(&self, id: &'static str, cx: &mut TestAppContext) -> Option<String> {
-        self.doing(cx, |window, _| Some(window.try_find(id)?.label()?.to_string()))
-    }
-
-    fn shows(&self, id: impl Into<SharedString>, cx: &mut TestAppContext) -> bool {
-        let id = id.into();
-        self.doing(cx, |window, _| window.try_find(id).is_some())
-    }
-
     /// What was asked for since the last time, without what is only read.
     fn did(&self) -> Vec<Request> {
         let all = std::mem::take(&mut self.fake.borrow_mut().asked);
@@ -64,10 +45,6 @@ impl Opened {
                 || matches!(request, Request::DeckPreviewOpen { .. } | Request::DeckPreviewClose { .. } | Request::GetDeckProfile { .. })
         };
         all.into_iter().filter(|request| !reads(request)).collect()
-    }
-
-    fn notices(&self, cx: &mut TestAppContext) -> usize {
-        self.doing(cx, |window, cx| gpui_kit::component::WindowExt::notifications(window, cx).len())
     }
 }
 
