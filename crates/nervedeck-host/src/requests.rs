@@ -7,7 +7,7 @@ use nervedeck_api::{Outcome, Request};
 use serde::Serialize;
 
 use crate::host::Host;
-use crate::{app_log, cmd_actions, cmd_config, cmd_icon_packs, cmd_icons, cmd_plugins, cmd_profiles, cmd_system, companion_state, deck_views, icon_assets, menu, signals, terms, updates};
+use crate::{app_log, plugin_runtime, cmd_actions, cmd_config, cmd_icon_packs, cmd_icons, cmd_plugins, cmd_profiles, cmd_system, companion_state, deck_views, icon_assets, menu, signals, terms, updates};
 
 pub enum Answer {
     /// Already done. These run one after the other: a save never overtakes the one before it.
@@ -99,6 +99,11 @@ pub fn answer(host: Host, request: Request) -> Answer {
         StopPluginProcess { id } => later(async move { cmd_plugins::stop_plugin_process(id, host) }),
         PluginOpenSettings { plugin_id, action_id, instance_id } => later(async move { cmd_plugins::plugin_open_settings(plugin_id, action_id, instance_id, host) }),
         PluginSettingsUrl { plugin_id, action_id, instance_id } => later(cmd_plugins::plugin_settings_url(plugin_id, action_id, instance_id, host)),
+        OpenPluginForm { plugin_id, action_id, instance_id } => {
+            later(async move { plugin_runtime::forms::open_form(&host, &plugin_id, action_id.as_deref(), instance_id.as_deref()) })
+        }
+        PluginFormSend { id, message } => now(plugin_runtime::forms::send(&id, message)),
+        ClosePluginForm { id } => now(Ok(plugin_runtime::forms::close(&id))),
 
         ResolveIcons { refs, tint, px } => now(Ok(icon_assets::resolve_icons(refs, tint, px))),
         GetIconsForRefs { refs, theme, urls } => now(cmd_icons::get_icons_for_refs(refs, theme, urls)),

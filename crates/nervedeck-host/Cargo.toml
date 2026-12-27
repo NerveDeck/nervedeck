@@ -32,6 +32,7 @@ zip                = { workspace = true }
 nervedeck-core        = { workspace = true }
 nervedeck-os          = { workspace = true }
 nervedeck-events      = { workspace = true }
+nervedeck-pi          = { workspace = true }
 nervedeck-api         = { workspace = true }
 nervedeck-protocol    = { workspace = true }
 nervedeck-input       = { workspace = true }

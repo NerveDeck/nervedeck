@@ -134,6 +134,8 @@ nervedeck-protocol = { path = "../nervedeck-sdk/nervedeck-protocol" }
 nervedeck-os = { path = "../nervedeck-sdk/nervedeck-os", default-features = false, features = ["window", "apps", "selection", "files", "clipboard", "browser", "document", "placeholders"] }
 # The Stream Deck plugin contract (manifest, registration, events, commands) + NerveDeck extensions.
 nervedeck-contract = { path = "../nervedeck-sdk/nervedeck-contract" }
+# A plugin's settings page, read as a form the window draws (nervedeck-sdk repo).
+nervedeck-pi = { path = "../nervedeck-sdk/nervedeck-pi" }
 
 # Internal crates
 nervedeck-core  = { path = "crates/nervedeck-core" }

@@ -21,6 +21,7 @@ log             = { workspace = true }
 qrcodegen       = "1.8"
 url             = "2"
 nervedeck-api   = { workspace = true }
+nervedeck-pi    = { workspace = true }
 nervedeck-core  = { workspace = true }
 nervedeck-icons = { workspace = true }
 

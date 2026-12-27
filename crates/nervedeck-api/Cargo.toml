@@ -10,6 +10,7 @@ description = "What the window asks the engine, and what the engine tells the wi
 serde       = { workspace = true }
 serde_json  = { workspace = true }
 log         = { workspace = true, features = ["serde"] }
+nervedeck-pi = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

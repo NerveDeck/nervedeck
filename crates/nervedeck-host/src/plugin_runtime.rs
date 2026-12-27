@@ -30,6 +30,8 @@ use crate::host::Host;
 use crate::plugin_host::{Cmd, Effect, Flash};
 use tungstenite::{Message, WebSocket};
 
+pub mod forms;
+
 const DEVICE: &str = "nervedeck-device";
 const COLUMNS: usize = 5;
 const ROWS: usize = 3;
@@ -1138,7 +1140,7 @@ mod tests {
 
     /// A bridge for plugin `tok`; the test drives it with `Cmd`s and reads the plugin's effects.
     /// The plugin is named after its token: the running sessions are kept by plugin, and the tests run side by side.
-    fn bridge(tok: &str, controller: &str) -> (Sender<Cmd>, Receiver<(String, Effect)>) {
+    pub(super) fn bridge(tok: &str, controller: &str) -> (Sender<Cmd>, Receiver<(String, Effect)>) {
         let (host_tx, host_rx) = channel();
         let (fx_tx, fx_rx) = channel();
         let actions = HashMap::from([("a-1".to_string(), ActionInfo { uuid: "x.act".into(), controller: controller.into(), states: 2, auto_states: true, pi: None })]);
@@ -1172,14 +1174,14 @@ mod tests {
     }
 
     /// A plugin's or a page's connection. A message that never comes is a failure after a while, not a hang.
-    fn connect(port: u16) -> WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>> {
+    pub(super) fn connect(port: u16) -> WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>> {
         let (ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}")).unwrap();
         let tungstenite::stream::MaybeTlsStream::Plain(tcp) = ws.get_ref() else { unreachable!("ws:// has no TLS") };
         tcp.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
         ws
     }
 
-    fn read(ws: &mut WebSocket<impl std::io::Read + std::io::Write>) -> Value {
+    pub(super) fn read(ws: &mut WebSocket<impl std::io::Read + std::io::Write>) -> Value {
         loop {
             if let Message::Text(t) = ws.read().unwrap() {
                 return serde_json::from_str(&t).unwrap();

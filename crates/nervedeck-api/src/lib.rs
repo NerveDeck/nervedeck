@@ -140,6 +140,12 @@ pub enum Request {
     PluginOpenSettings { plugin_id: String, action_id: Option<String>, instance_id: Option<String> },
     /// The same page's address, for the editor to show.
     PluginSettingsUrl { plugin_id: String, action_id: Option<String>, instance_id: Option<String> },
+    /// A plugin's settings page as a form this window draws ([`PluginForm`]), for an action or a placed item if
+    /// given. The window then speaks for the page: [`Request::PluginFormSend`], [`Event::PluginForm`].
+    OpenPluginForm { plugin_id: String, action_id: Option<String>, instance_id: Option<String> },
+    /// What the page would send: `{ "event": "setSettings", "payload": … }` and the rest.
+    PluginFormSend { id: String, message: Value },
+    ClosePluginForm { id: String },
 
     // ── Icons and apps ──
     /// `{ ref: descriptor }` as the window draws them; vectors in `tint`.
@@ -264,6 +270,18 @@ pub struct ProfileEntry {
 pub struct OpenApp {
     pub id: String,
     pub name: String,
+}
+
+/// [`Request::OpenPluginForm`]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginForm {
+    /// What its messages go by.
+    pub id: String,
+    /// The settings of the action or placed item it is for, as the page gets them when it opens.
+    pub settings: Value,
+    /// None: the page can't be drawn here, for the reason in `why`, and opens in the browser.
+    pub form: Option<nervedeck_pi::Form>,
+    pub why: Option<String>,
 }
 
 /// [`Request::GetGatewayInfo`]
@@ -418,6 +436,11 @@ pub enum Event {
     /// The list of signals changed, not their values.
     SignalsChanged,
     UpdateStatus(Value),
+    /// What the plugin tells its settings page `id` ([`Request::OpenPluginForm`]): `{ "event": "didReceiveSettings",
+    /// … }`, `sendToPropertyInspector` and the rest, as a page would hear them.
+    PluginForm { id: String, message: Value },
+    /// The page `id` was ended by the engine: its plugin stopped. Open it again to go on.
+    PluginFormClosed { id: String },
     /// A phone wants to pair. `code`: the six digits it shows, unless it scanned the QR code.
     WebClientPending {
         client_id: String,
