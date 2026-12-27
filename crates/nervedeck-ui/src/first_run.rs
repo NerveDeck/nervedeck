@@ -59,7 +59,7 @@ impl Step {
             Self::Welcome => "Welcome",
             Self::Terms => "License and privacy",
             Self::Permissions => "Input access",
-            Self::Start => "Start with the computer",
+            Self::Start => "Start on login",
             Self::Phone => "Phone",
             Self::Menu => "Radial Menu",
             Self::Shortcut => "Menu shortcut",
@@ -413,7 +413,7 @@ impl FirstRun {
         }));
         let go = Button::new("accept").primary().large().label("Continue").loading(self.busy).disabled(!self.agreed || self.busy);
         let go = go.on_click(cx.listener(|this, _, window, cx| this.accept(window, cx)));
-        v_flex().w_full().gap_4().child(div().child(tabs)).child(text).child(agree).child(h_flex().child(go))
+        v_flex().w_full().gap_4().child(h_flex().child(tabs)).child(text).child(agree).child(h_flex().child(go))
     }
 
     fn start(&self, cx: &mut Context<Self>) -> Div {
