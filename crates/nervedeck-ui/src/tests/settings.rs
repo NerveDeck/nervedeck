@@ -204,13 +204,46 @@ fn there_is_something_to_read(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_log_is_looked_through(cx: &mut TestAppContext) {
+    let line = |n: usize| format!("[2026-11-27T06:46:07Z {}  nervedeck_host] number {n}\n", if n % 100 == 0 { "WARN" } else { "INFO" });
+    let log: String = (1..=5000).map(line).collect();
+    let open = opened(cx, json!({}), Fake { log: log.clone(), ..Default::default() });
+    open.click("section-log", cx);
+    let says = |cx: &mut TestAppContext| open.label_of("journal", cx).unwrap();
+    assert_eq!(says(cx), "Log, 5000 entries");
+    open.click("problems", cx);
+    assert_eq!(says(cx), "Log, 50 entries");
+    open.click("copy-log", cx);
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(log), "all of it");
+    open.click("save-log", cx);
+    cx.simulate_new_path_selection(|_| Some("/home/me/today.log".into()));
+    cx.run_until_parked();
+    let asked = open.fake.borrow().asked.last().cloned();
+    assert_eq!(asked, Some(Request::SaveAppLog { path: "/home/me/today.log".into() }));
+
+    // Read again, also when it is opened again.
+    open.fake.borrow_mut().log = line(1);
+    open.click("read-again", cx);
+    assert_eq!(says(cx), "Log, 0 entries");
+    open.click("problems", cx);
+    assert_eq!(says(cx), "Log, 1 entries");
+    open.go(1, cx);
+    open.fake.borrow_mut().log.clear();
+    open.press(&ctrl(","), cx);
+    assert_eq!(says(cx), "Log, 0 entries");
+    open.fake.borrow_mut().offline = true;
+    open.click("read-again", cx);
+    assert_eq!(says(cx), "Log, 0 entries");
+}
+
+#[gpui_kit::test]
 fn the_sections_are_reached_with_the_keyboard(cx: &mut TestAppContext) {
     let open = opened(cx, json!({ "developer_mode": true }), Fake::default());
     let heading = |cx: &mut TestAppContext| open.label_of("open-section", cx).unwrap();
     open.click("section-general", cx);
     open.press("end", cx);
     assert_eq!(heading(cx), "About");
-    open.press("up up", cx);
+    open.press("up up up", cx);
     assert_eq!(heading(cx), "Automation");
     open.press("home", cx);
     assert_eq!(heading(cx), "General");

@@ -106,6 +106,8 @@ struct Fake {
     password: Option<Outcome>,
     /// How it stands with updates, and what comes of having the engine do something about it.
     updates: Value,
+    /// Today's log.
+    log: String,
     applied: Option<Outcome>,
     /// Every request, oldest first.
     asked: Vec<Request>,
@@ -327,6 +329,10 @@ impl Fake {
             Request::GetMcpSetup {} => json!({ "command": "nervedeck-app", "running": true, "config": "{ \"mcpServers\": {} }", "claude_code": "claude mcp add nervedeck" }),
             Request::GetDiagnostics {} => json!({ "version": "0.6.0", "os": "Some Linux", "log_tail": "the end" }),
             Request::OpenExternal { .. } => Value::Null,
+            Request::ReadAppLog {} if self.offline => return Err("no disk".into()),
+            Request::ReadAppLog {} => json!({ "path": "/logs/today.log", "text": self.log, "truncated": false, "debug": false }),
+            Request::AppLogFileName {} => json!("today.log"),
+            Request::SaveAppLog { path } => json!(path),
             Request::GetUpdateStatus {} => self.updates.clone(),
             Request::CheckForUpdate {} | Request::ApplyUpdate {} => self.applied.clone().unwrap()?,
             Request::GetInputPermissions {} => self.permits.clone(),

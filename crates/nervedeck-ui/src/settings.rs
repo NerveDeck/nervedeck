@@ -18,10 +18,12 @@ use crate::tile::lucide;
 
 mod about;
 mod automation;
+mod journal;
 mod permissions;
 mod updates;
 pub use permissions::Permissions;
 use automation::Setup;
+use journal::Journal;
 use updates::Updates;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,16 +32,18 @@ pub enum Section {
     Permissions,
     Automation,
     Updates,
+    Log,
     About,
 }
 
 /// What a section is called, its icon, and what its line in the list is known by.
-const SECTIONS: [(Section, &str, &str, &str); 5] = [
+const SECTIONS: [(Section, &str, &str, &str); 6] = [
     (Section::General, "General", "sliders-horizontal", "section-general"),
     // The engine's texts lead there by this name.
     (Section::Permissions, "Permissions", "shield-check", "section-permissions"),
     (Section::Automation, "Automation", "bot", "section-automation"),
     (Section::Updates, "Updates", "circle-arrow-up", "section-updates"),
+    (Section::Log, "Log", "scroll-text", "section-log"),
     (Section::About, "About", "info", "section-about"),
 ];
 
@@ -70,6 +74,7 @@ pub struct Settings {
     permissions: Entity<Permissions>,
     updates: Entity<Updates>,
     setup: Option<Setup>,
+    journal: Entity<Journal>,
     /// The version and the system.
     version: Option<(SharedString, SharedString)>,
     /// What is read in place of the section it belongs to.
@@ -92,6 +97,7 @@ impl Settings {
             permissions: cx.new(|cx| Permissions::new(window, cx)),
             updates,
             setup: None,
+            journal: cx.new(|_| Journal::new()),
             version: None,
             reading: None,
             on_screen: false,
@@ -143,6 +149,7 @@ impl Settings {
             _ if !self.on_screen => {}
             Section::General => self.look_at_start(window, cx),
             Section::Automation => self.look_at_setup(cx),
+            Section::Log => self.journal.update(cx, Journal::load),
             Section::About => self.look_at_version(cx),
             Section::Permissions | Section::Updates => {}
         }
@@ -154,7 +161,7 @@ impl Settings {
         let is_there = |section| match section {
             Section::Permissions => cfg!(target_os = "linux"),
             Section::Automation => self.all["developer_mode"] == true || self.is_open_to_others() || self.section == Section::Automation,
-            Section::General | Section::Updates | Section::About => true,
+            Section::General | Section::Updates | Section::Log | Section::About => true,
         };
         SECTIONS.into_iter().filter(|(section, ..)| is_there(*section)).collect()
     }
@@ -275,17 +282,6 @@ impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = SECTIONS.iter().find(|(section, ..)| *section == self.section).map_or("", |(_, name, ..)| name);
         let name = self.reading.map_or(name, Legal::name);
-        let body = match self.section {
-            _ if self.reading.is_some() => div().text_sm().children(self.reading.map(Legal::text)).into_any_element(),
-            Section::General => self.general(cx).into_any_element(),
-            Section::Permissions => self.permissions.clone().into_any_element(),
-            Section::Automation => self.automation(cx).into_any_element(),
-            Section::Updates => self.updates.clone().into_any_element(),
-            Section::About => self.about(cx).into_any_element(),
-        };
-        let body = v_flex().w_full().max_w(px(680.)).child(body);
-        let page = v_flex().id("section").size_full().px_6().py_4().items_center().track_scroll(&self.page).overflow_y_scroll().child(body);
-        let page = div().relative().flex_1().min_h_0().child(page).vertical_scrollbar(&self.page);
         // Out of what is read, and out of the page to the list.
         let escape = cx.listener(|this, event: &KeyDownEvent, window, cx| {
             if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
@@ -296,13 +292,27 @@ impl Render for Settings {
                 cx.stop_propagation();
             }
         });
+        let middle = v_flex().flex_1().min_w_0().h_full().on_key_down(escape);
+        let page = h_flex().size_full().items_start().child(self.list(window, cx));
+        let body = match self.section {
+            _ if self.reading.is_some() => div().text_sm().children(self.reading.map(Legal::text)).into_any_element(),
+            Section::General => self.general(cx).into_any_element(),
+            Section::Permissions => self.permissions.clone().into_any_element(),
+            Section::Automation => self.automation(cx).into_any_element(),
+            Section::Updates => self.updates.clone().into_any_element(),
+            Section::About => self.about(cx).into_any_element(),
+            // It has a bar of its own.
+            Section::Log => return page.child(middle.child(self.journal.clone())),
+        };
+        let body = v_flex().w_full().max_w(px(680.)).child(body);
+        let body = v_flex().id("section").size_full().px_6().py_4().items_center().track_scroll(&self.page).overflow_y_scroll().child(body);
+        let body = div().relative().flex_1().min_h_0().child(body).vertical_scrollbar(&self.page);
         let back = self.reading.map(|_| {
             let back = Button::new("back").ghost().small().icon(lucide("arrow-left")).accessibility_label("Back").tooltip("Back");
             back.on_click(cx.listener(|this, _, _, cx| this.read(None, cx)))
         });
         let heading = div().id("open-section").role(Role::Heading).aria_label(name).font_semibold().child(name).test_support();
-        let middle = v_flex().flex_1().min_w_0().h_full().on_key_down(escape).child(parts::bar(cx).children(back).child(heading)).child(page);
-        h_flex().size_full().items_start().child(self.list(window, cx)).child(middle)
+        page.child(middle.child(parts::bar(cx).children(back).child(heading)).child(body))
     }
 }
 
