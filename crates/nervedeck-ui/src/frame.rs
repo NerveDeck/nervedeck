@@ -9,6 +9,7 @@ use nervedeck_api::Event;
 use serde_json::Value;
 
 use crate::canvas::edit::{self, shortcut, Redo, Undo};
+use crate::devices::{self, Devices, Review};
 use crate::picker;
 use crate::profiles::edit::NewProfile;
 use crate::profiles::{self, Profiles};
@@ -40,6 +41,7 @@ pub fn init(cx: &mut App) {
 pub struct Frame {
     page: Page,
     profiles: Entity<Profiles>,
+    devices: Entity<Devices>,
     /// Dark or light as set in the settings; `None`: as the system.
     mode: Option<ThemeMode>,
     focus: FocusHandle,
@@ -49,6 +51,14 @@ impl Frame {
     pub fn new(settings: &Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_window_appearance(window, |frame, window, cx| frame.look(window, cx)).detach();
         let profiles = cx.new(|cx| Profiles::new(window, cx));
+        let devices = cx.new(|cx| Devices::new(profiles.clone(), window, cx));
+        cx.subscribe_in(&devices, window, |frame, devices, _: &Review, window, cx| {
+            frame.go(Page::Devices, window, cx);
+            devices.update(cx, |devices, cx| devices.review(window, cx));
+        })
+        .detach();
+        // The title bar says how many phones ask.
+        cx.observe(&devices, |_, _, cx| cx.notify()).detach();
         // The field with the keyboard is gone: without this no shortcut would do anything.
         cx.on_focus_lost(window, |frame, window, cx| {
             if window.has_active_dialog(cx) {
@@ -63,7 +73,7 @@ impl Frame {
             }
         })
         .detach();
-        let mut frame = Self { page: Page::Profiles, profiles, mode: None, focus: cx.focus_handle() };
+        let mut frame = Self { page: Page::Profiles, profiles, devices, mode: None, focus: cx.focus_handle() };
         frame.settle(settings, window, cx);
         frame.focus.focus(window, cx);
         let this = cx.weak_entity();
@@ -78,6 +88,7 @@ impl Frame {
     pub fn finish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let canvas = self.profiles.read(cx).canvas().clone();
         canvas.update(cx, |canvas, cx| canvas.flush(window, cx));
+        self.devices.update(cx, |devices, cx| devices.named(window, cx));
     }
 
     /// The settings are these now.
@@ -88,6 +99,8 @@ impl Frame {
         let assistants = settings["developer_mode"] == true || settings["controlApi"]["enabled"] == true;
         let inspector = self.profiles.read(cx).inspector().clone();
         inspector.update(cx, |inspector, cx| inspector.set_assistants(assistants, window, cx));
+        let remote = settings["lanGateway"]["enabled"] != false;
+        self.devices.update(cx, |devices, cx| devices.set_remote(remote, window, cx));
     }
 
     fn look(&self, window: &mut Window, cx: &mut App) {
@@ -106,6 +119,7 @@ impl Frame {
                 let canvas = self.profiles.read(cx).canvas().clone();
                 canvas.update(cx, |canvas, cx| canvas.hear(&client, view, window, cx));
             }
+            Event::DevicesChanged => self.devices.update(cx, |devices, cx| devices.load(window, cx)),
             // A plugin may have brought a layout.
             Event::PluginCatalogChanged => self.profiles.update(cx, |profiles, cx| profiles.load(true, window, cx)),
             Event::ProfilesChanged => self.profiles.update(cx, |profiles, cx| profiles.load(false, window, cx)),
@@ -117,6 +131,8 @@ impl Frame {
                 let kind = if level == "error" { NotificationType::Error } else { NotificationType::Warning };
                 window.push_notification((kind, SharedString::from(message)), cx);
             }
+            // The devices are read again then, and that is among them.
+            Event::WebClientPending { .. } => {}
             _ => {}
         }
     }
@@ -140,6 +156,7 @@ impl Frame {
         self.page = page;
         let canvas = self.profiles.read(cx).canvas().clone();
         canvas.update(cx, |canvas, cx| canvas.set_on_screen(page == Page::Profiles, window, cx));
+        self.devices.update(cx, |devices, cx| devices.set_on_screen(page == Page::Devices, window, cx));
         self.focus.focus(window, cx);
         cx.notify();
     }
@@ -155,7 +172,15 @@ fn mode(settings: &Value) -> Option<ThemeMode> {
 
 impl Render for Frame {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut tabs = TabBar::new("pages").segmented().small().children(TABS.map(|(_, name)| Tab::new().label(name)));
+        let asking = self.devices.read(cx).asking();
+        let tab = |(page, name): (Page, &'static str)| {
+            let tab = Tab::new().label(name);
+            if page != Page::Devices || asking == 0 {
+                return tab;
+            }
+            tab.aria_label(format!("{name}, {}", devices::waiting(asking))).suffix(devices::bubble(asking, cx).mr_2())
+        };
+        let mut tabs = TabBar::new("pages").segmented().small().children(TABS.map(tab));
         if let Some(open) = TABS.iter().position(|(page, _)| *page == self.page) {
             tabs = tabs.selected_index(open);
         }
@@ -170,6 +195,7 @@ impl Render for Frame {
             .on_click(cx.listener(|frame, _, window, cx| frame.go(Page::Settings, window, cx)));
         let page = match self.page {
             Page::Profiles => self.profiles.clone().into_any_element(),
+            Page::Devices => self.devices.clone().into_any_element(),
             _ => h_flex().size_full().justify_center().text_color(cx.theme().muted_foreground).child("This page isn't in the new window yet.").into_any_element(),
         };
         // The button in the title bar asks nobody.

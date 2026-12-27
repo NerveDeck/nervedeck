@@ -4,6 +4,7 @@
 mod names;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::combobox::{Combobox, ComboboxEvent, ComboboxState};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::kbd::Kbd;
@@ -14,7 +15,7 @@ use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, IndexPath, Sizable as _, StyledExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, IndexPath, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::Request;
@@ -98,6 +99,8 @@ pub enum Control {
     Choice { groups: Vec<(SharedString, Vec<Choice>)>, instead: SharedString },
     /// Any of some.
     Several { choices: Vec<Choice>, instead: SharedString },
+    /// The same, all of them seen, and at least one is chosen.
+    Checks { choices: Vec<Choice> },
     /// One of a few.
     Segments { choices: Vec<Choice> },
     Switch,
@@ -350,7 +353,7 @@ impl Form {
                 });
                 (State::Several(several), vec![heard])
             }
-            Control::Segments { .. } | Control::Switch | Control::Shortcut | Control::Binding | Control::Icon | Control::Note | Control::Heading | Control::Press { .. } => (State::Nothing, Vec::new()),
+            Control::Checks { .. } | Control::Segments { .. } | Control::Switch | Control::Shortcut | Control::Binding | Control::Icon | Control::Note | Control::Heading | Control::Press { .. } => (State::Nothing, Vec::new()),
         };
         Field { row, state, _heard: heard }
     }
@@ -406,6 +409,17 @@ impl Form {
         let others = texts(value).into_iter().filter(|value| choices.iter().all(|choice| choice.value != *value));
         let all: Vec<_> = others.chain(chosen.iter().cloned()).collect();
         self.set(key, json!(all), false, cx);
+    }
+
+    /// Tick one of some, or take its tick away.
+    fn check(&mut self, key: &str, choice: &str, cx: &mut Context<Self>) {
+        let Some(field) = self.fields.iter().find(|field| field.row.key == key) else { return };
+        let mut on = texts(&field.row.value);
+        match on.iter().position(|on| on == choice) {
+            Some(at) => drop(on.remove(at)),
+            None => on.push(choice.to_owned()),
+        }
+        self.set(key, json!(on), false, cx);
     }
 
     /// Put one of the texts that are offered in place of what is there.
@@ -567,6 +581,17 @@ impl Form {
                 let tabs = TabBar::new(id).segmented().small().children(choices.iter().map(|choice| Tab::new().label(choice.label.clone())));
                 let tabs = tabs.when_some(choices.iter().position(|choice| *value == *choice.value), TabBar::selected_index);
                 tabs.on_click(choose).into_any_element()
+            }
+            (Control::Checks { choices }, _) => {
+                let on = texts(value);
+                let lines = choices.iter().enumerate().map(|(n, choice)| {
+                    let (of, this_one, checked) = (key.clone(), choice.value.clone(), on.contains(&choice.value));
+                    let check = Checkbox::new(SharedString::from(format!("{key}.{n}"))).label(choice.label.clone()).checked(checked);
+                    // The last one stays.
+                    let check = check.disabled(checked && choices.iter().filter(|choice| on.contains(&choice.value)).count() == 1);
+                    check.on_change(cx.listener(move |this, _: &bool, _, cx| this.check(&of, &this_one, cx)))
+                });
+                v_flex().id(id).role(Role::Group).aria_label(label.clone()).gap_2().py_1().children(lines.collect::<Vec<_>>()).into_any_element()
             }
             (Control::Switch, _) => {
                 let of = key.clone();

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, StyledExt as _, Theme, WindowExt as _};
+use gpui_kit::component::{v_flex, ActiveTheme as _, StyledExt as _, Theme, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::{IconImage, Request};
@@ -20,6 +20,7 @@ use crate::cells::{self, Inside};
 use crate::document::Document;
 use crate::engine::ask;
 use crate::icons;
+use crate::parts;
 use crate::pictures::{self, Pictures};
 use crate::tile;
 
@@ -350,13 +351,7 @@ impl Canvas {
             arrow.into_iter().chain([crumb.test_support().into_any_element()])
         });
         let crumbs: Vec<_> = crumbs.collect();
-        h_flex()
-            .h(px(48.))
-            .flex_shrink_0()
-            .px_4()
-            .gap_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
+        parts::bar(cx)
             .children(crumbs)
             .child(div().flex_shrink_0().text_sm().text_color(cx.theme().muted_foreground).child(open.layout_name.clone()))
             .child(self.tools(cx))

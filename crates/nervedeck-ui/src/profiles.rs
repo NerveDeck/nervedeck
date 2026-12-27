@@ -5,8 +5,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _};
 use gpui_kit::*;
 use nervedeck_api::{DeckIndex, ProfileEntry, Request};
 use nervedeck_core::deck;
@@ -16,11 +15,11 @@ use crate::canvas::{profile_name, Canvas, Open};
 use crate::engine::ask;
 use crate::icons::icon;
 use crate::inspector::{DeleteProfile, Inspector};
+use crate::parts;
 
 pub mod edit;
 use edit::{Added, Delete, MoveDown, MoveUp, NewProfile, Rename, Renaming};
 
-const LIST_W: Pixels = px(220.);
 /// In place of a layout's name, when the plugin that brings the layout is gone.
 pub const MISSING: &str = "Plugin missing";
 
@@ -204,6 +203,11 @@ impl Profiles {
         self.canvas.update(cx, |canvas, cx| canvas.show(open, window, cx));
     }
 
+    /// The profiles there are, and the layouts they can have.
+    pub fn known(&self, cx: &App) -> (Vec<ProfileEntry>, Vec<ProfileType>) {
+        (self.live(cx), self.types.clone())
+    }
+
     pub fn canvas(&self) -> &Entity<Canvas> {
         &self.canvas
     }
@@ -224,16 +228,8 @@ impl Profiles {
             return;
         }
         let mut listed = self.listed(cx);
-        let Some(last) = listed.len().checked_sub(1) else { return };
         let at = listed.iter().position(|(_, id)| Some(id) == self.open.as_ref());
-        let to = match (event.keystroke.key.as_str(), at) {
-            _ if event.keystroke.modifiers.modified() => return,
-            ("home", _) | ("down", None) => 0,
-            ("end", _) | ("up", None) => last,
-            ("down", Some(at)) => (at + 1).min(last),
-            ("up", Some(at)) => at.saturating_sub(1),
-            _ => return,
-        };
+        let Some(to) = parts::step(&event.keystroke, at, listed.len()) else { return };
         let (line, id) = listed.swap_remove(to);
         // The first one brings its layout's name with it.
         self.scroll.scroll_to_item(if to == 0 { 0 } else { line });
@@ -245,23 +241,12 @@ impl Profiles {
         let on = self.open.as_ref() == Some(&profile.id);
         let (id, right, menu) = (profile.id.clone(), profile.id.clone(), cx.entity());
         let picture = icon(profile.icon.as_deref(), "layout-grid", px(16.), cx);
-        let theme = cx.theme();
-        let row = h_flex().h_8().pl_2().gap_2().flex_shrink_0().border_1().border_color(if on && focused { theme.ring } else { transparent_black() });
+        let row = parts::line(on, focused, cx);
         if let Some(renaming) = self.renaming.as_ref().filter(|renaming| renaming.id == id) {
             let name = Input::new(&renaming.input).id("rename").small().aria_label("Profile name");
             return row.child(picture).child(div().flex_1().min_w_0().child(name)).into_any_element();
         }
-        row.id(SharedString::from(&id))
-            .role(Role::ListBoxOption)
-            .aria_label(name_of(profile))
-            .aria_selected(on)
-            .pr_2()
-            .rounded(theme.radius)
-            .text_sm()
-            .map(|row| match on {
-                true => row.font_medium().bg(theme.sidebar_accent).text_color(theme.sidebar_accent_foreground),
-                false => row.hover(|row| row.bg(theme.sidebar_accent.opacity(0.8))),
-            })
+        parts::entry(row, SharedString::from(&id), name_of(profile), on, cx)
             .child(picture)
             .child(div().flex_1().min_w_0().truncate().child(name_of(profile)))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match event.click_count() {
@@ -282,10 +267,7 @@ impl Profiles {
         let lines = self.lines(&live, cx);
         let nothing = (lines.is_empty() && !self.list.is_empty()).then(|| div().px_2().text_sm().text_color(muted).child("No profile matches."));
         let lines = lines.into_iter().enumerate().map(|(at, line)| match line {
-            Line::Layout(name) => {
-                let name = SharedString::from(name.to_owned());
-                h_flex().h_8().flex_shrink_0().px_2().when(at > 0, |line| line.mt_3()).text_xs().text_color(muted).child(name).into_any_element()
-            }
+            Line::Layout(name) => parts::group(name.to_owned(), at == 0, cx).into_any_element(),
             Line::Profile(profile) => self.row(profile, focused, cx),
         });
         let lines: Vec<_> = lines.collect();
@@ -319,14 +301,7 @@ impl Profiles {
             .overflow_y_scroll()
             .children(lines)
             .children(nothing);
-        v_flex()
-            .w(LIST_W)
-            .h_full()
-            .flex_shrink_0()
-            .bg(cx.theme().sidebar)
-            .text_color(cx.theme().sidebar_foreground)
-            .border_r_1()
-            .border_color(cx.theme().sidebar_border)
+        parts::list(cx)
             .child(h_flex().p_3().gap_1().child(Input::new(&self.search).id("search").cleanable(true).prefix(Icon::new(IconName::Search).small())).child(add))
             .child(div().relative().flex_1().min_h_0().child(profiles).vertical_scrollbar(&self.scroll))
     }

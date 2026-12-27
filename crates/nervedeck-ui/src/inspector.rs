@@ -4,7 +4,6 @@
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -21,11 +20,11 @@ use crate::cells;
 use crate::engine::ask;
 use crate::form::{self, line, row, started_by, Choice, Control, Edited, Form, Row};
 use crate::icons::icon;
+use crate::parts;
 use crate::rules::Signal;
-use crate::shortcut::{self, Menu};
+use crate::shortcut::Menu;
 use crate::tile::{chip, lucide};
 
-const WIDTH: Pixels = px(300.);
 /// The layouts of a dial, and what each does.
 pub const DIAL_LAYOUTS: [(&str, &str, &str); 4] = [
     ("single", "Single", "One dial action: turning and pressing go to it."),
@@ -131,20 +130,20 @@ impl Inspector {
         self.learn(|known| known.assistants = assistants, window, cx);
     }
 
-    /// What rules can be about may be something else now, and which shortcuts are taken.
+    pub fn set_menus(&mut self, menus: Vec<Menu>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.known.menus != menus {
+            self.learn(|known| known.menus = menus, window, cx);
+        }
+    }
+
+    /// What rules can be about may be something else now.
     pub fn look_around(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.of, Some(Of::Profile(_))) {
             return;
         }
         let (signals, open) = (ask::<Vec<Signal>>(Request::ListSignals {}, cx), ask::<Vec<OpenApp>>(Request::ListOpenApps {}, cx));
-        let (devices, installed) = (ask::<Value>(Request::ListPluginDevices {}, cx), form::installed(cx));
+        let installed = form::installed(cx);
         cx.spawn_in(window, async move |this, cx| {
-            let menus = devices.await.inspect_err(|e| log::warn!("The menus aren't known: {e}")).map(|devices| shortcut::menus(&devices)).unwrap_or_default();
-            this.update_in(cx, |this, window, cx| {
-                if this.known.menus != menus {
-                    this.learn(|known| known.menus = menus, window, cx);
-                }
-            })?;
             // One by one: to list the windows may take a while.
             let signals = signals.await.inspect_err(|e| log::warn!("The signals aren't known: {e}")).unwrap_or_default();
             this.update_in(cx, |this, window, cx| {
@@ -506,15 +505,8 @@ impl Render for Inspector {
             let delete = Button::new("delete-profile").ghost().icon(lucide("trash-2")).label("Delete profile").disabled(last);
             delete.when(last, |delete| delete.tooltip("The last profile can't be deleted")).on_click(cx.listener(|_, _, _, cx| cx.emit(DeleteProfile)))
         });
-        v_flex()
-            .id("inspector")
-            .role(Role::Region)
-            .aria_label("Settings of what is selected")
-            .w(WIDTH)
-            .h_full()
-            .flex_shrink_0()
-            .border_l_1()
-            .border_color(cx.theme().border)
+        let filled = body.is_some();
+        parts::settings("inspector", "Settings of what is selected", body, &self.scroll, cx)
             // Out of a field, back to the canvas.
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
@@ -525,15 +517,8 @@ impl Render for Inspector {
                     cx.stop_propagation();
                 }
             }))
-            .map(|panel| match body {
-                Some(body) => {
-                    let page = v_flex().id("settings").size_full().p_4().track_scroll(&self.scroll).overflow_y_scroll().child(body);
-                    // Not in the page: its padding would count twice then.
-                    panel.child(div().relative().w_full().flex_1().min_h_0().child(page).vertical_scrollbar(&self.scroll))
-                }
-                None => panel.child(self.add.clone()),
-            })
-            .children(remove.or(delete).map(|button| h_flex().p_3().justify_center().child(button)))
+            .when(!filled, |panel| panel.child(self.add.clone()))
+            .children(remove.or(delete).map(parts::below))
             .into_any_element()
     }
 }

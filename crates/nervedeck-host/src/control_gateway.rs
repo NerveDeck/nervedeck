@@ -12,7 +12,7 @@
 //! Look: the PC tells each phone to be dark or light, as it is itself (`phone_push::look`, the `theme`
 //! event). Liveness: ping every 20 s, a silent phone is dropped after 60 s.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -82,10 +82,12 @@ pub fn set_running(app: &crate::host::Host, on: bool) {
     let app_handle = app.clone();
     let clients = Arc::clone(&app.clients);
     let spawned = std::thread::Builder::new().name("nervedeck-control-gw".into()).spawn(move || {
-        // Dropping the runtime when serve returns ends every open connection too.
         if let Some(rt) = crate::service_runtime("nervedeck-control-gw") {
-            let backend: Arc<dyn LinkBackend> = Arc::new(AppBackend { app: app_handle, for_all: tokio::sync::broadcast::Sender::new(1), clients });
-            rt.block_on(nervedeck_link_ws::serve(listener, backend, stop_rx));
+            let backend = Arc::new(AppBackend { app: app_handle, for_all: tokio::sync::broadcast::Sender::new(1), clients, here: Mutex::default() });
+            rt.block_on(nervedeck_link_ws::serve(listener, backend.clone(), stop_rx));
+            // Ends every open connection too, without a word from them.
+            drop(rt);
+            backend.end();
         }
     });
     match spawned {
@@ -163,6 +165,24 @@ struct AppBackend {
     /// The link lets a host send all phones the same event. NerveDeck tells each its own.
     for_all: tokio::sync::broadcast::Sender<String>,
     clients: Arc<WebClients>,
+    here: Mutex<Here>,
+}
+
+/// What came over this gateway and isn't over yet.
+#[derive(Default)]
+struct Here {
+    sessions: Vec<u64>,
+    /// The client ids of the phones that ask to be paired.
+    asking: Vec<String>,
+}
+
+impl AppBackend {
+    /// The gateway has stopped, and with it all that came over it.
+    fn end(&self) {
+        let Here { sessions, asking } = std::mem::take(&mut *self.here.lock().unwrap());
+        asking.iter().for_each(|client| self.cancel_pairing(client));
+        sessions.into_iter().for_each(|id| self.session_closed(id));
+    }
 }
 
 #[async_trait]
@@ -196,6 +216,7 @@ impl LinkBackend for AppBackend {
 
     fn begin_pairing(&self, req: &PairRequest) -> Result<oneshot::Receiver<PairDecision>, String> {
         let rx = self.clients.register_pending(&req.client_id, &req.label, req.peer, req.code.as_deref()).map_err(str::to_owned)?;
+        self.here.lock().unwrap().asking.push(req.client_id.clone());
         self.app.to_window(Event::WebClientPending {
             client_id: req.client_id.clone(),
             label: req.label.clone(),
@@ -207,11 +228,13 @@ impl LinkBackend for AppBackend {
     }
 
     fn cancel_pairing(&self, client_id: &str) {
+        self.here.lock().unwrap().asking.retain(|asking| asking != client_id);
         self.clients.drop_pending(client_id);
         self.app.devices_changed();
     }
 
     fn complete_pairing(&self, client_id: &str, label: &str, phone_id: Option<&str>, key_b64: &str) -> Features {
+        self.here.lock().unwrap().asking.retain(|asking| asking != client_id);
         let features = web_clients::add_approved(client_id, label, phone_id, key_b64);
         self.app.devices_changed();
         features
@@ -219,6 +242,7 @@ impl LinkBackend for AppBackend {
 
     fn session_opened(&self, open: SessionOpen) -> SessionHandle {
         let id = self.clients.next_conn_id();
+        self.here.lock().unwrap().sessions.push(id);
         let cancel = self.clients.register_live(id, &open.device_id, open.peer, open.perms, open.out.clone(), open.out_bytes.clone());
         crate::volume_watch::update(&self.app);
         let events = self.for_all.subscribe();
@@ -231,6 +255,7 @@ impl LinkBackend for AppBackend {
     }
 
     fn session_closed(&self, id: u64) {
+        self.here.lock().unwrap().sessions.retain(|here| *here != id);
         if let Some(device) = self.clients.unregister_live(id) {
             crate::deck_views::close(&self.app, &device);
             crate::phone_push::session_closed(&device);

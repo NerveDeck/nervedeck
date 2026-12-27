@@ -81,6 +81,12 @@ pub fn ink(cx: &App) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
+/// A picture as `data:image/jpeg;base64,…`.
+pub fn from_data_url(url: &str) -> Result<Image, String> {
+    let (mime, base64) = url.strip_prefix("data:").and_then(|url| url.split_once(";base64,")).ok_or("it is no picture")?;
+    decode(&IconImage { mime: mime.to_owned(), base64: base64.to_owned(), forever: true })
+}
+
 pub fn decode(image: &IconImage) -> Result<Image, String> {
     let format = match image.mime.as_str() {
         "image/x-icon" => ImageFormat::Ico,

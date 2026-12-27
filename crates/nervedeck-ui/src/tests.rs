@@ -19,6 +19,7 @@ use crate::profiles::{lines, Line};
 
 mod about;
 mod add;
+mod devices;
 mod inspector;
 mod picker;
 mod shortcut;
@@ -116,6 +117,11 @@ struct Fake {
     no_files: bool,
     /// The recordings of a shortcut that were begun and aren't answered yet, oldest first.
     listening: Vec<Then>,
+    /// The phones as the engine lists them, and the devices of plugins besides the menu.
+    phones: Value,
+    devices: Vec<Value>,
+    /// What there is to say of this PC's addresses.
+    gateway: Value,
 }
 
 /// A PNG with one pixel.
@@ -140,6 +146,20 @@ impl Fake {
             self.news.push(Event::DeckPreview { client, view });
         }
         self.news.push(Event::ProfilesChanged);
+    }
+
+    /// The phone or the device with this id.
+    fn device(&mut self, id: &str) -> Result<&mut Value, String> {
+        let phones = self.phones["approved"].as_array_mut().into_iter().flatten();
+        phones.chain(&mut self.devices).find(|device| device["id"] == id).ok_or_else(|| format!("no such device '{id}'"))
+    }
+
+    /// Change it as `with` says, and say so.
+    fn set(&mut self, id: &str, with: Value) -> Outcome {
+        let device = self.device(id)?.as_object_mut().unwrap();
+        device.extend(with.as_object().unwrap().clone());
+        self.news.push(Event::DevicesChanged);
+        Ok(Value::Null)
     }
 
     fn view(&mut self, client: &str) -> Value {
@@ -228,7 +248,45 @@ impl Fake {
                 let files = json!({ "id": "files.kind", "label": "File type", "kind": "enum", "options": kinds, "owner": "files", "owner_name": "Files", "value": ["png"], "has_value": true });
                 if self.no_files { json!([state]) } else { json!([state, files]) }
             }
-            Request::ListPluginDevices {} => json!({ "devices": [{ "id": "radial", "name": "", "label": "Radial Menu", "enabled": true, "on_demand": true, "profile_type": "radial", "keybind": { "inputs": ["k:17", "k:18", "k:32"] } }] }),
+            Request::ListPluginDevices {} => json!({ "devices": self.devices }),
+            Request::ListWebClients {} => self.phones.clone(),
+            Request::GetGatewayInfo {} => self.gateway.clone(),
+            Request::ChangeSettings { changes } => {
+                if let Some(why) = &self.refuses {
+                    return Err(why.clone());
+                }
+                self.gateway["enabled"] = changes["lanGateway"]["enabled"].clone();
+                self.news.push(Event::SettingsChanged(changes));
+                Value::Null
+            }
+            Request::ApproveWebClient { client_id } | Request::DenyWebClient { client_id } => {
+                let pending = self.phones["pending"].as_array_mut().unwrap();
+                let at = pending.iter().position(|phone| phone["id"] == *client_id).ok_or("no pending client")?;
+                pending.remove(at);
+                self.news.push(Event::DevicesChanged);
+                Value::Null
+            }
+            Request::RenameWebClient { client_id, label } => self.set(&client_id, json!({ "label": label }))?,
+            Request::SetWebClientDeck { client_id: device, profiles, default_profile } | Request::SetPluginDeviceDeck { device, profiles, default_profile } => {
+                self.set(&device, json!({ "deck_profiles": profiles, "deck_default": default_profile }))?
+            }
+            Request::SetPluginDeviceEnabled { device, enabled } => self.set(&device, json!({ "enabled": enabled }))?,
+            Request::RenamePluginDevice { device, name } => self.set(&device, json!({ "name": name }))?,
+            Request::SetPluginDeviceKeybind { device, keybind } => self.set(&device, json!({ "keybind": keybind }))?,
+            Request::RevokeWebClient { client_id } => {
+                self.phones["approved"].as_array_mut().unwrap().retain(|phone| phone["id"] != *client_id);
+                self.news.push(Event::DevicesChanged);
+                Value::Null
+            }
+            Request::ForgetPluginDevice { device } => {
+                self.devices.retain(|known| known["id"] != *device);
+                self.news.push(Event::DevicesChanged);
+                Value::Null
+            }
+            Request::SetDeviceBackground { client_id, data: None } => self.set(&client_id, json!({ "background": null }))?,
+            Request::SetDeviceBackgroundFile { client_id, path } => self.set(&client_id, json!({ "background": path }))?,
+            Request::SetPluginDeviceBackgroundFile { device, which, path } => self.set(&device, json!({ (if which == "strip" { "strip_background" } else { "background" }): path }))?,
+            Request::GetDeviceBackground { client_id: id } | Request::GetPluginDeviceBackground { device: id, .. } => self.device(&id).map(|_| json!(format!("data:image/png;base64,{DOT}")))?,
             Request::CancelCaptureBinding {} => Value::Null,
             Request::ListOpenApps {} => json!([{ "id": "org.studio", "name": "Studio" }, { "id": "code", "name": "code" }]),
             Request::GetIconImage { .. } => json!({ "mime": "image/png", "base64": DOT, "forever": true }),
@@ -264,7 +322,20 @@ struct Opened {
 }
 
 fn window(cx: &mut TestAppContext, settings: Value, profiles: Vec<Value>) -> Opened {
-    let fake = Rc::new(RefCell::new(Fake { doc: json!({ "deck_profiles": profiles }), ..Default::default() }));
+    with(cx, settings, Fake { doc: json!({ "deck_profiles": profiles }), ..Default::default() })
+}
+
+/// The window of this engine, which has the menu besides what it was given.
+fn with(cx: &mut TestAppContext, settings: Value, mut fake: Fake) -> Opened {
+    let menu = json!({ "id": "radial", "plugin": "menus", "plugin_name": "Menus", "name": "", "label": "Radial Menu", "enabled": true, "connected": true, "on_demand": true, "profile_type": "radial", "keybind": { "inputs": ["k:17", "k:18", "k:32"] } });
+    fake.devices.push(menu);
+    if fake.phones.is_null() {
+        fake.phones = json!({ "approved": [], "pending": [] });
+    }
+    if fake.gateway.is_null() {
+        fake.gateway = json!({ "enabled": true, "name": "Desk", "urls": ["http://192.168.1.5:7878"], "qr": "{\"http\":\"http://192.168.1.5:7878\"}" });
+    }
+    let fake = Rc::new(RefCell::new(fake));
     layouts();
     let opened = cx.update(|cx| {
         gpui_kit::init(cx);

@@ -1,26 +1,33 @@
 //! The shortcut of a menu, or of one of its profiles: `{ device, inputs, label, mode }`. The engine watches for it
 //! in every app, so it is also the engine that records it.
 
-use nervedeck_api::ProfileEntry;
+use nervedeck_api::{PluginDevice, ProfileEntry};
+use gpui_kit::SharedString;
 use nervedeck_core::deck;
 use serde_json::{json, Value};
 
+use crate::canvas::profile_name;
 use crate::form::{row, Choice, Control, Place, Row};
 
 /// A menu that opens with a shortcut of its own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Menu {
+    /// Its device.
+    pub id: String,
     pub name: String,
     pub layout: String,
     pub shortcut: Value,
 }
 
-/// Those among the devices of the plugins that are switched on. `devices`: the engine's list.
-pub fn menus(devices: &Value) -> Vec<Menu> {
-    let all = devices["devices"].as_array().into_iter().flatten();
-    let menus = all.filter(|device| device["on_demand"] == true && device["enabled"] == true && has_keys(&device["keybind"]));
-    let text = |device: &Value, field: &str| device[field].as_str().filter(|text| !text.is_empty()).map(str::to_owned);
-    menus.map(|device| Menu { name: text(device, "name").or_else(|| text(device, "label")).unwrap_or_else(|| "the menu".into()), layout: text(device, "profile_type").unwrap_or_default(), shortcut: device["keybind"].clone() }).collect()
+/// Those among the devices of the plugins whose shortcut works now.
+pub fn menus(devices: &[PluginDevice]) -> Vec<Menu> {
+    let menus = devices.iter().filter(|device| device.on_demand && device.enabled && device.connected);
+    let menu = |device: &PluginDevice| {
+        let shortcut = device.keybind.clone().filter(has_keys)?;
+        let name = device.name.as_ref().filter(|name| !name.is_empty()).unwrap_or(&device.label).clone();
+        Some(Menu { id: device.id.clone(), name, layout: device.profile_type.clone(), shortcut })
+    };
+    menus.filter_map(menu).collect()
 }
 
 fn has_keys(shortcut: &Value) -> bool {
@@ -77,9 +84,24 @@ pub fn taken(profile: &Value, profiles: &[ProfileEntry], menus: &[Menu]) -> Opti
     if let Some(menu) = menus.iter().find(|menu| menu.layout == layout && same(&menu.shortcut, shortcut)) {
         return Some(format!("{} itself has this shortcut, so it doesn't open this profile.", menu.name));
     }
-    let other = profiles.iter().find(|other| profile["id"] != *other.id && other.layout == layout && other.keybind.as_ref().is_some_and(|keybind| same(keybind, shortcut)))?;
-    let name = other.name.as_deref().filter(|name| !name.is_empty()).unwrap_or("Unnamed");
+    let name = profile_with(shortcut, layout, profile["id"].as_str(), profiles)?;
     Some(format!("“{name}” has the same shortcut. It opens the one that is higher in the list."))
+}
+
+/// What else opens with the keys of this menu.
+pub fn taken_from(menu: &PluginDevice, profiles: &[ProfileEntry], menus: &[Menu]) -> Option<String> {
+    let shortcut = menu.keybind.as_ref()?;
+    if let Some(other) = menus.iter().find(|other| other.id != menu.id && same(&other.shortcut, shortcut)) {
+        return Some(format!("“{}” has the same shortcut, and only one of them can open.", other.name));
+    }
+    let name = profile_with(shortcut, &menu.profile_type, None, profiles)?;
+    Some(format!("The profile “{name}” has the same shortcut. It opens the menu, but not with that profile."))
+}
+
+/// The name of a profile of `layout` with this shortcut, other than `but`.
+fn profile_with(shortcut: &Value, layout: &str, but: Option<&str>, profiles: &[ProfileEntry]) -> Option<SharedString> {
+    let has = |profile: &&ProfileEntry| but != Some(&profile.id) && profile.layout == layout && profile.keybind.as_ref().is_some_and(|keybind| same(keybind, shortcut));
+    profiles.iter().find(has).map(|profile| profile_name(profile.name.as_deref().unwrap_or_default()))
 }
 
 /// What is on the caps of its keys.
@@ -151,17 +173,23 @@ mod tests {
     fn the_same_keys_are_noticed_where_they_clash() {
         let other = |id: &str, layout: &str, inputs: &[&str]| serde_json::from_value(json!({ "id": id, "name": id, "type": layout, "tags": [], "keybind": keys(inputs) })).unwrap();
         let profiles = [other("me", "radial", &["k:17", "k:32"]), other("deck", "grid", &["k:17", "k:32"]), other("ring", "radial", &["k:32", "k:17"])];
-        let devices = json!({ "devices": [
-            { "name": "", "label": "Off", "enabled": false, "on_demand": true, "profile_type": "radial", "keybind": keys(&["k:113"]) },
-            { "name": "", "label": "Radial Menu", "enabled": true, "on_demand": true, "profile_type": "radial", "keybind": keys(&["k:114"]) },
-            { "name": "Keys", "label": "Hardware", "enabled": true, "on_demand": false, "profile_type": "radial", "keybind": null },
-        ] });
-        let menus = menus(&devices);
+        let device = |id: &str, on: bool, inputs: &[&str]| -> PluginDevice {
+            let all = json!({ "id": id, "plugin": "p", "plugin_name": "P", "label": id, "name": "", "enabled": on, "connected": id != "Gone", "on_demand": id != "Keys", "profile_type": "radial" });
+            PluginDevice { keybind: Some(keys(inputs)), ..serde_json::from_value(all).unwrap() }
+        };
+        let radial = device("Radial Menu", true, &["k:114"]);
+        let menus = menus(&[device("Off", false, &["k:113"]), radial.clone(), device("Gone", true, &["k:113"]), device("Keys", true, &["k:113"]), device("None", true, &[])]);
+        assert_eq!(menus.iter().map(|menu| &*menu.name).collect::<Vec<_>>(), ["Radial Menu"]);
         let taken = |inputs: &[&str]| taken(&json!({ "id": "me", "type": "radial", "keybind": keys(inputs) }), &profiles, &menus);
         assert!(taken(&["k:17", "k:32"]).unwrap().starts_with("“ring”"), "not itself, and not one that no menu shows");
         assert!(taken(&["k:114"]).unwrap().starts_with("Radial Menu"));
         for free in [&["k:113"][..], &["k:17"], &[]] {
             assert_eq!(taken(free), None, "{free:?}");
         }
+
+        assert_eq!(taken_from(&radial, &profiles, &menus), None, "not from itself");
+        assert!(taken_from(&device("Other", true, &["k:114"]), &profiles, &menus).unwrap().starts_with("“Radial Menu”"));
+        assert!(taken_from(&device("Other", true, &["k:32", "k:17"]), &profiles, &menus).unwrap().contains("“me”"), "the first of them");
+        assert_eq!(taken_from(&PluginDevice { keybind: None, ..radial }, &profiles, &menus), None);
     }
 }
