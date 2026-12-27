@@ -53,6 +53,48 @@ fn nervedeck_starts_by_itself_or_not(cx: &mut TestAppContext) {
     assert!(open.is_on("autostart", cx), "changed elsewhere meanwhile");
 }
 
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn access_to_keyboards_is_given(cx: &mut TestAppContext) {
+    let permits = |input, keyboard| json!({ "accessibility": input, "input_monitoring": keyboard });
+    let open = opened(cx, json!({}), Fake { permits: permits(true, false), ..Default::default() });
+    let looks = |open: &Opened| std::mem::take(&mut open.fake.borrow_mut().asked).iter().filter(|request| **request == Request::GetInputPermissions {}).count();
+    open.later(10, cx);
+    assert_eq!(looks(&open), 0, "nobody sees them");
+    open.click("section-permissions", cx);
+    let says = |open: &Opened, cx: &mut TestAppContext| ["input", "keyboard"].map(|id| open.label_of(id, cx).unwrap());
+    assert_eq!(says(&open, cx), ["Keyboards, mice and macro pads: Allowed", "Virtual keyboard: Not allowed"]);
+
+    // The question for the password: closed, and one that can't be shown.
+    open.fake.borrow_mut().password = Some(Err("cancelled".into()));
+    open.click("allow", cx);
+    assert_eq!((open.notices(cx), open.shows("allow", cx)), (0, true));
+    open.fake.borrow_mut().password = Some(Err("no agent".into()));
+    open.click("allow", cx);
+    assert_eq!(open.notices(cx), 1);
+    open.fake.borrow_mut().password = Some(Ok(permits(true, true)));
+    open.click("allow", cx);
+    assert_eq!(says(&open, cx)[1], "Virtual keyboard: Allowed");
+    assert!(!open.shows("allow", cx) && !open.shows("copy-command", cx), "nothing is missing");
+    looks(&open);
+    open.later(10, cx);
+    assert_eq!(looks(&open), 0);
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn access_that_is_given_in_a_terminal_shows(cx: &mut TestAppContext) {
+    let open = opened(cx, json!({}), Fake { permits: json!({ "accessibility": false, "input_monitoring": false }), ..Default::default() });
+    open.click("section-permissions", cx);
+    open.click("copy-command", cx);
+    let copied = cx.read_from_clipboard().and_then(|item| item.text()).unwrap();
+    assert!(copied.contains("60-nervedeck-input.rules") && copied.contains("60-nervedeck-uinput.rules"), "{copied}");
+    open.fake.borrow_mut().permits = json!({ "accessibility": true, "input_monitoring": true });
+    open.later(3, cx);
+    assert_eq!(open.label_of("input", cx).as_deref(), Some("Keyboards, mice and macro pads: Allowed"));
+    assert!(!open.shows("allow", cx));
+}
+
 #[gpui_kit::test]
 fn the_look_is_chosen(cx: &mut TestAppContext) {
     let open = opened(cx, json!({ "appearance": "light" }), Fake::default());

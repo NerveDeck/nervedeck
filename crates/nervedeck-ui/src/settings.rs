@@ -14,13 +14,21 @@ use crate::engine::ask;
 use crate::parts;
 use crate::tile::lucide;
 
+mod permissions;
+pub use permissions::Permissions;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Section {
     General,
+    Permissions,
 }
 
 /// What a section is called, its icon, and what its line in the list is known by.
-const SECTIONS: [(Section, &str, &str, &str); 1] = [(Section::General, "General", "sliders-horizontal", "section-general")];
+const SECTIONS: [(Section, &str, &str, &str); 2] = [
+    (Section::General, "General", "sliders-horizontal", "section-general"),
+    // The engine's texts lead there by this name.
+    (Section::Permissions, "Permissions", "shield-check", "section-permissions"),
+];
 
 /// The setting's value and its name.
 const APPEARANCES: [(&str, &str); 3] = [("system", "System"), ("light", "Light"), ("dark", "Dark")];
@@ -46,6 +54,7 @@ pub struct Settings {
     section: Section,
     /// NerveDeck starts when the user signs in. None: that isn't known yet.
     starts: Option<bool>,
+    permissions: Entity<Permissions>,
     on_screen: bool,
     keys: FocusHandle,
     scroll: ScrollHandle,
@@ -53,8 +62,17 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        Self { all: Value::Null, section: Section::General, starts: None, on_screen: false, keys: cx.focus_handle(), scroll: ScrollHandle::new(), page: ScrollHandle::new() }
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self {
+            all: Value::Null,
+            section: Section::General,
+            starts: None,
+            permissions: cx.new(|cx| Permissions::new(window, cx)),
+            on_screen: false,
+            keys: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            page: ScrollHandle::new(),
+        }
     }
 
     /// They are these now.
@@ -81,9 +99,19 @@ impl Settings {
 
     /// Ask for what the open section shows and nothing announces.
     fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.on_screen && self.section == Section::General {
+        let seen = |section| self.on_screen && self.section == section;
+        self.permissions.update(cx, |permissions, cx| permissions.set_on_screen(seen(Section::Permissions), cx));
+        if seen(Section::General) {
             self.look_at_start(window, cx);
         }
+    }
+
+    /// Those there are for this user and this system.
+    fn sections(&self) -> impl Iterator<Item = (Section, &'static str, &'static str, &'static str)> {
+        SECTIONS.into_iter().filter(|(section, ..)| match section {
+            Section::Permissions => cfg!(target_os = "linux"),
+            Section::General => true,
+        })
     }
 
     fn look_at_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -139,16 +167,17 @@ impl Settings {
 
     /// The arrow keys, Home and End go through the list.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let at = SECTIONS.iter().position(|(section, ..)| *section == self.section);
-        let Some(to) = parts::step(&event.keystroke, at, SECTIONS.len()) else { return };
+        let sections: Vec<_> = self.sections().map(|(section, ..)| section).collect();
+        let at = sections.iter().position(|section| *section == self.section);
+        let Some(to) = parts::step(&event.keystroke, at, sections.len()) else { return };
         self.scroll.scroll_to_item(to);
-        self.open(SECTIONS[to].0, window, cx);
+        self.open(sections[to], window, cx);
         cx.stop_propagation();
     }
 
     fn list(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.keys.is_focused(window) && window.last_input_was_keyboard();
-        let lines = SECTIONS.map(|(section, name, icon, id)| {
+        let lines = self.sections().map(|(section, name, icon, id)| {
             let on = section == self.section;
             parts::entry(parts::line(on, focused, cx), id, name, on, cx)
                 .child(lucide(icon).size(px(16.)).flex_shrink_0())
@@ -156,6 +185,7 @@ impl Settings {
                 .on_click(cx.listener(move |this, _, window, cx| this.open(section, window, cx)))
                 .test_support()
         });
+        let lines: Vec<_> = lines.collect();
         let sections = v_flex()
             .id("sections")
             .role(Role::ListBox)
@@ -196,7 +226,8 @@ impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = SECTIONS.iter().find(|(section, ..)| *section == self.section).map_or("", |(_, name, ..)| name);
         let body = match self.section {
-            Section::General => self.general(cx),
+            Section::General => self.general(cx).into_any_element(),
+            Section::Permissions => self.permissions.clone().into_any_element(),
         };
         let body = v_flex().w_full().max_w(px(680.)).child(body);
         let page = v_flex().id("section").size_full().px_6().py_4().items_center().track_scroll(&self.page).overflow_y_scroll().child(body);
@@ -212,6 +243,11 @@ impl Render for Settings {
         let middle = v_flex().flex_1().min_w_0().h_full().on_key_down(back).child(parts::bar(cx).child(heading)).child(page);
         h_flex().size_full().items_start().child(self.list(window, cx)).child(middle)
     }
+}
+
+/// The user closed the question for a password: there is nothing to say.
+fn is_cancelled(e: &str) -> bool {
+    e == "cancelled"
 }
 
 /// A setting: its name with what there is to know of it, and what it is set with.

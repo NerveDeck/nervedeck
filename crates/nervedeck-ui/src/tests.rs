@@ -101,6 +101,9 @@ struct Fake {
     /// The settings, and whether NerveDeck starts by itself.
     settings: Value,
     starts: bool,
+    /// What the system permits, and what comes of asking the user for more.
+    permits: Value,
+    password: Option<Outcome>,
     /// Every request, oldest first.
     asked: Vec<Request>,
     /// Keep the answers back until they are let go.
@@ -318,6 +321,8 @@ impl Fake {
             }
             Request::GetSettings {} => json!(self.settings.to_string()),
             Request::GetAutostart {} => json!(self.starts),
+            Request::GetInputPermissions {} => self.permits.clone(),
+            Request::RequestInputPermissions {} => self.password.clone().unwrap()?,
             Request::SetAutostart { .. } if self.refuses.is_some() => return Err(self.refuses.clone().unwrap()),
             Request::SetAutostart { enabled } => {
                 self.starts = enabled;

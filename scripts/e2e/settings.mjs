@@ -4,6 +4,7 @@ import { profiles } from "./canvas.mjs";
 
 const AWAY = "move 120 850", SETTINGS = "key ctrl+51", PROFILES = "key ctrl+2", PLUGINS = "key ctrl+4";
 const any = () => true, red = (colours) => colours["238,17,17"] > 100;
+const GENERAL = "120 183", PERMISSIONS = "120 219";
 const LIGHT = "1015 261", DARK = "1070 261", PRIVATE = "1082 554", CLOSE = "1251 137";
 /// Nearly all of it is light, or dark.
 const share = (colours, is) => Object.entries(colours).reduce((sum, [colour, n]) => sum + (colour.split(",").every((part) => is(Number(part))) ? n : 0), 0) / Object.values(colours).reduce((a, b) => a + b);
@@ -23,6 +24,10 @@ export const settings = {
     await t.shows("first", red);
     t.poke(`${SETTINGS} wait 400`);
     await t.shows("general", dark);
+    // A sandbox has no keyboards.
+    t.poke(`click ${PERMISSIONS} ${AWAY} wait 300`);
+    await t.shows("permissions", dark);
+    t.poke(`click ${GENERAL} wait 200`);
 
     // The other pages follow at once, with the icons on their tiles.
     t.poke(`click ${LIGHT} ${AWAY} wait 300`);

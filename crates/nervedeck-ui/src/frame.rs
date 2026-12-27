@@ -99,7 +99,7 @@ impl Frame {
         })
         .detach();
         let plugins = cx.new(|cx| Plugins::new(window, cx));
-        let page = cx.new(Settings::new);
+        let page = cx.new(|cx| Settings::new(window, cx));
         let mut frame = Self { page: Page::Profiles, profiles, devices, plugins, settings: page, mode: None, focus: cx.focus_handle() };
         frame.settle(settings, window, cx);
         frame.focus.focus(window, cx);

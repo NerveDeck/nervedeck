@@ -140,13 +140,13 @@ pub fn request_input_permissions() -> Result<(), String> {
         .args(["/bin/sh", "-c", GRANT_SCRIPT, "nervedeck-grant"])
         .args([flag(need_input), flag(need_uinput), INPUT_RULE, UINPUT_RULE])
         .status()
-        .map_err(|e| format!("can't run pkexec ({e}); run the command shown instead"))?;
+        .map_err(|e| format!("Your password can't be asked for here: pkexec didn't start ({e}). Copy the command and run it in a terminal."))?;
     match status.code() {
         Some(0) => Ok(()),
         // pkexec: 126 dismissed / not authorized, 127 no polkit agent.
         Some(126) => Err("cancelled".into()),
-        Some(127) => Err("no polkit authentication agent is running; run the command shown instead".into()),
-        _ => Err(format!("granting access failed ({status})")),
+        Some(127) => Err("Your password can't be asked for here: no polkit agent is running. Copy the command and run it in a terminal.".into()),
+        _ => Err(format!("Access couldn't be given ({status}). Copy the command and run it in a terminal.")),
     }
 }
 
