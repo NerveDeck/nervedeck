@@ -86,6 +86,7 @@ pub fn answer(host: Host, request: Request) -> Answer {
         LoadUnpackedPlugin { path } => later(async move { cmd_plugins::load_unpacked_plugin(path, host) }),
         FetchPluginRegistry {} => later(cmd_plugins::fetch_plugin_registry()),
         FetchRegistryReadme { url } => later(cmd_plugins::fetch_registry_readme(url)),
+        GetRegistryIcon { uuid } => later(cmd_plugins::get_registry_icon(uuid)),
         InstallRegistryPlugin { uuid } => later(cmd_plugins::install_registry_plugin(uuid, host)),
         FetchOpenactionCatalogue {} => later(cmd_plugins::fetch_openaction_catalogue()),
         InstallOpenactionPlugin { uuid } => later(cmd_plugins::install_openaction_plugin(uuid, host)),

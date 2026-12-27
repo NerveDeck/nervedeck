@@ -119,16 +119,19 @@ pub enum Request {
     FetchPluginRegistry {},
     /// The readme of a registry plugin that isn't installed.
     FetchRegistryReadme { url: String },
+    /// The icon of a registry plugin ([`IconImage`]), read from where the registry says it is.
+    GetRegistryIcon { uuid: String },
     /// The address and the checksum come from the registry, never from the window.
     InstallRegistryPlugin { uuid: String },
     /// The community catalogue, sorted by name.
     FetchOpenactionCatalogue {},
     InstallOpenactionPlugin { uuid: String },
     RemovePlugin { id: String },
-    /// `{ plugin: "running" | "stopped" }`.
+    /// `{ plugin: "running" | "stopped" | "crashed" | "outdated" }`.
     GetPluginStatuses {},
     /// The apps the plugins work with and whether each is connected.
     GetPluginCompanions {},
+    /// The end of it.
     GetPluginLog { plugin_id: String },
     GetPluginReadme { plugin_id: String },
     RestartPluginProcess { id: String },
@@ -369,6 +372,8 @@ pub enum Event {
     /// [`Request::GetPluginCompanions`] would answer this now.
     PluginCompanions(Value),
     PluginConnected { plugin: String },
+    /// [`Request::GetPluginStatuses`] would answer this now.
+    PluginStatuses(Value),
     /// A plugin has something to say. `action`: a button to offer.
     PluginNotice { level: String, plugin: String, message: String, action: Option<String> },
     /// Something about the profiles changed: what is in one, which there are, or their order.

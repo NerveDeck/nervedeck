@@ -56,6 +56,8 @@ pub struct PluginManager {
     /// plugin id → times of recent unexpected exits.
     failures: Mutex<HashMap<String, Vec<Instant>>>,
     crashed: Mutex<HashSet<String>>,
+    /// What the window was told last about which run.
+    told: Mutex<HashMap<String, String>>,
     /// plugin id → last time something needed it (for idle stop).
     last_used: Mutex<HashMap<String, Instant>>,
     /// Plugins that report a signal some profile rule uses: they stay up (`signals::update`).
@@ -170,8 +172,13 @@ impl PluginManager {
         if self.catalog.lock().unwrap().is_empty() {
             self.reload();
         }
-        let guard = self.catalog.lock().unwrap();
-        serde_json::json!({ "plugins": &*guard })
+        let mut catalog = serde_json::json!({ "plugins": &*self.catalog.lock().unwrap() });
+        for (id, _) in self.unpacked.lock().unwrap().iter() {
+            if let Some(plugin) = catalog["plugins"].as_array_mut().into_iter().flatten().find(|plugin| plugin["manifest"]["id"] == **id) {
+                plugin["unpacked"] = true.into();
+            }
+        }
+        catalog
     }
 
     /// Find a plugin's manifest + folder by id (from the in-memory catalog).
@@ -245,6 +252,7 @@ impl PluginManager {
             info!("Plugin '{id}' started");
             running.insert(id.to_string(), Running { child, gen });
             drop(running);
+            self.tell();
             plugin_host::wake_reaper();
             return Ok(());
         }
@@ -264,6 +272,7 @@ impl PluginManager {
         let _ = proc.child.kill();
         let status = proc.child.wait();
         warn!("Plugin '{id}' exited unexpectedly ({status:?})");
+        self.tell();
         crate::companion_state::changed(self.app());
         crate::plugin_devices::plugin_stopped(self.app(), id);
 
@@ -287,6 +296,7 @@ impl PluginManager {
             }
             None => {
                 self.crashed.lock().unwrap().insert(id.to_string());
+                self.tell();
                 log::error!("Plugin '{id}' crashed {MAX_FAILURES} times in 2 minutes; giving up");
                 plugin_host::report_error_on_all(&app, id, "plugin crashed");
                 let name = self.lookup(id).map(|(m, _)| m.name).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string());
@@ -318,6 +328,7 @@ impl PluginManager {
             std::thread::sleep(Duration::from_millis(10));
         }
         self.crashed.lock().unwrap().insert(id.to_string());
+        self.tell();
         log::error!("Plugin '{id}' can't start: {library} is not installed");
         let app = self.app();
         let name = self.lookup(id).map(|(m, _)| m.name).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string());
@@ -354,6 +365,7 @@ impl PluginManager {
         let _ = proc.child.kill();
         let _ = proc.child.wait();
         info!("Plugin '{id}' stopped");
+        self.tell();
         crate::companion_state::changed(self.app());
         crate::plugin_devices::plugin_stopped(self.app(), id);
     }
@@ -472,6 +484,17 @@ impl PluginManager {
             .collect();
         out.sort_by(|a, b| a.id.cmp(&b.id));
         out
+    }
+
+    /// Say which plugins run, if that isn't what was said last. Not with `running` or `crashed` locked.
+    fn tell(&self) {
+        // Held until it is sent, so that what is sent last is what is true.
+        let mut told = self.told.lock().unwrap();
+        let now = self.plugin_statuses();
+        if *told != now {
+            self.app().to_window(Event::PluginStatuses(serde_json::json!(now)));
+            *told = now;
+        }
     }
 
     /// `{ plugin_id → running | stopped | crashed | setup_required | outdated }`.

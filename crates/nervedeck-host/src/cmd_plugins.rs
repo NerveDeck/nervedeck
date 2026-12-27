@@ -118,8 +118,25 @@ pub fn get_plugin_log(plugin_id: String, app: Host) -> Result<String, String> {
     if !path.exists() {
         return Ok(String::new());
     }
-    std::fs::read_to_string(&path)
-        .map_err(|e| format!("failed to read plugin log '{}': {e}", path.display()))
+    end_of(&path, MAX_LOG_BYTES).map_err(|e| format!("failed to read plugin log '{}': {e}", path.display()))
+}
+
+/// How much of a log the window shows.
+const MAX_LOG_BYTES: u64 = 128 << 10;
+
+/// The whole lines in the last `most` bytes of a file.
+fn end_of(path: &std::path::Path, most: u64) -> std::io::Result<String> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let skipped = file.metadata()?.len().saturating_sub(most);
+    file.seek(SeekFrom::Start(skipped))?;
+    let mut bytes = Vec::new();
+    file.take(most).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(match text.split_once('\n') {
+        Some((_, whole)) if skipped > 0 => whole.to_owned(),
+        _ => text.into_owned(),
+    })
 }
 
 /// Return the plugin's `readme.md` content when present.
@@ -190,9 +207,25 @@ pub async fn plugin_settings_url(plugin_id: String, action_id: Option<String>, i
 const REGISTRY_BASE: &str = "https://nervedeck.github.io/nervedeck-registry/plugins/";
 const MAX_REGISTRY_BYTES: usize = 4 << 20;
 const MAX_README_BYTES: usize = 1 << 20;
+const MAX_ICON_BYTES: usize = 1 << 20;
+
+/// `NERVEDECK_REGISTRY`, for a test setup only: a folder on the web with a registry (`plugins/`) and a community
+/// catalogue (`catalogue.json`) of its own. An installed app never looks at it.
+fn test_registry() -> Option<String> {
+    nervedeck_core::config::is_test_home().then(|| std::env::var("NERVEDECK_REGISTRY").ok()).flatten()
+}
+
+fn registry_base() -> String {
+    test_registry().map_or(REGISTRY_BASE.into(), |base| format!("{base}plugins/"))
+}
+
+/// Whether what the registry points to may be read from there.
+fn is_safe_address(url: &str) -> bool {
+    url.starts_with("https://") || test_registry().is_some_and(|base| url.starts_with(&base))
+}
 
 async fn registry_entries() -> Result<Vec<serde_json::Value>, String> {
-    let bytes = http_get(&format!("{REGISTRY_BASE}index.json"), MAX_REGISTRY_BYTES).await?;
+    let bytes = http_get(&format!("{}index.json", registry_base()), MAX_REGISTRY_BYTES).await?;
     let mut v: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| format!("the plugin registry returned invalid JSON: {e}"))?;
     match v["plugins"].take() {
         serde_json::Value::Array(l) => Ok(l),
@@ -229,7 +262,7 @@ fn registry_view(e: &serde_json::Value) -> Option<serde_json::Value> {
 fn registry_download(e: &serde_json::Value, os: &str) -> Result<(String, String), String> {
     let name = e["name"].as_str().unwrap_or("this plugin");
     let file = &e["latest"]["platforms"][os];
-    let url = file["url"].as_str().filter(|u| u.starts_with("https://")).ok_or_else(|| format!("{name} has no download for {os}"))?;
+    let url = file["url"].as_str().filter(|u| is_safe_address(u)).ok_or_else(|| format!("{name} has no download for {os}"))?;
     let sha = file["sha256"].as_str().ok_or_else(|| format!("{name} has no checksum in the registry"))?;
     Ok((url.to_string(), sha.to_ascii_lowercase()))
 }
@@ -237,12 +270,35 @@ fn registry_download(e: &serde_json::Value, os: &str) -> Result<(String, String)
 /// The registry's plugins as a JSON array (see `registry_view`), in the registry's order.
 pub async fn fetch_plugin_registry() -> Result<String, String> {
     let list: Vec<_> = registry_entries().await?.iter().filter_map(registry_view).collect();
+    *ICONS.lock().unwrap() = list.iter().filter_map(|e| Some((e["uuid"].as_str()?.to_owned(), e["iconUrl"].as_str()?.to_owned()))).collect();
     serde_json::to_string(&list).map_err(|e| e.to_string())
+}
+
+/// Where each registry plugin's icon is (by UUID), as the registry said when it was read last.
+static ICONS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::LazyLock::new(Default::default);
+/// Icons in the window are never larger, in real pixels.
+const ICON_PX: u32 = 192;
+
+/// A registry plugin's icon. The address comes from the registry, never from the window.
+pub async fn get_registry_icon(uuid: String) -> Result<nervedeck_api::IconImage, String> {
+    let url = ICONS.lock().unwrap().get(&uuid).cloned().filter(|url| is_safe_address(url)).ok_or("the registry has no icon for it")?;
+    let bytes = http_get(&url, MAX_ICON_BYTES).await?;
+    let png = crate::blocking(|| registry_icon(&bytes, url.ends_with(".svg")))?;
+    Ok(nervedeck_api::IconImage { mime: "image/png".into(), base64: crate::cmd_icons::base64_encode(&png), forever: true })
+}
+
+/// Read and drawn anew: what comes from the web never reaches the window as it is.
+fn registry_icon(bytes: &[u8], svg: bool) -> Result<Vec<u8>, String> {
+    let atlas = match svg {
+        true => nervedeck_icons::render_svg(std::str::from_utf8(bytes).map_err(|e| e.to_string())?, None, ICON_PX),
+        false => nervedeck_icons::decode(bytes),
+    };
+    Ok(atlas.map_err(|e| e.to_string())?.encode_png())
 }
 
 /// A registry plugin's readme, for one that isn't installed.
 pub async fn fetch_registry_readme(url: String) -> Result<String, String> {
-    if !url.starts_with(REGISTRY_BASE) {
+    if !url.starts_with(&registry_base()) {
         return Err("not a registry readme".into());
     }
     Ok(String::from_utf8_lossy(&http_get(&url, MAX_README_BYTES).await?).into_owned())
@@ -302,6 +358,24 @@ mod registry_tests {
     }
 
     #[test]
+    fn a_log_is_read_from_its_end_in_whole_lines() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), "first\nsecond\nthird\n").unwrap();
+        assert_eq!(end_of(file.path(), 100).unwrap(), "first\nsecond\nthird\n");
+        assert_eq!(end_of(file.path(), 10).unwrap(), "third\n");
+    }
+
+    #[test]
+    fn an_icon_is_drawn_anew() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#f00"/></svg>"##;
+        let png = registry_icon(svg, true).unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+        assert_eq!(registry_icon(&png, false).unwrap()[..8], png[..8]);
+        assert!(registry_icon(b"<html>", false).is_err());
+        assert!(is_safe_address("https://a") && !is_safe_address("http://a") && !is_safe_address("file:///a"));
+    }
+
+    #[test]
     fn download_is_per_os_and_checked() {
         assert_eq!(registry_download(&entry(), "linux").unwrap(), ("https://x/obs.ndplugin".into(), "ab".into()));
         assert!(registry_download(&entry(), "windows").is_err());
@@ -323,7 +397,8 @@ const OA_ICONS: &str = "https://openactionapi.github.io/plugins/icons/";
 const MAX_OA_CATALOGUE_BYTES: usize = 8 << 20;
 
 async fn openaction_catalogue() -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    let v: serde_json::Value = serde_json::from_slice(&http_get(OA_CATALOGUE, MAX_OA_CATALOGUE_BYTES).await?)
+    let address = test_registry().map_or(OA_CATALOGUE.into(), |base| format!("{base}catalogue.json"));
+    let v: serde_json::Value = serde_json::from_slice(&http_get(&address, MAX_OA_CATALOGUE_BYTES).await?)
         .map_err(|e| format!("the OpenAction catalogue returned invalid JSON: {e}"))?;
     match v {
         serde_json::Value::Object(m) => Ok(m),
@@ -437,7 +512,7 @@ async fn latest_release_asset(owner: &str, repo: &str, uuid: &str) -> Result<Str
 pub async fn install_openaction_plugin(uuid: String, app: Host) -> Result<String, String> {
     let catalogue = openaction_catalogue().await?;
     let entry = catalogue.get(&uuid).ok_or_else(|| format!("'{uuid}' is not in the OpenAction catalogue"))?;
-    let url = match entry["download_url"].as_str().filter(|u| u.starts_with("https://")) {
+    let url = match entry["download_url"].as_str().filter(|u| is_safe_address(u)) {
         Some(u) => u.to_string(),
         None => {
             let (owner, repo) = github_repo(entry["repository"].as_str().unwrap_or(""))
