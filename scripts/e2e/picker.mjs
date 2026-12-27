@@ -43,7 +43,7 @@ const key = (id, icon, more = {}) => ({ id, label: id, icon, kind: { type: "key"
 const GO = "371 333", RED = "530 333", ICON = "1002 257";
 /// In the dialog: the user's own two icons, and the buttons for one's own and for none.
 const MOVING = "412 435", OWN = "464 435", ADD = "800 752", NONE = "876 752";
-const ENTER = "key 28", DOWN = "key 108", RIGHT = "key 106", ESC = "key 1", UNDO = "key ctrl+44", MIC = "key 50 key 23 key 46";
+const ENTER = "key 28", DOWN = "key 108", UP = "key 103", TAB = "key 15", RIGHT = "key 106", ESC = "key 1", UNDO = "key ctrl+44", MIC = "key 50 key 23 key 46";
 
 const window = {
   env: { NERVEDECK_WINDOW: "gpui" },
@@ -164,7 +164,24 @@ export const picker_add = {
     t.poke(`${add(3)}${ENTER} move 120 700`);
     await files.next("OpenFile");
     await t.shows("pack", (colours) => colours["0,204,204"] > 500);
-    assert.ok(existsSync(`${t.home}/icons/packs/ocean/pack.json`));
+    const folder = `${t.home}/icons/packs/ocean`, sea = (colours) => colours["0,204,204"] > 500;
+    assert.ok(existsSync(`${folder}/pack.json`));
+    t.poke("click 405 549");
+    await saved(t, "the icon of the pack", () => icon(t, 0) === "packs/ocean/icons/0.svg");
+    await t.shows("from_pack", sea);
+    t.poke(`wait 400 click ${GO} click ${ICON} wait 500 click 889 671 wait 300`);
+    await t.shows("about_pack", any);
+    t.poke(`${UP} ${ENTER} wait 500`);
+    await t.shows("question", any);
+    // Enter alone is Cancel.
+    t.poke(`${ENTER} wait 500`);
+    assert.ok(existsSync(folder));
+    t.poke(`click 889 671 wait 300 ${UP} ${ENTER} wait 500 ${TAB} ${ENTER}`);
+    await t.until("the pack to be gone", () => !existsSync(folder));
+    await t.shows("without_pack", (colours) => !colours["0,204,204"]);
+    // The key is drawn again without it.
+    t.poke(`wait 300 ${ESC} wait 400`);
+    await t.shows("without_icon", (colours) => !colours["0,204,204"]);
     assert.ok(!/ERROR nervedeck/.test(t.log()), "something went wrong");
   },
 };

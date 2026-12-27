@@ -502,7 +502,7 @@ impl Picker {
             let (this, id) = (this.clone(), id.clone());
             alert
                 .title(format!("Remove “{name}”?"))
-                .description("Its icons are gone from here, and tiles that use them lose their icon. This can't be undone.")
+                .description("Tiles that use its icons will have none. This can't be undone.")
                 .ok_text("Remove")
                 .ok_variant(ButtonVariant::Danger)
                 .show_cancel(true)
