@@ -128,6 +128,7 @@ struct Fake {
     runs: Value,
     /// What the registry has, unless it can't be reached, and the UUIDs of those that can't be installed.
     offers: Vec<Value>,
+    community: Vec<Value>,
     offline: bool,
     broken: Vec<String>,
 }
@@ -170,6 +171,15 @@ impl Fake {
         Ok(Value::Null)
     }
 
+    /// Put this plugin in the place of the one with its id.
+    fn install(&mut self, plugin: &Value, unpacked: bool) -> Value {
+        let installed = json!({ "manifest": { "id": plugin["id"], "name": plugin["name"], "version": plugin["version"] }, "unpacked": unpacked, "actions": { "actions": [] } });
+        self.plugins.retain(|other| other["manifest"]["id"] != plugin["id"]);
+        self.plugins.push(installed.clone());
+        self.news.push(Event::PluginCatalogChanged);
+        json!(installed.to_string())
+    }
+
     fn view(&mut self, client: &str) -> Value {
         let (state, rev) = self.views.get_mut(client).unwrap();
         *rev += 1;
@@ -204,21 +214,23 @@ impl Fake {
                 self.news.push(Event::PluginCatalogChanged);
                 Value::Null
             }
-            Request::FetchPluginRegistry {} | Request::FetchRegistryReadme { .. } | Request::GetRegistryIcon { .. } if self.offline => return Err("offline".into()),
+            Request::FetchPluginRegistry {} | Request::FetchOpenactionCatalogue {} | Request::FetchRegistryReadme { .. } | Request::GetRegistryIcon { .. } if self.offline => return Err("offline".into()),
             Request::FetchPluginRegistry {} => json!(json!(self.offers).to_string()),
+            Request::FetchOpenactionCatalogue {} => json!(json!(self.community).to_string()),
             Request::FetchRegistryReadme { url } => json!(format!("From {url}")),
             Request::GetRegistryIcon { .. } => json!({ "mime": "image/png", "base64": DOT, "forever": true }),
+            Request::InstallRegistryPlugin { uuid } | Request::InstallOpenactionPlugin { uuid } if self.broken.contains(&uuid) => return Err("the download doesn't match the registry's checksum; nothing was installed".into()),
             Request::InstallRegistryPlugin { uuid } => {
-                if self.broken.contains(&uuid) {
-                    return Err("the download doesn't match the registry's checksum; nothing was installed".into());
-                }
-                let offer = self.offers.iter().find(|offer| offer["uuid"] == *uuid).ok_or("not in the registry")?;
-                let installed = json!({ "manifest": { "id": offer["id"], "name": offer["name"], "version": offer["version"] }, "actions": { "actions": [] } });
-                self.plugins.retain(|plugin| plugin["manifest"]["id"] != offer["id"]);
-                self.plugins.push(installed.clone());
-                self.news.push(Event::PluginCatalogChanged);
-                json!(installed.to_string())
+                let offer = self.offers.iter().find(|offer| offer["uuid"] == *uuid).ok_or("not in the registry")?.clone();
+                self.install(&offer, false)
             }
+            Request::InstallOpenactionPlugin { uuid } => {
+                let plugin = self.community.iter().find(|plugin| plugin["uuid"] == *uuid).ok_or("not in the catalogue")?.clone();
+                self.install(&plugin, false)
+            }
+            Request::InstallPlugin { .. } | Request::LoadUnpackedPlugin { .. } if self.refuses.is_some() => return Err(self.refuses.clone().unwrap()),
+            Request::InstallPlugin { bundle_path } => self.install(&json!({ "id": "mine", "name": bundle_path, "version": "0.1.0" }), false),
+            Request::LoadUnpackedPlugin { path } => self.install(&json!({ "id": "mine", "name": path, "version": "0.1.0" }), true),
             Request::ListInstalledApps {} => {
                 let studio = json!({ "label": "Studio", "value": app_file("studio"), "working_dir": "/opt/studio" });
                 json!(json!([{ "label": "Files", "value": app_file("files") }, studio]).to_string())

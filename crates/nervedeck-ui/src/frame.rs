@@ -1,5 +1,7 @@
 //! The window around the pages: the title bar with what leads to them, and dark or light.
 
+use std::time::Duration;
+
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -27,6 +29,9 @@ enum Page {
 
 const TABS: [(Page, &str); 3] = [(Page::Profiles, "Profiles"), (Page::Devices, "Devices"), (Page::Plugins, "Plugins")];
 
+/// A little longer than the kit takes for it.
+const DIALOG_FADES: Duration = Duration::from_millis(400);
+
 pub fn init(cx: &mut App) {
     edit::init(cx);
     profiles::edit::init(cx);
@@ -51,6 +56,7 @@ pub struct Frame {
 }
 
 impl Frame {
+
     pub fn new(settings: &Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_window_appearance(window, |frame, window, cx| frame.look(window, cx)).detach();
         let profiles = cx.new(|cx| Profiles::new(window, cx));
@@ -72,7 +78,17 @@ impl Frame {
                     let canvas = frame.profiles.read(cx).canvas().clone();
                     canvas.update(cx, |canvas, cx| canvas.focus(window, cx));
                 }
-                _ => frame.focus.focus(window, cx),
+                // A dialog that fades out gives it back, but only if nobody else has it by then.
+                _ => cx
+                    .spawn_in(window, async |this, cx| {
+                        cx.background_executor().timer(DIALOG_FADES).await;
+                        this.update_in(cx, |frame, window, cx| {
+                            if window.focused(cx).is_none() {
+                                frame.focus.focus(window, cx);
+                            }
+                        })
+                    })
+                    .detach(),
             }
         })
         .detach();
@@ -103,6 +119,7 @@ impl Frame {
         let assistants = settings["developer_mode"] == true || settings["controlApi"]["enabled"] == true;
         let inspector = self.profiles.read(cx).inspector().clone();
         inspector.update(cx, |inspector, cx| inspector.set_assistants(assistants, window, cx));
+        self.plugins.update(cx, |plugins, cx| plugins.set_developer(settings["developer_mode"] == true, cx));
         let remote = settings["lanGateway"]["enabled"] != false;
         self.devices.update(cx, |devices, cx| devices.set_remote(remote, window, cx));
     }

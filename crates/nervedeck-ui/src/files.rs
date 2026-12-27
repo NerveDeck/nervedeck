@@ -10,9 +10,18 @@ fn wrong(e: impl std::fmt::Display) -> String {
 
 /// Have the user pick a file.
 pub async fn open(cx: &mut AsyncWindowContext) -> Result<Option<PathBuf>, String> {
-    let options = PathPromptOptions { files: true, directories: false, multiple: false, prompt: None };
+    pick(false, cx).await
+}
+
+async fn pick(folder: bool, cx: &mut AsyncWindowContext) -> Result<Option<PathBuf>, String> {
+    let options = PathPromptOptions { files: !folder, directories: folder, multiple: false, prompt: None };
     let picked = cx.update(|_, cx| cx.prompt_for_paths(options)).map_err(wrong)?;
     Ok(picked.await.map_err(wrong)?.map_err(wrong)?.and_then(|mut paths| paths.pop()))
+}
+
+/// Have the user pick a folder.
+pub async fn folder(cx: &mut AsyncWindowContext) -> Result<Option<PathBuf>, String> {
+    pick(true, cx).await
 }
 
 /// Have the user say where to save a file, for which `name` is suggested.

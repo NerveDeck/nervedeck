@@ -8,13 +8,13 @@ import { join } from "node:path";
 
 const AWAY = "move 120 850", PAGE = "key ctrl+4";
 const PORT = 8099, BASE = `http://127.0.0.1:${PORT}/`;
-const ESC = "key 1", ENTER = "key 28", TAB = "key 15";
-const DISCOVER = "120 183", UPDATES = "120 219", INSTALLED = "120 339", CLOSE = "1251 137";
+const ESC = "key 1", ENTER = "key 28", TAB = "key 15", DOWN = "key 108";
+const DISCOVER = "120 183", UPDATES = "120 219", COMMUNITY = "120 255", INSTALLED = "120 375", ADD = "226 303", CLOSE = "1251 137";
 /// The first card, the button of the sixth, and those of the page of a plugin.
-const STUDIO = "440 350", GET_BROKEN = "1211 433", GET = "935 178", LOG = "438 310", REMOVE = "1105 851", UPDATE_ALL = "1212 178", RETRY = "313 305";
+const STUDIO = "440 350", GET_BROKEN = "1211 433", GET_COUNTER = "557 296", GET = "935 178", LOG = "438 310", REMOVE = "1105 851", UPDATE_ALL = "1212 178", RETRY = "313 305";
 const any = () => true, drawn = (colours) => Object.keys(colours).length > 50;
-/// The icon of Studio, and that of Lamps.
-const studio = (colours) => colours["124,92,255"] > 100, lamps = (colours, least = 100) => colours["245,165,36"] > least;
+/// The icon of Studio, that of Lamps, and that of the older Lamps.
+const old = (colours) => colours["138,90,43"] > 100, studio = (colours) => colours["124,92,255"] > 100, lamps = (colours, least = 100) => colours["245,165,36"] > least;
 
 /// What the registry has: name, colour, version, tags, and what else is said of it.
 const PLUGINS = [
@@ -48,10 +48,11 @@ socket.onclose = () => process.exit(0);\n`);
   return { icon, entry: { id: id(name), name, dir: to } };
 }
 
-/// The registry's files, and two plugins that are installed: the older one of Lamps and Weather as it is.
+/// The registry's files, and two plugins that are installed: the older one of Lamps, with another icon, and Weather as
+/// it is.
 function setup(appearance) {
   return ({ dir, home, settings, plugins }) => {
-    settings({ appearance });
+    settings({ appearance, developer_mode: appearance === "light" });
     const files = join(dir, "registry");
     const index = PLUGINS.map(([name, colour, version, tags, more]) => {
       const at = join(files, "plugins", name.toLowerCase());
@@ -64,8 +65,17 @@ function setup(appearance) {
       return { id: name.toLowerCase(), uuid: uuid(name), name, author: "Example", tags, iconUrl: `${url}/icon.svg`, repository: "https://example.com", ...more, latest: { version, readmeUrl: `${url}/readme.md`, platforms: { linux: { url: `${url}/it.zip`, sha256 } } } };
     });
     writeFileSync(join(files, "plugins/index.json"), JSON.stringify({ plugins: index }));
+    // The community has one with a package, and more that are only there to be seen.
+    folder(join(files, "counter"), "Counter", "#e4572e", "0.3.0");
+    execFileSync("python3", ["-c", "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[1])", join(files, "counter")]);
+    const foreign = (name, description, more) => [uuid(name), { name, author: "Someone", description, repository: "https://example.com/it", ...more }];
+    writeFileSync(join(files, "catalogue.json"), JSON.stringify(Object.fromEntries([
+      foreign("Counter", "Counts up, and back to nothing when it is held.", { download_url: `${BASE}counter.zip` }),
+      ...Array.from({ length: 40 }, (_, n) => foreign(`Sample ${n + 1}`, "One of many.")),
+    ])));
+    folder(join(dir, "mine.sdPlugin"), "Mine", "#0ea5e9", "0.0.1");
     for (const [name, version] of [["Lamps", "1.0.0"], ["Weather", "1.0.2"]]) {
-      plugins.push({ ...folder(join(home, "plugins", id(name)), name, PLUGINS.find(([is]) => is === name)[1], version).entry, unpacked: false });
+      plugins.push({ ...folder(join(home, "plugins", id(name)), name, version === "1.0.0" ? "#8a5a2b" : PLUGINS.find(([is]) => is === name)[1], version).entry, unpacked: false });
     }
   };
 }
@@ -114,11 +124,11 @@ export const plugins = {
     await t.shows("again", studio);
 
     t.poke(`click ${UPDATES} ${AWAY} wait 200`);
-    await t.shows("updates", (colours) => lamps(colours, 500));
+    await t.shows("updates", (colours) => old(colours) && !lamps(colours));
     assert.equal(version("Lamps"), "1.0.0.0");
     t.poke(`click ${UPDATE_ALL} ${AWAY}`);
     await t.until("Lamps is updated", () => version("Lamps") === "2.0.0.0");
-    await t.shows("updated", any);
+    await t.shows("updated", (colours) => lamps(colours) && !old(colours));
 
     t.poke(`click ${INSTALLED} ${AWAY} wait 200`);
     await t.shows("lamps", lamps);
@@ -136,6 +146,16 @@ export const plugins = {
     await t.sleep(300);
     await t.shows("broken", studio);
     assert.deepEqual([installed().includes(id("Broken")), folders()], [false, before]);
+
+    // One of the community's, after a question.
+    t.poke(`click ${COMMUNITY} ${AWAY} wait 200`);
+    await t.shows("community", any);
+    t.poke(`click ${GET_COUNTER} ${AWAY} wait 400`);
+    await t.shows("trust", any);
+    assert.ok(!installed().includes(id("Counter")));
+    t.poke(`${TAB} ${ENTER}`);
+    await t.until("Counter is installed", () => installed().includes(id("Counter")));
+    await t.shows("counter", (colours) => colours["228,87,46"] > 100);
 
     // Without the registry what is installed is still there.
     await web.close();
@@ -164,5 +184,16 @@ export const plugins_light = {
     await t.shows("first", drawn);
     t.poke(`${PAGE} wait 600`);
     await t.shows("discover", studio);
+    // Who makes plugins loads one from its folder.
+    const files = await t.files();
+    files.pick(join(t.E2E, "mine.sdPlugin"));
+    t.poke(`click ${ADD} ${AWAY} wait 300`);
+    await t.shows("add", any);
+    t.poke(`${DOWN} ${DOWN} ${ENTER}`);
+    await files.next("OpenFile");
+    await t.until("Mine is there", () => t.json("plugin-registry.json").some((plugin) => plugin.id === id("Mine") && plugin.unpacked));
+    await t.shows("mine", (colours) => colours["14,165,233"] > 1000);
+    t.poke(`click ${COMMUNITY} ${AWAY} wait 200`);
+    await t.shows("community", any);
   },
 };

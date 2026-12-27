@@ -33,7 +33,9 @@ fn store(cx: &mut TestAppContext, more: Fake) -> Opened {
         offer("obs", "OBS Studio", "2.1.0", json!({ "tags": ["Studio"], "featured": true })),
         offer("other", "Of another system", "1.0.0", json!({ "platforms": ["amiga"] })),
     ];
-    let open = with(cx, json!({}), Fake { doc: json!({ "deck_profiles": profiles() }), plugins: vec![obs()], offers, ..more });
+    let foreign = |id: &str, name: &str| json!({ "id": id, "uuid": format!("com.{id}"), "name": name, "author": "Someone", "description": format!("What {name} is"), "repository": "https://example.com" });
+    let community = vec![foreign("counter", "Counter"), foreign("music", "Music")];
+    let open = with(cx, json!({}), Fake { doc: json!({ "deck_profiles": profiles() }), plugins: vec![obs()], offers, community, ..more });
     open.go(3, cx);
     open
 }
@@ -50,7 +52,7 @@ impl Opened {
     /// The cards of the store, as they are read out.
     fn cards(&self, cx: &mut TestAppContext) -> Vec<String> {
         self.doing(cx, |window, _| {
-            let cards = ["music", "mixer", "obs", "other", "lights"].into_iter().filter_map(|id| window.try_find(SharedString::from(format!("card-{id}"))));
+            let cards = ["music", "mixer", "obs", "other", "lights", "counter"].into_iter().filter_map(|id| window.try_find(SharedString::from(format!("card-{id}"))));
             let mut cards: Vec<_> = cards.map(|card| ((card.bounds().top(), card.bounds().left()), format!("{}{}", if card.selected() == Some(true) { "> " } else { "" }, card.label().unwrap()))).collect();
             cards.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
             cards.into_iter().map(|(_, says)| says).collect()
@@ -102,12 +104,17 @@ fn a_plugin_is_stopped_and_started(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_plugin_is_removed_after_a_question(cx: &mut TestAppContext) {
     let open = opened(cx);
-    open.click("plugin-obs", cx);
+    open.click("plugin-lights", cx);
+    open.press("down", cx);
     open.wanted();
     open.click("remove", cx);
     open.press("enter", cx);
     assert_eq!(open.wanted(), [], "Cancel is what Enter means there");
     open.later(1, cx);
+    open.press("up", cx);
+    assert_eq!(open.installed(cx), ["> Lights", "OBS Studio"], "the keyboard is where it was");
+    open.press("down", cx);
+    open.wanted();
     open.click("remove", cx);
     open.click("ok", cx);
     assert_eq!(open.wanted()[0], Request::RemovePlugin { id: "obs".into() });
@@ -215,4 +222,66 @@ fn without_the_registry_the_installed_plugins_are_there(cx: &mut TestAppContext)
     open.fake.borrow_mut().offline = false;
     open.click("retry", cx);
     assert!(!open.shows("store-failed", cx) && open.cards(cx).len() == 3);
+}
+
+#[gpui_kit::test]
+fn a_community_plugin_is_installed_after_a_question(cx: &mut TestAppContext) {
+    let open = store(cx, Fake::default());
+    assert!(!open.wanted().contains(&Request::FetchOpenactionCatalogue {}), "nobody has looked at it");
+    open.click("Community", cx);
+    assert_eq!(open.wanted(), [Request::FetchOpenactionCatalogue {}]);
+    assert_eq!(open.cards(cx), ["Counter", "Music"]);
+    open.click("get-counter", cx);
+    open.press("enter", cx);
+    assert_eq!(open.wanted(), [], "Cancel is what Enter means there");
+    open.later(1, cx);
+    open.click("card-counter", cx);
+    open.click("get", cx);
+    open.click("ok", cx);
+    open.later(1, cx);
+    let own = Request::GetPluginReadme { plugin_id: "counter".into() };
+    assert_eq!(open.wanted(), [Request::InstallOpenactionPlugin { uuid: "com.counter".into() }, own]);
+    assert!(open.shows("remove", cx) && !open.shows("get", cx));
+    // The question has faded out by then.
+    open.later(1, cx);
+    open.press("escape", cx);
+    assert_eq!(open.cards(cx), ["> Counter, installed", "Music"], "back where it was");
+    // The registry has this one too, and what it has was looked at.
+    open.click("get-music", cx);
+    assert_eq!(open.wanted().last(), Some(&Request::InstallRegistryPlugin { uuid: "com.music".into() }));
+}
+
+#[gpui_kit::test]
+fn who_makes_plugins_can_add_their_own(cx: &mut TestAppContext) {
+    let open = store(cx, Fake::default());
+    assert!(!open.shows("add-plugin", cx));
+    open.hear(Event::SettingsChanged(json!({ "developer_mode": true })), cx);
+    let add = |keys: &str, cx: &mut TestAppContext| {
+        open.click("add-plugin", cx);
+        open.press(keys, cx);
+        open.later(1, cx);
+    };
+    open.wanted();
+    add("down enter", cx);
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.directories);
+        Some(vec!["/tmp/mine.ndplugin".into()])
+    });
+    open.later(1, cx);
+    let own = || Request::GetPluginReadme { plugin_id: "mine".into() };
+    assert_eq!(open.wanted(), [Request::InstallPlugin { bundle_path: "/tmp/mine.ndplugin".into() }, own()]);
+    assert_eq!(open.label_of("open-plugin", cx).as_deref(), Some("/tmp/mine.ndplugin"), "it is shown at once");
+    add("down down enter", cx);
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files);
+        Some(vec!["/tmp/mine".into()])
+    });
+    open.later(1, cx);
+    assert_eq!(open.wanted(), [Request::LoadUnpackedPlugin { path: "/tmp/mine".into() }, own()]);
+    open.fake.borrow_mut().refuses = Some("it is no plugin".into());
+    add("down enter", cx);
+    cx.simulate_path_prompt_response(|_| Some(vec!["/tmp/cat.png".into()]));
+    open.later(1, cx);
+    assert_eq!(open.notices(cx), 1);
+    assert!(open.shows("plugin-mine", cx));
 }

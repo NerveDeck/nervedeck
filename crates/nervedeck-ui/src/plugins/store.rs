@@ -1,13 +1,15 @@
-//! The store: cards of the plugins that can be installed, and of those there is a newer version of.
+//! The store: cards of the plugins that can be installed, from the registry or the community, and of those there is a
+//! newer version of.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use nervedeck_api::{RegistryPlugin, Request};
+use nervedeck_api::{CommunityPlugin, RegistryPlugin, Request};
+use serde::de::DeserializeOwned;
 
 use super::known::{self, Plugin};
 use super::{picture, Doing, Plugins};
@@ -24,9 +26,11 @@ const CARD: Pixels = px(300.);
 pub(super) enum Store {
     Discover,
     Updates,
+    /// Plugins nobody at NerveDeck has looked at.
+    Community,
 }
 
-pub(super) const STORE: [(Store, &str, &str); 2] = [(Store::Discover, "Discover", "compass"), (Store::Updates, "Updates", "circle-arrow-up")];
+pub(super) const STORE: [(Store, &str, &str); 3] = [(Store::Discover, "Discover", "compass"), (Store::Updates, "Updates", "circle-arrow-up"), (Store::Community, "Community", "users")];
 
 /// What the engine reads from the web.
 #[derive(Default)]
@@ -42,6 +46,25 @@ impl<T> Offers<T> {
     pub fn all(&self) -> &[T] {
         if let Self::Here(all) = self { all } else { &[] }
     }
+
+    fn read(answer: Result<String, String>) -> Self
+    where
+        T: DeserializeOwned,
+    {
+        match answer.and_then(|text| known::read(&text)) {
+            Ok(all) => Self::Here(all),
+            Err(e) => Self::Failed(e),
+        }
+    }
+
+    /// Whether they are here, or why not. None: they are on their way.
+    fn state(&self) -> Option<Result<(), &str>> {
+        match self {
+            Self::Unknown | Self::OnTheirWay => None,
+            Self::Failed(e) => Some(Err(e)),
+            Self::Here(_) => Some(Ok(())),
+        }
+    }
 }
 
 actions!(plugin_store, [ToCards]);
@@ -52,8 +75,11 @@ pub(super) fn init(cx: &mut App) {
 
 impl Plugins {
     /// Show this page of the store.
-    pub(super) fn visit(&mut self, store: Store, cx: &mut Context<Self>) {
+    pub(super) fn visit(&mut self, store: Store, window: &mut Window, cx: &mut Context<Self>) {
         self.open = None;
+        if store == Store::Community && matches!(self.community, Offers::Unknown) {
+            self.look_up(store, window, cx);
+        }
         if self.store != store {
             self.store = store;
             self.start_over(cx);
@@ -68,20 +94,28 @@ impl Plugins {
         self.fill(cx);
     }
 
-    /// Read what the registry has.
-    pub(super) fn look_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.offers = Offers::OnTheirWay;
-        let offers = ask::<String>(Request::FetchPluginRegistry {}, cx);
+    /// Read what the registry has, or the community's list.
+    pub(super) fn look_up(&mut self, store: Store, window: &mut Window, cx: &mut Context<Self>) {
+        let community = store == Store::Community;
+        let request = match community {
+            true => Request::FetchOpenactionCatalogue {},
+            false => Request::FetchPluginRegistry {},
+        };
+        match community {
+            true => self.community = Offers::OnTheirWay,
+            false => self.offers = Offers::OnTheirWay,
+        }
+        let answer = ask::<String>(request, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let offers = offers.await.and_then(|text| known::read::<RegistryPlugin>(&text));
+            let answer = answer.await;
             this.update_in(cx, |this, window, cx| {
-                this.offers = match offers {
-                    Ok(offers) => Offers::Here(offers),
-                    Err(e) => Offers::Failed(e),
-                };
+                match community {
+                    true => this.community = Offers::read(answer),
+                    false => this.offers = Offers::read(answer),
+                }
                 this.fill(cx);
                 // The registry may have a readme for one that has none itself.
-                if this.open.is_some() && !matches!(&this.readme, Some(Ok(text)) if !text.is_empty()) {
+                if !community && this.open.is_some() && !matches!(&this.readme, Some(Ok(text)) if !text.is_empty()) {
                     this.fetch(window, cx);
                 }
             })
@@ -99,6 +133,7 @@ impl Plugins {
         let all: Vec<String> = match self.store {
             Store::Discover => known::offered(self.offers.all()).into_iter().filter(is_kind).map(|offer| offer.id.clone()).collect(),
             Store::Updates => self.updates.clone(),
+            Store::Community => self.community.all().iter().map(|plugin| plugin.id.clone()).collect(),
         };
         self.found = all.into_iter().filter(|id| self.find(id).is_some_and(|plugin| plugin.is_found(&text))).collect();
         self.on = self.on.min(self.found.len().saturating_sub(1));
@@ -113,6 +148,33 @@ impl Plugins {
         };
         let what = ids.into_iter().filter_map(request).collect();
         self.act(Doing::Installing, what, window, cx);
+    }
+
+    /// Install one, after a question when nobody has looked at it.
+    fn want(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The button may be gone afterwards, and the keyboard with it.
+        if self.open.is_some() { &self.inside } else { &self.grid }.focus(window, cx);
+        match self.find(id) {
+            Some(Plugin { offer: None, community: Some(plugin), .. }) => self.ask_to_trust(plugin, window, cx),
+            _ => self.get(vec![id.to_owned()], window, cx),
+        }
+    }
+
+    fn ask_to_trust(&mut self, plugin: CommunityPlugin, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (this, id, uuid) = (this.clone(), plugin.id.clone(), plugin.uuid.clone());
+            alert
+                .title(format!("Install “{}”?", plugin.name))
+                .description("This is a community plugin that NerveDeck hasn't reviewed. Once installed it runs as a program on this computer, with the same access you have. Only install plugins you trust.")
+                .ok_text("Install")
+                .show_cancel(true)
+                .on_ok(move |_, window, cx| {
+                    let what = vec![(id.clone(), Request::InstallOpenactionPlugin { uuid: uuid.clone() })];
+                    drop(this.update(cx, |this, cx| this.act(Doing::Installing, what, window, cx)));
+                    true
+                })
+        });
     }
 
     /// Show a plugin of the page that is open. Its way back leads here.
@@ -169,7 +231,9 @@ impl Plugins {
         });
         let search = div().w(px(260.)).child(Input::new(&self.search).id("search-plugins").small().prefix(lucide("search").small().text_color(muted)).cleanable(true));
         let bar = parts::bar(cx).child(div().flex_1().min_w_0().truncate().font_semibold().child(name)).child(search).children(all);
-        v_flex().flex_1().min_w_0().h_full().key_context("PluginStore").on_action(cx.listener(Self::to_cards)).child(bar).children(self.kinds(cx)).child(self.offered(window, cx))
+        let note = (self.store == Store::Community).then(|| div().flex_shrink_0().px_6().pt_4().text_sm().text_color(muted).child("Open-source plugins from the OpenAction catalogue, made by the community. NerveDeck doesn't review them."));
+        let page = v_flex().flex_1().min_w_0().h_full().key_context("PluginStore").on_action(cx.listener(Self::to_cards));
+        page.child(bar).children(self.kinds(cx)).children(note).child(self.offered(window, cx))
     }
 
     /// The kinds there are, to see only those.
@@ -192,20 +256,24 @@ impl Plugins {
     fn offered(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let quiet = |text: SharedString| div().text_sm().text_color(muted).child(text);
-        let instead = match &self.offers {
-            Offers::Unknown | Offers::OnTheirWay => quiet("Looking for plugins…".into()),
-            Offers::Failed(e) => {
-                let retry = Button::new("retry").outline().small().label("Try again").on_click(cx.listener(|this, _, window, cx| {
+        let (store, state) = (self.store, if self.store == Store::Community { self.community.state() } else { self.offers.state() });
+        let instead = match state {
+            None => quiet("Looking for plugins…".into()),
+            Some(Err(e)) => {
+                let retry = Button::new("retry").outline().small().label("Try again").on_click(cx.listener(move |this, _, window, cx| {
                     crate::icons::try_again(cx);
-                    this.look_up(window, cx);
+                    this.look_up(store, window, cx);
                 }));
-                let what = "The plugin registry can't be read. What is installed goes on working.";
+                let what = match store {
+                    Store::Community => "The community's plugins can't be read. What is installed goes on working.",
+                    _ => "The plugin registry can't be read. What is installed goes on working.",
+                };
                 let what = div().id("store-failed").role(Role::Alert).aria_label(what).text_sm().child(what).test_support();
-                v_flex().items_start().gap_2().child(what).child(quiet(e.clone().into()).text_xs()).child(retry.mt_2())
+                v_flex().items_start().gap_2().child(what).child(quiet(e.to_owned().into()).text_xs()).child(retry.mt_2())
             }
-            Offers::Here(_) if !self.found.is_empty() => return self.cards(window, cx).into_any_element(),
-            Offers::Here(_) if self.store == Store::Updates && self.updates.is_empty() => quiet("All plugins are up to date.".into()),
-            Offers::Here(_) => quiet("Nothing is found.".into()),
+            Some(Ok(())) if !self.found.is_empty() => return self.cards(window, cx).into_any_element(),
+            Some(Ok(())) if store == Store::Updates && self.updates.is_empty() => quiet("All plugins are up to date.".into()),
+            Some(Ok(())) => quiet("Nothing is found.".into()),
         };
         div().flex_1().p_6().child(instead).into_any_element()
     }
@@ -285,6 +353,6 @@ impl Plugins {
             None => "Get".into(),
         };
         let button = Button::new(name).small().label(label).loading(doing == Some(Doing::Installing)).disabled(doing.is_some());
-        button.when(whole, |button| button.primary()).when(!whole, |button| button.secondary()).on_click(cx.listener(move |this, _, window, cx| this.get(vec![id.clone()], window, cx)))
+        button.when(whole, |button| button.primary()).when(!whole, |button| button.secondary()).on_click(cx.listener(move |this, _, window, cx| this.want(&id, window, cx)))
     }
 }

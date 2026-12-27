@@ -50,9 +50,21 @@ pub fn custom_icon_path(value: &str) -> Option<std::path::PathBuf> {
         return None;
     }
     if plugin {
-        return Some(nervedeck_core::config::plugins_dir().ok()?.join(rel.strip_prefix(top).ok()?));
+        let rel = rel.strip_prefix(top).ok()?;
+        let installed = nervedeck_core::config::plugins_dir().ok()?.join(rel);
+        if installed.exists() {
+            return Some(installed);
+        }
+        return Some(in_unpacked(&nervedeck_core::plugin::load_registry().unwrap_or_default(), rel).unwrap_or(installed));
     }
     Some(nervedeck_core::config::icons_dir().ok()?.join(rel))
+}
+
+/// `<folder>/<file>` of a plugin that is used where it is made (developer mode), wherever that folder is.
+fn in_unpacked(plugins: &[nervedeck_core::plugin::RegistryEntry], rel: &std::path::Path) -> Option<std::path::PathBuf> {
+    let folder = rel.components().next()?.as_os_str();
+    let dir = plugins.iter().filter(|plugin| plugin.unpacked).map(|plugin| std::path::Path::new(&plugin.dir)).find(|dir| dir.file_name() == Some(folder))?;
+    Some(dir.join(rel.strip_prefix(folder).ok()?))
 }
 
 pub fn is_icon_value(value: &str) -> bool {
@@ -786,6 +798,9 @@ mod tests {
         assert!(custom_icon_path("plugins/oa-x/actions/mute.svg").is_some());
         assert!(custom_icon_path("plugins/mute.svg").is_none());
         assert!(custom_icon_path("plugins/oa-x/../../secret.png").is_none());
+        let plugin = |dir: &str, unpacked| nervedeck_core::plugin::RegistryEntry { id: "mine".into(), name: "Mine".into(), dir: dir.into(), unpacked };
+        let file = |unpacked| super::in_unpacked(&[plugin("/home/me/mine.sdPlugin", unpacked)], std::path::Path::new("mine.sdPlugin/keys/on.svg"));
+        assert_eq!((file(true), file(false)), (Some("/home/me/mine.sdPlugin/keys/on.svg".into()), None));
         assert!(custom_icon_path("packs/lava/icons/a.gif").is_some());
         assert!(custom_icon_path("logo.png").is_none(), "a bare file name is not an icon any more");
         assert!(custom_icon_path("imports").is_none() && custom_icon_path("other/logo.png").is_none());

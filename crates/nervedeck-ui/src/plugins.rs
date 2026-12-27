@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -11,12 +12,12 @@ use gpui_kit::component::text::{MarkdownExtensions, TextView};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use nervedeck_api::{RegistryPlugin, Request};
+use nervedeck_api::{CommunityPlugin, RegistryPlugin, Request};
 use serde_json::Value;
 
 use crate::engine::ask;
 use crate::tile::lucide;
-use crate::{icons, parts};
+use crate::{files, icons, parts};
 
 mod known;
 mod store;
@@ -66,8 +67,9 @@ pub struct Plugins {
     installed: Option<Vec<Installed>>,
     /// How each runs: "running", "stopped", "crashed" or "outdated".
     runs: HashMap<String, String>,
-    /// What the registry has.
+    /// What the registry has, and the community. That is read when its page is first seen.
     offers: Offers<RegistryPlugin>,
+    community: Offers<CommunityPlugin>,
     /// The page of the store that is shown while no plugin is open.
     store: Store,
     search: Entity<InputState>,
@@ -94,6 +96,9 @@ pub struct Plugins {
     /// It is done with these. That shows with the next list.
     done: Vec<String>,
     on_screen: bool,
+    /// The user makes plugins: they can be installed from a file or a folder.
+    is_developer: bool,
+    is_adding: bool,
     /// The list at the left, and the page of a plugin.
     keys: FocusHandle,
     inside: FocusHandle,
@@ -103,6 +108,7 @@ pub struct Plugins {
 }
 
 impl Plugins {
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search plugins"));
         cx.subscribe_in(&search, window, |this, _, event: &InputEvent, window, cx| match event {
@@ -119,6 +125,7 @@ impl Plugins {
             installed: None,
             runs: HashMap::new(),
             offers: Offers::Unknown,
+            community: Offers::Unknown,
             store: Store::Discover,
             search,
             kind: None,
@@ -137,6 +144,8 @@ impl Plugins {
             doing: HashMap::new(),
             done: Vec::new(),
             on_screen: false,
+            is_developer: false,
+            is_adding: false,
             keys: cx.focus_handle(),
             inside: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -149,8 +158,13 @@ impl Plugins {
         self.on_screen = on;
         if on && self.installed.is_none() {
             self.load(window, cx);
-            self.look_up(window, cx);
+            self.look_up(Store::Discover, window, cx);
         }
+    }
+
+    pub fn set_developer(&mut self, is: bool, cx: &mut Context<Self>) {
+        self.is_developer = is;
+        cx.notify();
     }
 
     /// Plugins came, went or changed. Before the page was seen nobody needs to know.
@@ -220,7 +234,8 @@ impl Plugins {
     fn find(&self, id: &str) -> Option<Plugin> {
         let installed = self.installed.iter().flatten().find(|plugin| plugin.id == id).cloned();
         let offer = self.offers.all().iter().find(|offer| offer.id == id).cloned();
-        (installed.is_some() || offer.is_some()).then_some(Plugin { installed, offer, community: None })
+        let community = self.community.all().iter().find(|plugin| plugin.id == id).cloned();
+        (installed.is_some() || offer.is_some() || community.is_some()).then_some(Plugin { installed, offer, community })
     }
 
     /// The open one.
@@ -310,7 +325,7 @@ impl Plugins {
                     }
                     if matches!(doing, Doing::Installing | Doing::Removing) {
                         // It may have come with others.
-                        icons::forget(&format!("imports/{id}/"), cx);
+                        icons::forget(&format!("plugins/{id}/"), cx);
                     }
                     this.done.push(id);
                     this.load(window, cx);
@@ -319,6 +334,41 @@ impl Plugins {
             Ok(())
         })
         .detach_and_log_err(cx);
+        cx.notify();
+    }
+
+    /// Install a package, or use a folder where it is, and show the plugin.
+    fn add(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_adding = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let added = async {
+                let Some(path) = (if folder { files::folder(cx).await } else { files::open(cx).await })? else { return Ok(None) };
+                let request = match folder {
+                    true => Request::LoadUnpackedPlugin { path },
+                    false => Request::InstallPlugin { bundle_path: path.to_string_lossy().into_owned() },
+                };
+                let entry = cx.update(|_, cx| ask::<String>(request, cx)).map_err(|e| e.to_string())?.await?;
+                let entry: Value = serde_json::from_str(&entry).map_err(|e| e.to_string())?;
+                // Its icons are named after its folder.
+                let folder = entry["dir"].as_str().and_then(|dir| std::path::Path::new(dir).file_name()?.to_str());
+                Ok::<_, String>(entry["manifest"]["id"].as_str().map(|id| (id.to_owned(), folder.unwrap_or(id).to_owned())))
+            };
+            let added = added.await;
+            this.update_in(cx, |this, window, cx| {
+                this.is_adding = false;
+                match added {
+                    Ok(Some((id, folder))) => {
+                        icons::forget(&format!("plugins/{folder}/"), cx);
+                        this.choose(id, window, cx);
+                        this.load(window, cx);
+                    }
+                    Ok(None) => {}
+                    Err(e) => failed(format!("The plugin can't be installed: {e}"), window, cx),
+                }
+                cx.notify();
+            })
+        })
+        .detach();
         cx.notify();
     }
 
@@ -354,7 +404,7 @@ impl Plugins {
             }
             None => {
                 self.scroll.scroll_to_item(to);
-                self.visit(STORE[to].0, cx);
+                self.visit(STORE[to].0, window, cx);
             }
         }
         cx.stop_propagation();
@@ -393,7 +443,7 @@ impl Plugins {
             .child(lucide(icon).size_4().flex_shrink_0())
             .child(div().flex_1().min_w_0().truncate().child(name))
             .children(count.map(|count| div().flex_shrink_0().text_xs().text_color(muted).child(count.to_string())))
-            .on_click(cx.listener(move |this, _, _, cx| this.visit(store, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.visit(store, window, cx)))
             .test_support()
             .into_any_element()
     }
@@ -416,9 +466,25 @@ impl Plugins {
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
             .children(store)
-            .children((!installed.is_empty()).then(|| parts::group("Installed", false, cx)))
+            .children((!installed.is_empty() || self.is_developer).then(|| self.heading(cx)))
             .children(installed);
         parts::list(cx).child(div().relative().flex_1().min_h_0().child(plugins).vertical_scrollbar(&self.scroll))
+    }
+
+    /// Above those that are installed. Who makes plugins can add their own there.
+    fn heading(&self, cx: &mut Context<Self>) -> Div {
+        let this = cx.weak_entity();
+        let add = self.is_developer.then(|| {
+            let add = Button::new("add-plugin").ghost().xsmall().icon(lucide("plus")).accessibility_label("Add a plugin of your own").tooltip("Add a plugin of your own").loading(self.is_adding).disabled(self.is_adding);
+            add.dropdown_menu(move |menu, _, _| {
+                let way = |name: &'static str, icon: &str, folder: bool| {
+                    let this = this.clone();
+                    PopupMenuItem::new(name).icon(lucide(icon)).on_click(move |_, window, cx| drop(this.update(cx, |this, cx| this.add(folder, window, cx))))
+                };
+                menu.item(way("Install a package…", "package", false)).item(way("Load a folder…", "folder-open", true))
+            })
+        });
+        parts::group("Installed", false, cx).justify_between().children(add)
     }
 
     /// Start or stop.
@@ -447,7 +513,7 @@ impl Plugins {
         let tabs = TabBar::new("parts").segmented().small().selected_index(at).children(parts.iter().map(|(_, name)| Tab::new().label(*name)));
         let tabs = tabs.on_click(cx.listener(move |this, at: &usize, window, cx| this.turn(parts[*at].0, window, cx)));
         let what = match self.part {
-            Part::Readme => self.readme(cx).into_any_element(),
+            Part::Readme => self.readme(plugin.installed.is_none() && plugin.offer.is_none(), cx).into_any_element(),
             Part::Actions => actions(plugin, cx).into_any_element(),
             Part::Log => self.log(cx).into_any_element(),
         };
@@ -478,11 +544,13 @@ impl Plugins {
         PARTS.into_iter().filter(|(part, _)| *part == Part::Readme || plugin.installed.is_some()).collect()
     }
 
-    fn readme(&self, cx: &App) -> Div {
+    /// `is_foreign`: it is only known from the community's list.
+    fn readme(&self, is_foreign: bool, cx: &App) -> Div {
         let quiet = |text: String| div().text_sm().text_color(cx.theme().muted_foreground).child(text);
         match &self.readme {
             None => div(),
             Some(Err(e)) => quiet(format!("The readme can't be read: {e}")),
+            Some(Ok(text)) if text.trim().is_empty() && is_foreign => quiet("There is more about it where its source code is.".into()),
             Some(Ok(text)) if text.trim().is_empty() => quiet("This plugin has no readme.".into()),
             // Whoever made the plugin wrote it: it can only show text, and lead to the web.
             Some(Ok(text)) => {
