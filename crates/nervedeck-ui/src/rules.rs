@@ -104,7 +104,7 @@ pub fn rows(rule: &Value, menu: bool, known: &Known) -> Vec<Row> {
     let hint = match (conditions.len(), menu) {
         (0, true) => "The menu opens with this profile when the window in front fits. It has no conditions yet.",
         (0, false) => "Devices go to this profile when the window in front fits. It has no conditions yet.",
-        _ => "If several profiles fit, it is the one with the most conditions, then the one that is higher in the list.",
+        _ => "If several profiles fit, the one with the most conditions wins, then the one higher in the list.",
     };
     let mut rows = vec![Row { hint: hint.into(), ..row("auto_open", "Opens by itself", Control::Heading, Value::Null) }];
     if conditions.len() > 1 {

@@ -20,6 +20,7 @@ use gpui_kit::*;
 use nervedeck_core::deck;
 use serde_json::{json, Value};
 
+pub use self::names::{installed, name_of};
 use self::names::Names;
 use crate::combo::{caps, combo};
 use crate::icons::icon;

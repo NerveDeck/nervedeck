@@ -1,5 +1,6 @@
 //! The names offered under a field while one is typed in it: the installed apps, or the tags there are.
 
+use std::path::Path;
 use std::rc::Rc;
 
 use futures::future::Shared;
@@ -39,6 +40,15 @@ pub fn installed(cx: &mut App) -> Looking {
     let looking = looking.shared();
     cx.default_global::<Found>().0 = Some(looking.clone());
     looking
+}
+
+/// What an app is called that the engine knows by `id`: the name of its file, or of the one it is started by.
+pub fn name_of(id: &str, installed: &[Value]) -> Option<SharedString> {
+    let is_it = |app: &&Value| {
+        let file = Path::new(app["value"].as_str().unwrap_or_default());
+        [file.file_name(), file.file_stem()].into_iter().flatten().any(|name| name.eq_ignore_ascii_case(id))
+    };
+    Some(installed.iter().find(is_it)?["label"].as_str()?.to_owned().into())
 }
 
 pub struct Names {
@@ -145,5 +155,17 @@ impl ListDelegate for Names {
             let name = if self.more { SharedString::default() } else { name };
             self.input.update(cx, |input, cx| input.set_value(name, window, cx));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn an_app_is_known_by_its_file() {
+        let installed = [json!({ "label": "Kate", "value": "/usr/share/applications/org.kde.kate.desktop" }), json!({ "label": "Code", "value": "/opt/Code.exe" })];
+        let name = |id: &str| super::name_of(id, &installed).map(|name| name.to_string());
+        assert_eq!(["org.kde.kate", "code.exe", "kate"].map(name), [Some("Kate".to_owned()), Some("Code".to_owned()), None]);
     }
 }

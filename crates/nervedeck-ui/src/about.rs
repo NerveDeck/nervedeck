@@ -20,12 +20,12 @@ pub fn rows(profile: &Value, known: &Known) -> Vec<Row> {
         row("show_labels", "Show titles", Control::Switch, json!(profile["show_labels"] == true)),
         Row { hint: what_for.into(), ..row("tags", "Tags", Control::Tags { others: others(profile, known) }, json!(tags)) },
     ];
-    rows.extend(rules::rows(&profile["auto_open"], deck::profile_type(profile) == RADIAL_TYPE, known));
     // It does nothing without the control API.
     if known.assistants || profile["assistant"] == true {
         let hint = "Assistants connected over MCP can see this profile and run what is in it.";
         rows.push(Row { hint: hint.into(), ..row("assistant", "AI assistants", Control::Switch, json!(profile["assistant"] == true)) });
     }
+    rows.extend(rules::rows(&profile["auto_open"], deck::profile_type(profile) == RADIAL_TYPE, known));
     rows
 }
 

@@ -191,7 +191,7 @@ pub fn foreground_app_name() -> Option<String> {
 
 /// The apps with an open window that isn't NerveDeck's, the last used first.
 pub fn list_open_apps() -> Result<Vec<OpenApp>, String> {
-    Ok(apps_of(nervedeck_os::window::list().map_err(|e| e.to_string())?.into_iter().map(|w| (w.app_id, w.app_name))))
+    crate::blocking(|| Ok(apps_of(nervedeck_os::window::list().map_err(|e| e.to_string())?.into_iter().map(|w| (w.app_id, w.app_name)))))
 }
 
 /// Each app once, by the id the signal `core.window.app` has for it.

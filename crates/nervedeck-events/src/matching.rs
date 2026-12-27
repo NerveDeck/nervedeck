@@ -122,8 +122,10 @@ fn norm(v: &Value) -> Value {
 }
 
 /// The op a rule uses when it names none: text matches, everything else tests membership.
-pub fn default_op(value: &Value) -> Op {
+pub fn default_op(value: &Value, operand: &Value) -> Op {
     match value {
+        // One of the options that were ticked.
+        _ if operand.is_array() => Op::In,
         Value::String(_) => Op::Match,
         Value::Bool(_) | Value::Number(_) => Op::Eq,
         _ => Op::In,
@@ -199,7 +201,8 @@ mod tests {
         assert!(holds(Some(&json!(3)), Op::Gt, &json!("2"), false));
         assert!(!holds(Some(&json!(3)), Op::Lt, &json!(2), false));
         assert!(holds(Some(&json!("Maximized")), Op::Eq, &json!("maximized"), false));
-        assert_eq!(default_op(&json!("x")), Op::Match);
-        assert_eq!(default_op(&json!(["x"])), Op::In);
+        assert_eq!(default_op(&json!("x"), &json!("x")), Op::Match);
+        assert_eq!(default_op(&json!(["x"]), &json!("x")), Op::In);
+        assert_eq!(default_op(&json!("x"), &json!(["x", "y"])), Op::In);
     }
 }

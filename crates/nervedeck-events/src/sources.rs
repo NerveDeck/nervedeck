@@ -38,7 +38,7 @@ fn state_name(s: window::WindowState) -> &'static str {
 }
 
 /// The three window signals for `w`, as `(id, value)`; `None` for no window.
-fn window_values(w: Option<&Window>) -> [(&'static str, Option<Value>); 3] {
+pub fn window_values(w: Option<&Window>) -> [(&'static str, Option<Value>); 3] {
     [
         (WINDOW_APP, w.map(|w| json!(w.app_id)).filter(|_| w.is_some_and(|w| !w.app_id.is_empty()))),
         (WINDOW_TITLE, w.and_then(|w| w.title.as_ref()).map(|t| json!(t))),

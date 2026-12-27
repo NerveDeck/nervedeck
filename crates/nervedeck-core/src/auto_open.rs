@@ -16,7 +16,7 @@
 //! `app` and `title` are the OS signals `core.window.app` and `core.window.title` under their
 //! older names. `signal` tests any signal (a plugin's too) with
 //! an `op` (`match` for text, `in`: every reported value is one of the operand's, `any`, `eq`,
-//! `gt`, `lt`); without one text matches and everything else tests `in`. See
+//! `gt`, `lt`); without one a text is matched, and a list, on either side, tests `in`. See
 //! `nervedeck_events::matching`. A signal with no value never holds, negated or not.
 //!
 //! A text value matches as a case-insensitive substring, or as a regular expression when
@@ -119,7 +119,7 @@ fn holds(c: &Condition, ctx: &Context) -> bool {
         // or not; so a profile never switches on something that isn't being reported.
         Test::Signal { id, op, operand } => {
             let value = ctx.signals.and_then(|s| s.get(id));
-            let op = op.or_else(|| value.map(default_op)).unwrap_or(Op::Match);
+            let op = op.or_else(|| value.map(|value| default_op(value, operand))).unwrap_or(Op::Match);
             matching::holds(value, op, operand, c.not)
         }
         Test::Screen { x0, y0, x1, y1 } => {
@@ -203,6 +203,13 @@ mod tests {
         assert_eq!(score(&not_img, &ctx(&s, None)), Some(1), "reported nothing: not flips it");
         s.remove("files.extension");
         assert!(score(&not_img, &ctx(&s, None)).is_none(), "unset: never holds, negated or not");
+
+        // A signal with one value of several, as the editors write it.
+        let large = json!({ "conditions": [{ "kind": "signal", "signal": "core.window.state", "value": ["maximized", "fullscreen"] }] });
+        s.insert("core.window.state".into(), json!("maximized"));
+        assert_eq!(score(&large, &ctx(&s, None)), Some(1));
+        s.insert("core.window.state".into(), json!("normal"));
+        assert_eq!(score(&large, &ctx(&s, None)), None);
 
         let profiles = [json!({ "auto_open": imgs }), json!({ "auto_open": { "conditions": [{ "kind": "app", "value": "x" }] } })];
         let used = signals_used(&profiles);

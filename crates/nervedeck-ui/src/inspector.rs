@@ -19,7 +19,7 @@ use crate::canvas::edit::{Enter, Item, Remove};
 use crate::canvas::{profile_name, Canvas, Choose};
 use crate::cells;
 use crate::engine::ask;
-use crate::form::{line, row, started_by, Choice, Control, Edited, Form, Row};
+use crate::form::{self, line, row, started_by, Choice, Control, Edited, Form, Row};
 use crate::icons::icon;
 use crate::rules::Signal;
 use crate::tile::{chip, lucide};
@@ -134,6 +134,7 @@ impl Inspector {
             return;
         }
         let (signals, open) = (ask::<Vec<Signal>>(Request::ListSignals {}, cx), ask::<Vec<OpenApp>>(Request::ListOpenApps {}, cx));
+        let installed = form::installed(cx);
         cx.spawn_in(window, async move |this, cx| {
             // One by one: to list the windows may take a while.
             let signals = signals.await.inspect_err(|e| log::warn!("The signals aren't known: {e}")).unwrap_or_default();
@@ -143,7 +144,9 @@ impl Inspector {
                 }
             })?;
             let open = open.await.inspect_err(|e| log::warn!("The open apps aren't known: {e}")).unwrap_or_default();
-            let open: Vec<_> = open.into_iter().map(|app| Choice { value: app.id, label: app.name.into() }).collect();
+            let installed = installed.await.unwrap_or_default();
+            let name = |app: &OpenApp| if app.name == app.id { form::name_of(&app.id, &installed) } else { None };
+            let open: Vec<_> = open.into_iter().map(|app| Choice { label: name(&app).unwrap_or_else(|| app.name.into()), value: app.id }).collect();
             this.update_in(cx, |this, window, cx| {
                 if this.known.open_apps != open {
                     this.learn(|known| known.open_apps = open, window, cx);
@@ -222,7 +225,12 @@ impl Inspector {
                 self.typing = typing.then(|| key.clone());
                 if let Some(Of::Profile(id)) = &self.of {
                     let change = |profile: &mut Value| about::put(profile, key, value.clone(), &self.known);
-                    return self.canvas.update(cx, |canvas, cx| canvas.edit_profile(id, self.turn, *typing, change, window, cx));
+                    self.canvas.update(cx, |canvas, cx| canvas.edit_profile(id, self.turn, *typing, change, window, cx));
+                    if key == "auto_open.add" {
+                        // It is the last thing on the page.
+                        self.scroll.scroll_to_bottom();
+                    }
+                    return;
                 }
                 let (known, at) = (self.known.clone(), self.at);
                 let shown = self.canvas.read(cx).profile().is_some_and(shows_titles);
@@ -505,7 +513,11 @@ impl Render for Inspector {
                 }
             }))
             .map(|panel| match body {
-                Some(body) => panel.child(v_flex().id("settings").flex_1().min_h_0().p_4().track_scroll(&self.scroll).overflow_y_scroll().child(body).vertical_scrollbar(&self.scroll)),
+                Some(body) => {
+                    let page = v_flex().id("settings").size_full().p_4().track_scroll(&self.scroll).overflow_y_scroll().child(body);
+                    // Not in the page: its padding would count twice then.
+                    panel.child(div().relative().w_full().flex_1().min_h_0().child(page).vertical_scrollbar(&self.scroll))
+                }
                 None => panel.child(self.add.clone()),
             })
             .children(remove.or(delete).map(|button| h_flex().p_3().justify_center().child(button)))

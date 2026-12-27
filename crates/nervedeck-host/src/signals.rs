@@ -14,7 +14,7 @@
 //!   rules against the bus's values as it opens ([`snapshot_over`]): an in-memory match, no I/O.
 
 use nervedeck_api::Event;
-use nervedeck_events::sources::{WINDOW_APP, WINDOW_TITLE};
+use nervedeck_events::sources::window_values;
 use nervedeck_events::{Bus, Snapshot};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -106,14 +106,8 @@ pub fn on_plugin_gone(app: &Host, plugin: &str) {
 /// opened over (`over`, read before its window took the focus) as the window values. In memory, no I/O.
 pub fn snapshot_over(app: &Host, over: Option<&nervedeck_os::window::Window>) -> Snapshot {
     let mut snap = bus(app).snapshot();
-    if let Some(w) = over {
-        if !w.app_id.is_empty() {
-            snap.insert(WINDOW_APP.into(), json!(w.app_id));
-        }
-        if let Some(t) = &w.title {
-            snap.insert(WINDOW_TITLE.into(), json!(t));
-        }
-    }
+    let values = window_values(over).into_iter();
+    snap.extend(values.filter_map(|(id, value)| Some((id.to_owned(), value?))));
     snap
 }
 

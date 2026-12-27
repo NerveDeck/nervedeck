@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { filled, profiles } from "./canvas.mjs";
 
 const ENTER = "key 28", TAB = "key 15", ESC = "key 1", DOWN = "key 108", UNDO = "key ctrl+44", ABC = "key 30 key 48 key 46";
-const RAD = "key 19 key 30 key 32", AWAY = "move 120 700";
+const STATE = "key 31 key 20 key 30 key 20 key 18", RAD = "key 19 key 30 key 32", AWAY = "move 120 700";
 const ABOUT = "940 178", NAME = "1120 257", LAYOUT = "1120 332", TAGS = "1120 445";
 
 /// The profiles of the canvas, one of them with a tag, where assistants can connect.
@@ -82,5 +82,74 @@ export const about_light = {
     t.poke(`${TAB} ${ENTER}`);
     await t.until("the profile to be gone", () => t.json("deck_profiles.json").map((p) => p.id).join() === "grid,plus,mixer");
     await t.shows("next", red);
+  },
+};
+
+export const about_rules = {
+  env: { NERVEDECK_WINDOW: "gpui" },
+  mouse: true,
+  setup({ write, settings, ...rest }) {
+    settings({ appearance: "dark", controlApi: { enabled: false } });
+    // The menu shows the first of its profiles, if no rule says otherwise.
+    const late = { id: "late", name: "Late", icon: "moon", type: "radial", show_labels: true, slices: [] };
+    profiles({ write: (name, what) => write(name, name === "deck_profiles.json" ? [...what, late] : what), ...rest });
+  },
+  async steps(t) {
+    const rule = () => t.json("deck_profiles.json")[4].auto_open;
+    const saved = (what, test) => t.until(what, () => { try { return test(rule()); } catch { return false; } });
+    const under = await t.under();
+    t.open();
+    t.poke(AWAY);
+    await t.shows("first", red);
+    t.poke(`click 120 380 ${AWAY} click ${ABOUT} ${AWAY} wait 300`);
+    await t.shows("none", any);
+    const opened = async () => {
+      t.overlay();
+      const { view } = await t.menu.next("deck_view_open").then(() => t.menu.all().findLast((e) => e.what === "deck_view_open"));
+      t.overlay("--overlay-close");
+      await t.menu.next("deck_view_close");
+      return view.profile;
+    };
+    t.mode("stay");
+    assert.equal(await opened(), "ring");
+
+    // The app under this window is one of those that are open.
+    t.poke("click 1050 632");
+    await saved("a condition", (rule) => rule.conditions[0].value === "");
+    t.poke(`${AWAY} wait 300`);
+    await t.shows("one", any);
+    t.poke("click 1232 672 wait 400");
+    await t.shows("open_apps", any);
+    t.poke(`${DOWN} ${ENTER}`);
+    await saved("the app", (rule) => rule.conditions[0].value);
+    assert.equal(await opened(), "late", `not over ${rule().conditions[0].value}`);
+
+    // Its window is as large as the screen.
+    t.poke(`click 1050 716 wait 300 ${AWAY}`);
+    await saved("another condition", (rule) => rule.conditions[1]?.kind === "title");
+    await t.shows("two", any);
+    t.poke(`click 1105 715 wait 400 ${STATE} wait 300`);
+    await t.shows("kinds", any);
+    // The first one found is picked already ("is", the one below it is "isn't").
+    t.poke(ENTER);
+    await saved("the window's state", ({ conditions }) => conditions[1].signal === "core.window.state" && !conditions[1].not && conditions[1].value.length === 0);
+    t.poke(`wait 300 click 1120 751 wait 400 ${DOWN} ${ENTER} wait 200`);
+    await saved("the first state", ({ conditions }) => conditions[1].value.join() === "normal");
+    assert.equal(await opened(), "ring", "it isn't a normal window");
+    t.poke(`${DOWN} ${ENTER} wait 200`);
+    await saved("two of them", ({ conditions }) => conditions[1].value.join() === "normal,maximized");
+    await t.shows("states", any);
+    t.poke(`${ESC} wait 300`);
+    assert.equal(await opened(), "late");
+
+    // Where the mouse is, with an area of one's own.
+    t.poke(`click 1105 715 wait 400 key 25 key 24 key 23 key 49 key 20 wait 300 ${ENTER}`);
+    await saved("an area", ({ conditions }) => conditions[1].kind === "screen" && !conditions[1].not && conditions[1].x1 === 0.5);
+    t.poke(`wait 300 click 1120 751 wait 400 key 30 key 49 key 24 key 20 key 35 wait 300 ${DOWN} ${ENTER}`);
+    await saved("another area", ({ conditions }) => conditions[1].x0 === 0.1);
+    t.poke(`${AWAY} wheel -20 wait 300 ${AWAY}`);
+    t.poke(`move 1120 700 wheel -20 wait 300 ${AWAY}`);
+    await t.shows("area", any);
+    assert.ok(!/ERROR nervedeck/.test(t.log()), "something went wrong");
   },
 };
