@@ -5,6 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { about, about_light } from "./about.mjs";
 import { add } from "./add.mjs";
 import { canvas } from "./canvas.mjs";
 import { picker, picker_add, picker_packs } from "./picker.mjs";
@@ -49,6 +50,7 @@ export const scenarios = {
   ...canvas,
   list,
   inspector,
+  about, about_light,
   add,
   picker, picker_add, picker_packs,
 

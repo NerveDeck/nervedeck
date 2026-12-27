@@ -8,13 +8,15 @@ use crate::inspector::Known;
 use crate::profiles::MISSING;
 
 pub fn rows(profile: &Value, known: &Known) -> Vec<Row> {
+    let tags = deck::clean_tags(&profile["tags"]);
+    let what_for = if tags.is_empty() { "Search the list for a tag to see the profiles that have it." } else { "" };
     let layouts = known.layouts.iter().map(|layout| Choice { value: layout.id.clone(), label: layout.label.clone().into() }).collect();
     let mut rows = vec![
         row("icon", "Icon", Control::Icon, profile["icon"].clone()),
         row("name", "Name", line("Unnamed"), json!(profile["name"].as_str().unwrap_or_default())),
         row("type", "Layout", Control::Choice { groups: vec![(Default::default(), layouts)], instead: MISSING.into() }, json!(deck::profile_type(profile))),
         row("show_labels", "Show titles", Control::Switch, json!(profile["show_labels"] == true)),
-        Row { hint: "Search the list for a tag to see the profiles that have it.".into(), ..row("tags", "Tags", Control::Tags { others: others(profile, known) }, json!(deck::clean_tags(&profile["tags"]))) },
+        Row { hint: what_for.into(), ..row("tags", "Tags", Control::Tags { others: others(profile, known) }, json!(tags)) },
     ];
     // It does nothing without the control API.
     if known.assistants || profile["assistant"] == true {
