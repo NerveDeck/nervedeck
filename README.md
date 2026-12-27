@@ -115,7 +115,7 @@ NerveDeck/
 │   └── src-tauri/          # The program: the engine with its tray icon, the window (a second process), packaging (Tauri)
 ├── crates/
 │   ├── nervedeck-host/        # The engine: profiles, plugins, phones, devices, menus
-│   ├── nervedeck-ui/          # The new window, drawn with GPUI (NERVEDECK_WINDOW=gpui, Linux, not finished)
+│   ├── nervedeck-ui/          # The new window, drawn with GPUI (the default on Linux; NERVEDECK_WINDOW=web opens the old page)
 │   ├── nervedeck-api/         # What the window asks the engine and what it is told
 │   ├── nervedeck-core/        # config I/O, plugin registry, action execution
 │   └── nervedeck-input/       # Windows hotkey / raw-input backend

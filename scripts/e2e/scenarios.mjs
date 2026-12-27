@@ -85,6 +85,7 @@ export const scenarios = {
   /// Starting the app a second time opens the window of the one that runs, and its page gets its data. The
   /// window is a process of its own: the app outlives its crash and opens another.
   window: {
+    env: { NERVEDECK_WINDOW: "web" },
     async steps(t) {
       await t.menu.next("attach");
       // A debug build takes its page from here (`devUrl`).

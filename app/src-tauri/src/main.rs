@@ -14,9 +14,9 @@ fn main() {
         std::process::exit(code);
     }
     if std::env::args().nth(1).as_deref() == Some("--window") {
-        // The window GPUI draws, on demand until every screen is in it.
+        // The window GPUI draws. The old page opens with NERVEDECK_WINDOW=web while it is still there.
         #[cfg(target_os = "linux")]
-        if std::env::var("NERVEDECK_WINDOW").is_ok_and(|w| w == "gpui") {
+        if !std::env::var("NERVEDECK_WINDOW").is_ok_and(|w| w == "web") {
             return nervedeck_ui::run(nervedeck_host::install_panic_hook);
         }
         return nervedeck_app_lib::run_window();
