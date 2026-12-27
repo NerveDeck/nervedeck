@@ -10,15 +10,16 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::{ProfileEntry, Request};
 use nervedeck_core::actions::{Action, Actions, InputKind, Provider, CUSTOM, OWN};
-use nervedeck_core::profile_types::{DIAL, DIAL_SLOT, FOLDER, KEY};
+use nervedeck_core::profile_types::{ProfileType, DIAL, DIAL_SLOT, FOLDER, KEY};
 use serde_json::{json, Value};
 
+use crate::about;
 use crate::add::{Add, New, FIRST_STEP};
 use crate::canvas::edit::{Enter, Item, Remove};
 use crate::canvas::{profile_name, Canvas, Choose};
 use crate::cells;
 use crate::engine::ask;
-use crate::form::{started_by, Choice, Control, Edited, Form, Row};
+use crate::form::{line, row, started_by, Choice, Control, Edited, Form, Row};
 use crate::icons::icon;
 use crate::tile::{chip, lucide};
 
@@ -32,11 +33,25 @@ pub const DIAL_LAYOUTS: [(&str, &str, &str); 4] = [
 ];
 
 /// What there is to choose from.
-#[derive(Default)]
-struct Known {
-    actions: Rc<Actions>,
-    profiles: Vec<ProfileEntry>,
+#[derive(Clone, Default)]
+pub struct Known {
+    pub actions: Rc<Actions>,
+    pub profiles: Vec<ProfileEntry>,
+    pub layouts: Vec<ProfileType>,
+    /// AI assistants may be given profiles.
+    pub assistants: bool,
 }
+
+/// What the settings that are shown are of.
+#[derive(Debug, Clone, PartialEq)]
+enum Of {
+    Item(Item),
+    /// The profile with this id itself.
+    Profile(String),
+}
+
+/// The profile that is shown is to be deleted.
+pub struct DeleteProfile;
 
 /// The state of a key and the step of a multi action that are being edited.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -54,7 +69,7 @@ pub struct Inspector {
     /// What can go where nothing is.
     add: Entity<Add>,
     /// What is shown, and what of it.
-    item: Option<Item>,
+    of: Option<Of>,
     at: At,
     /// Edits in the same one are undone together.
     turn: usize,
@@ -71,6 +86,8 @@ struct Dragged {
     name: SharedString,
 }
 
+impl EventEmitter<DeleteProfile> for Inspector {}
+
 impl Inspector {
     pub fn new(canvas: Entity<Canvas>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let [form, step] = [(), ()].map(|()| cx.new(|cx| Form::new(window, cx)));
@@ -81,44 +98,64 @@ impl Inspector {
         let add = cx.new(|cx| Add::new(canvas.downgrade(), window, cx));
         cx.subscribe_in(&add, window, |this, _, new: &New, window, cx| this.canvas.update(cx, |canvas, cx| canvas.add(new, None, window, cx))).detach();
         cx.subscribe_in(&canvas, window, |this, _, _: &Choose, window, cx| this.add.update(cx, |add, cx| add.focus(window, cx))).detach();
-        Self { canvas, known: Rc::default(), form, step, add, item: None, at: At::default(), turn: 0, typing: None, scroll: ScrollHandle::new() }
+        Self { canvas, known: Rc::default(), form, step, add, of: None, at: At::default(), turn: 0, typing: None, scroll: ScrollHandle::new() }
     }
 
     /// The actions there are. `catalog`: the engine's plugins.
     pub fn set_actions(&mut self, catalog: &Value, window: &mut Window, cx: &mut Context<Self>) {
-        let profiles = self.known.profiles.clone();
-        self.known = Rc::new(Known { actions: Rc::new(Actions::new(catalog)), profiles });
-        self.refresh(window, cx);
+        let actions = Rc::new(Actions::new(catalog));
+        self.learn(|known| known.actions = actions, window, cx);
     }
 
     pub fn set_profiles(&mut self, profiles: Vec<ProfileEntry>, window: &mut Window, cx: &mut Context<Self>) {
         if self.known.profiles != profiles {
-            let actions = self.known.actions.clone();
-            self.known = Rc::new(Known { actions, profiles });
-            self.refresh(window, cx);
+            self.learn(|known| known.profiles = profiles, window, cx);
         }
+    }
+
+    pub fn set_layouts(&mut self, layouts: Vec<ProfileType>, window: &mut Window, cx: &mut Context<Self>) {
+        self.learn(|known| known.layouts = layouts, window, cx);
+    }
+
+    pub fn set_assistants(&mut self, assistants: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.learn(|known| known.assistants = assistants, window, cx);
+    }
+
+    fn learn(&mut self, learn: impl FnOnce(&mut Known), window: &mut Window, cx: &mut Context<Self>) {
+        learn(Rc::make_mut(&mut self.known));
+        self.refresh(window, cx);
+    }
+
+    /// The item that is shown.
+    fn item(&self) -> Option<&Item> {
+        if let Some(Of::Item(item)) = &self.of { Some(item) } else { None }
     }
 
     /// Show what is selected, as it is now.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         let canvas = self.canvas.read(cx);
-        let selected = canvas.selected().zip(canvas.profile()).map(|((item, cell), profile)| {
-            let steps = step_rows(cell, self.at.step, &self.known);
-            (item, rows(cell, self.at, profile, &self.known), steps)
+        let itself = canvas.profile().filter(|_| canvas.is_about()).map(|profile| {
+            let of = Of::Profile(profile["id"].as_str().unwrap_or_default().to_owned());
+            (of, about::rows(profile, &self.known), Default::default())
         });
-        let item = selected.as_ref().map(|(item, ..)| item);
-        if item != self.item.as_ref() {
-            let item = item.cloned();
+        let item = canvas.selected().zip(canvas.profile()).map(|((item, cell), profile)| {
+            let steps = step_rows(cell, self.at.step, &self.known);
+            (Of::Item(item), rows(cell, self.at, profile, &self.known), steps)
+        });
+        let selected = itself.or(item);
+        let of = selected.as_ref().map(|(of, ..)| of);
+        if of != self.of.as_ref() {
+            let of = of.cloned();
             self.left(window, cx);
-            self.item = item;
+            self.of = of;
             self.turn += 1;
             if std::mem::take(&mut self.at) != At::default() {
                 return self.refresh(window, cx);
             }
             self.scroll.set_offset(Point::default());
         }
-        let Some((item, rows, (step, step_rows))) = selected else {
+        let Some((of, rows, (step, step_rows))) = selected else {
             if let Some(kinds) = self.canvas.read(cx).offers() {
                 let actions = self.known.actions.clone();
                 self.add.update(cx, |add, cx| add.offer(kinds, &actions, window, cx));
@@ -126,14 +163,17 @@ impl Inspector {
             return;
         };
         self.add.update(cx, |add, cx| add.search_for_nothing(window, cx));
-        let of = format!("{}/{}", item.profile, item.id);
+        let of = match of {
+            Of::Item(item) => format!("{}/{}", item.profile, item.id),
+            Of::Profile(id) => id,
+        };
         self.form.update(cx, |form, cx| form.show(&of, rows, window, cx));
         self.step.update(cx, |form, cx| form.show(&format!("{of}/{step}"), step_rows, window, cx));
     }
 
     /// Change the item that is shown.
     fn change(&mut self, typing: bool, change: impl FnOnce(&mut Value), window: &mut Window, cx: &mut Context<Self>) {
-        let Some(item) = &self.item else { return };
+        let Some(Of::Item(item)) = &self.of else { return };
         self.canvas.update(cx, |canvas, cx| canvas.edit_item(item, self.turn, typing, change, window, cx));
     }
 
@@ -144,6 +184,9 @@ impl Inspector {
                     self.turn += 1;
                 }
                 self.typing = typing.then(|| key.clone());
+                if let Some(Of::Profile(id)) = &self.of {
+                    return self.canvas.update(cx, |canvas, cx| canvas.edit_profile(id, self.turn, *typing, |profile| about::put(profile, key, value.clone()), window, cx));
+                }
                 let (known, at) = (self.known.clone(), self.at);
                 let shown = self.canvas.read(cx).profile().is_some_and(shows_titles);
                 self.change(*typing, |item| put(item, key, value.clone(), at, shown, &known.actions), window, cx);
@@ -166,7 +209,7 @@ impl Inspector {
     /// Give a key the icon of the app or the page that was just chosen for it. It is one step back together with
     /// the choice.
     fn adopt(&self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(item) = self.item.clone() else { return };
+        let Some(item) = self.item().cloned() else { return };
         let Some(cell) = self.canvas.read(cx).find(&item).map(cells::subject).filter(|cell| cell["kind"]["type"] == KEY) else { return };
         let Some((_, action)) = action_of(&cell["kind"], &self.known.actions).filter(|(provider, _)| provider.id == OWN) else { return };
         let (own_icon, inputs, turn) = (action.icon.clone(), cell["kind"]["inputs"].clone(), self.turn);
@@ -256,7 +299,7 @@ impl Inspector {
     fn add_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let known = self.known.clone();
         let Some((_, action)) = known.actions.find(FIRST_STEP) else { return };
-        let last = self.item.as_ref().and_then(|item| self.canvas.read(cx).find(item)).map_or(0, |cell| steps(cell).len());
+        let last = self.item().and_then(|item| self.canvas.read(cx).find(item)).map_or(0, |cell| steps(cell).len());
         self.change_steps(last, |steps| steps.push(action.step(&cells::step_id())), window, cx);
     }
 
@@ -299,7 +342,7 @@ impl Inspector {
             line.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
                 .drag_over::<Dragged>(|line, _, _, cx| line.bg(cx.theme().secondary_active))
                 .on_drop(cx.listener(move |this, dragged: &Dragged, window, cx| {
-                    if this.item.as_ref() == Some(&dragged.item) && dragged.step != n {
+                    if this.item() == Some(&dragged.item) && dragged.step != n {
                         this.move_step(dragged.step, n, window, cx);
                     }
                 }))
@@ -335,11 +378,11 @@ impl Inspector {
         let inner = cells::subject(cell);
         let kind = &inner["kind"];
         let states = states_of(inner);
-        let of = has_action(kind).then(|| (name_of(kind, &self.known.actions), action_of(kind, &self.known.actions)));
-        let plugin = of.and_then(|(_, found)| found).map(|(provider, _)| provider).filter(|provider| provider.id != OWN);
+        let action = has_action(kind).then(|| (name_of(kind, &self.known.actions), action_of(kind, &self.known.actions)));
+        let plugin = action.and_then(|(_, found)| found).map(|(provider, _)| provider).filter(|provider| provider.id != OWN);
         let count = (!states.is_empty()).then(|| format!("{} states", states.len()));
         let under: Vec<_> = plugin.map(|plugin| plugin.name.clone()).into_iter().chain(count).collect();
-        let heading = SharedString::from(of.map_or(cells::kind_name_of(cell), |(name, _)| name).to_owned());
+        let of = action.map_or(cells::kind_name_of(cell), |(name, _)| name).to_owned();
         let notes = |kind: &Value| {
             let notes: Vec<_> = notes(kind, &self.known.actions).into_iter().map(|(bad, text)| div().text_sm().text_color(if bad { danger } else { muted }).child(text)).collect();
             notes
@@ -356,16 +399,19 @@ impl Inspector {
         };
         v_flex()
             .gap_4()
-            .child(
-                v_flex()
-                    .child(div().id("settings-of").role(Role::Heading).aria_label(heading.clone()).truncate().font_semibold().child(heading).test_support())
-                    .when(!under.is_empty(), |head| head.child(div().truncate().text_sm().text_color(muted).child(under.join(" · ")))),
-            )
+            .child(heading(of.into(), &under.join(" · "), cx))
             .children(notes(kind))
             .when(!states.is_empty(), |body| body.child(self.states(states, inner, cx)))
             .child(self.form.clone())
             .children(more)
     }
+}
+
+/// What the settings are of, and what it belongs to.
+fn heading(of: SharedString, under: &str, cx: &App) -> Div {
+    let of = div().id("settings-of").role(Role::Heading).aria_label(of.clone()).truncate().font_semibold().child(of).test_support();
+    let under = (!under.is_empty()).then(|| div().truncate().text_sm().text_color(cx.theme().muted_foreground).child(under.to_owned()));
+    v_flex().child(of).children(under)
 }
 
 impl Render for Inspector {
@@ -375,9 +421,10 @@ impl Render for Inspector {
             return div().into_any_element();
         }
         let (selected, offers) = (canvas.selected().map(|(item, cell)| (item, cell.clone())), canvas.offers().is_some());
-        let back = canvas.is_back_selected();
+        let (back, about) = (canvas.is_back_selected(), canvas.is_about());
         let says = |heading: &'static str, text: &'static str, cx: &App| v_flex().gap_1().child(div().font_semibold().child(heading)).child(div().text_sm().text_color(cx.theme().muted_foreground).child(text));
         let body = match &selected {
+            _ if about => Some(v_flex().gap_4().child(heading("Profile settings".into(), "", cx)).child(self.form.clone())),
             _ if offers => None,
             Some((item, cell)) => Some(self.body(item, cell, cx)),
             None if back => Some(says("Back", "It goes back out of the folder.", cx)),
@@ -394,7 +441,12 @@ impl Render for Inspector {
                 canvas.focus(window, cx);
                 canvas.remove(&Remove, window, cx);
             })));
-            h_flex().p_3().justify_center().child(remove)
+            remove
+        });
+        let delete = about.then(|| {
+            let last = self.known.profiles.len() <= 1;
+            let delete = Button::new("delete-profile").ghost().icon(lucide("trash-2")).label("Delete profile").disabled(last);
+            delete.when(last, |delete| delete.tooltip("The last profile can't be deleted")).on_click(cx.listener(|_, _, _, cx| cx.emit(DeleteProfile)))
         });
         v_flex()
             .id("inspector")
@@ -419,7 +471,7 @@ impl Render for Inspector {
                 Some(body) => panel.child(v_flex().id("settings").flex_1().min_h_0().p_4().track_scroll(&self.scroll).overflow_y_scroll().child(body).vertical_scrollbar(&self.scroll)),
                 None => panel.child(self.add.clone()),
             })
-            .children(remove)
+            .children(remove.or(delete).map(|button| h_flex().p_3().justify_center().child(button)))
             .into_any_element()
     }
 }
@@ -486,14 +538,6 @@ fn notes(kind: &Value, actions: &Actions) -> Vec<(bool, SharedString)> {
     disabled.into_iter().chain(setup).chain(page).collect()
 }
 
-fn row(key: impl Into<String>, label: impl Into<SharedString>, control: Control, value: Value) -> Row {
-    Row { key: key.into(), label: label.into(), control, value, half: false }
-}
-
-fn line(placeholder: impl Into<SharedString>) -> Control {
-    Control::Text { placeholder: placeholder.into(), tokens: false }
-}
-
 /// The fields of an item: how it looks, and what it does.
 fn rows(item: &Value, at: At, profile: &Value, known: &Known) -> Vec<Row> {
     let cell = cells::subject(item);
@@ -503,7 +547,7 @@ fn rows(item: &Value, at: At, profile: &Value, known: &Known) -> Vec<Row> {
         let layout = cells::slot_layout(&item["kind"]);
         let choices = DIAL_LAYOUTS.map(|(id, name, _)| Choice { value: id.into(), label: name.into() }).to_vec();
         let hint = DIAL_LAYOUTS.iter().find(|(id, ..)| *id == layout).map_or("", |(.., hint)| hint).into();
-        rows.push(row("layout", "Dial holds", Control::Segments { choices, hint }, json!(layout)));
+        rows.push(Row { hint, ..row("layout", "Dial holds", Control::Segments { choices }, json!(layout)) });
     }
     let states = states_of(cell);
     // The first state is what the key itself has.
@@ -661,7 +705,7 @@ mod tests {
         let glow = json!({ "id": "glow", "label": "Glow", "type": "key", "disabled": "too bright" });
         let catalog = json!({ "plugins": [{ "manifest": { "id": "lights", "name": "Lights", "setup_required": true }, "actions": { "actions": [fade, glow] } }] });
         let other = |id: &str, layout: &str| ProfileEntry { id: id.into(), name: Some(id.into()), layout: layout.into(), ..serde_json::from_value(json!({ "id": "", "type": "", "tags": [] })).unwrap() };
-        Known { actions: Actions::new(&catalog).into(), profiles: vec![other("p", "grid"), other("q", "grid"), other("ring", "radial")] }
+        Known { actions: Actions::new(&catalog).into(), profiles: vec![other("p", "grid"), other("q", "grid"), other("ring", "radial")], ..Default::default() }
     }
 
     fn profile() -> Value {

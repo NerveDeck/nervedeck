@@ -49,8 +49,8 @@ impl Frame {
     pub fn new(settings: &Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_window_appearance(window, |frame, window, cx| frame.look(window, cx)).detach();
         let profiles = cx.new(|cx| Profiles::new(window, cx));
-        let frame = Self { page: Page::Profiles, profiles, mode: mode(settings), focus: cx.focus_handle() };
-        frame.look(window, cx);
+        let mut frame = Self { page: Page::Profiles, profiles, mode: None, focus: cx.focus_handle() };
+        frame.settle(settings, window, cx);
         frame.focus.focus(window, cx);
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
@@ -66,6 +66,16 @@ impl Frame {
         canvas.update(cx, |canvas, cx| canvas.flush(window, cx));
     }
 
+    /// The settings are these now.
+    fn settle(&mut self, settings: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        self.mode = mode(settings);
+        self.look(window, cx);
+        // Without the control API there is nothing an assistant could connect to.
+        let assistants = settings["developer_mode"] == true || settings["controlApi"]["enabled"] == true;
+        let inspector = self.profiles.read(cx).inspector().clone();
+        inspector.update(cx, |inspector, cx| inspector.set_assistants(assistants, window, cx));
+    }
+
     fn look(&self, window: &mut Window, cx: &mut App) {
         match self.mode {
             Some(mode) => Theme::change(mode, Some(window), cx),
@@ -76,8 +86,7 @@ impl Frame {
     pub fn hear(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             Event::SettingsChanged(settings) => {
-                self.mode = mode(&settings);
-                self.look(window, cx);
+                self.settle(&settings, window, cx);
             }
             Event::DeckPreview { client, view } => {
                 let canvas = self.profiles.read(cx).canvas().clone();

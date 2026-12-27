@@ -54,6 +54,8 @@ pub struct Canvas {
     path: Vec<Inside>,
     /// The selected cell. None until the profile is here.
     at: Option<usize>,
+    /// The settings are those of the profile itself, and no cell is selected.
+    about: bool,
     /// The profiles that were open, by id: with the way back, and with what couldn't be saved yet.
     documents: HashMap<String, Document>,
     clipboard: Option<Value>,
@@ -86,6 +88,7 @@ impl Canvas {
             open: None,
             path: Vec::new(),
             at: None,
+            about: false,
             documents: HashMap::new(),
             clipboard: None,
             soon: None,
@@ -103,13 +106,17 @@ impl Canvas {
     /// Show another profile, or the same one again because something about it may have changed.
     pub fn show(&mut self, open: Option<Open>, window: &mut Window, cx: &mut Context<Self>) {
         let another = self.open.as_ref().map(|open| &open.id) != open.as_ref().map(|open| &open.id);
+        // What was open or selected may not be on the other layout.
+        let laid_out = self.open.as_ref().map(|open| &open.layout.id) != open.as_ref().map(|open| &open.layout.id);
         if another {
             self.flush(window, cx);
         }
         self.open = open;
-        if another {
+        if another || laid_out {
             self.path.clear();
             self.at = None;
+        }
+        if another {
             self.read_or_save(window, cx);
         } else {
             self.read(window, cx);
@@ -117,6 +124,11 @@ impl Canvas {
         self.settle(window, cx);
         self.point(window, cx);
         cx.notify();
+    }
+
+    /// The id of the layout that is shown.
+    pub fn layout(&self) -> Option<&String> {
+        self.open.as_ref().map(|open| &open.layout.id)
     }
 
     /// Whether its page is the one on the screen. Off it the engine isn't bothered: plugins hear which of their
@@ -219,14 +231,31 @@ impl Canvas {
     }
 
     fn select(&mut self, cell: usize, cx: &mut Context<Self>) {
-        self.at = Some(cell);
+        (self.at, self.about) = (Some(cell), false);
+        cx.notify();
+    }
+
+    /// The cell that is selected, unless the profile itself is.
+    fn on(&self) -> Option<usize> {
+        self.at.filter(|_| !self.about)
+    }
+
+    /// Whether the settings are those of the profile itself.
+    pub fn is_about(&self) -> bool {
+        self.about
+    }
+
+    /// Select the profile itself, or the cell again.
+    pub fn set_about(&mut self, about: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.about = about;
+        self.keys.focus(window, cx);
         cx.notify();
     }
 
     /// Go into the folder or dial that is selected, or out of the open one if that is the Back tile. Where nothing is
     /// yet, something is chosen to go there.
     pub fn enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(cell), Some(place)) = (self.at, self.place()) else { return };
+        let (Some(cell), Some(place)) = (self.on(), self.place()) else { return };
         if place.is_back(cell) {
             return self.leave(self.path.len().saturating_sub(1), window, cx);
         }
@@ -243,7 +272,7 @@ impl Canvas {
     /// Out of what is open, until `depth` folders are.
     fn leave(&mut self, depth: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(left) = self.path.get(depth) else { return };
-        self.at = Some(left.cell);
+        (self.at, self.about) = (Some(left.cell), false);
         self.path.truncate(depth);
         // Also after a click on a name above the canvas.
         self.keys.focus(window, cx);
@@ -275,7 +304,10 @@ impl Canvas {
             "down" => Dir::Down,
             "escape" if !modifiers.modified() => {
                 // While something is dragged, that is what ends.
-                if !cx.stop_active_drag(window) {
+                if cx.stop_active_drag(window) {
+                } else if self.about {
+                    self.set_about(false, window, cx);
+                } else {
                     self.leave(self.path.len().saturating_sub(1), window, cx);
                 }
                 return cx.stop_propagation();
@@ -286,10 +318,16 @@ impl Canvas {
             self.move_to(dir, window, cx);
         } else if modifiers.modified() {
             return;
-        } else if let Some(next) = self.at.and_then(|at| self.arrangement().next(at, dir)).filter(|_| self.view().is_some()) {
+        } else if let Some(next) = self.next(dir).filter(|_| self.view().is_some()) {
             self.select(next, cx);
         }
         cx.stop_propagation();
+    }
+
+    /// The cell an arrow key goes to: from the settings of the profile, back to where it was.
+    fn next(&self, dir: Dir) -> Option<usize> {
+        let at = self.at?;
+        if self.about { Some(at) } else { self.arrangement().next(at, dir) }
     }
 
     /// The names of what is open, from the profile inwards.
@@ -326,7 +364,7 @@ impl Canvas {
 
     /// One control and what is on it.
     fn key(&self, spot: &Spot, scale: f32, round: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (on, side) = (self.at == Some(spot.cell), spot.at.w * scale);
+        let (on, side) = (self.on() == Some(spot.cell), spot.at.w * scale);
         let tile = self.tile_of(spot.cell);
         let filled = tile.is_some_and(tile::is_filled);
         let content = tile.filter(|tile| tile::is_filled(tile)).map(|tile| tile::key(tile, side, round, &self.pictures, window, cx));
@@ -348,7 +386,7 @@ impl Canvas {
     }
 
     fn dial(&self, spot: &Spot, scale: f32, bare: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let on = self.at == Some(spot.cell);
+        let on = self.on() == Some(spot.cell);
         let tile = self.tile_of(spot.cell);
         let edge = if on { cx.theme().primary } else { cx.theme().border };
         let knob = tile::knob(tile.filter(|_| bare), tile.and_then(|tile| tile.bar.as_ref()), spot.at.w * scale, edge, &self.pictures, window, cx);
@@ -359,7 +397,7 @@ impl Canvas {
 
     /// The part of the display above a dial. The dial is the control: this only is another place to click it.
     fn section(&self, spot: &Spot, scale: f32, last: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (on, cell) = (self.at == Some(spot.cell), spot.cell);
+        let (on, cell) = (self.on() == Some(spot.cell), spot.cell);
         let content = self.tile_of(cell).map(|tile| tile::section(tile, spot.at.w * scale, spot.at.h * scale, &self.pictures, window, cx));
         let part = self.handled(placed(spot.at, scale).id(("display", cell)), cell, spot.at.h * scale, false, cx);
         let theme = cx.theme();
@@ -375,7 +413,7 @@ impl Canvas {
     /// What every control has in common.
     fn control(&self, spot: &Spot, scale: f32, round: bool, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let cell = spot.cell;
-        let on = self.at == Some(cell);
+        let on = self.on() == Some(cell);
         let problem = self.tile_of(cell).and_then(|tile| tile.error.clone());
         let ring = cx.theme().ring;
         let focused = on && self.keys.is_focused(window) && window.last_input_was_keyboard();
@@ -457,7 +495,7 @@ impl Canvas {
         let theme = cx.theme();
         let (top, hub) = (all.keys.first().map_or(0., |key| key.at.y + key.at.h / 2.), all.w * 0.25);
         let circle = |at: Rect| placed(at, scale).rounded_full().border_1().border_color(theme.border);
-        let name = self.at.and_then(|cell| self.tile_of(cell)).map(|tile| self.called(tile).to_owned());
+        let name = self.on().and_then(|cell| self.tile_of(cell)).map(|tile| self.called(tile).to_owned());
         div()
             .child(circle(Rect { x: top, y: top, w: all.w - 2. * top, h: all.h - 2. * top }))
             .child(circle(Rect { x: (all.w - hub) / 2., y: (all.h - hub) / 2., w: hub, h: hub }).flex().items_center().justify_center().overflow_hidden().px_2().font_semibold().children(name))

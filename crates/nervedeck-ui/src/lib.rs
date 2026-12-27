@@ -13,6 +13,7 @@ use nervedeck_api::pipe::{ToEngine, ToWindow};
 use nervedeck_api::Request;
 use serde_json::Value;
 
+mod about;
 mod add;
 mod arrange;
 mod canvas;

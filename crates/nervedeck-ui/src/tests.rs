@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use crate::frame::{self, Frame};
 use crate::profiles::{lines, Line};
 
+mod about;
 mod add;
 mod inspector;
 mod picker;
@@ -893,7 +894,7 @@ fn a_copy_is_next_to_its_original(cx: &mut TestAppContext) {
     assert_eq!(open.canvas(cx).0, named(&[(0, "Mute, Key"), (1, "More, Folder"), (9, "Clip, Key")]));
     // Of the one under the mouse.
     open.doing(cx, |window, cx| window.right_click("code", cx));
-    open.press("down down enter enter", cx);
+    open.press("down down down enter enter", cx);
     assert_eq!(open.list(cx)[..4], ["Everyday", "Everyday copy", "Coding", "> Coding copy"]);
 }
 

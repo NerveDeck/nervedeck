@@ -6,7 +6,7 @@ use std::time::Duration;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::{Notification, NotificationType};
-use gpui_kit::component::{h_flex, ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::{h_flex, ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::Request;
@@ -78,7 +78,7 @@ impl Canvas {
     }
 
     fn item(&self) -> Option<&Value> {
-        self.place()?.item(self.at?)
+        self.place()?.item(self.on()?)
     }
 
     /// Read the open profile, or save it when that has failed before.
@@ -200,7 +200,7 @@ impl Canvas {
     }
 
     pub fn is_back_selected(&self) -> bool {
-        self.at.zip(self.place()).is_some_and(|(at, place)| place.is_back(at))
+        self.on().zip(self.place()).is_some_and(|(at, place)| place.is_back(at))
     }
 
     /// The item as it is now, wherever in its place that is.
@@ -228,7 +228,7 @@ impl Canvas {
     }
 
     pub(super) fn move_to(&mut self, dir: Dir, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(at), Some(place)) = (self.at, self.place()) else { return };
+        let (Some(at), Some(place)) = (self.on(), self.place()) else { return };
         if place.item(at).is_none() && !place.is_back(at) {
             return;
         }
@@ -249,7 +249,7 @@ impl Canvas {
     }
 
     pub fn remove(&mut self, _: &Remove, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(at) = self.at.filter(|_| self.item().is_some()) else { return };
+        let Some(at) = self.on().filter(|_| self.item().is_some()) else { return };
         self.change(at, Ok(vec![(at, cells::empty())]), window, cx);
     }
 
@@ -266,7 +266,7 @@ impl Canvas {
     }
 
     fn put(&mut self, item: &Value, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(at), Some(place)) = (self.at, self.place()) else { return };
+        let (Some(at), Some(place)) = (self.on(), self.place()) else { return };
         match place.put(at, item) {
             Ok((to, change)) => {
                 let copies = change.iter().flat_map(|(_, copy)| cells::copied(item, copy)).collect::<Vec<_>>();
@@ -282,7 +282,7 @@ impl Canvas {
 
     /// The kinds of tile that can go in the selected cell. None when something is there.
     pub fn offers(&self) -> Option<Vec<&'static str>> {
-        self.place()?.offers(self.at?)
+        self.place()?.offers(self.on()?)
     }
 
     pub(super) fn can_add(&self, new: &New, cell: usize) -> bool {
@@ -315,7 +315,7 @@ impl Canvas {
         // Before the engine is asked to show a folder that is only there again now.
         self.save(&id, window, cx);
         if let Some((path, at)) = led {
-            (self.path, self.at) = (path, Some(at));
+            (self.path, self.at, self.about) = (path, Some(at), false);
             self.point(window, cx);
         }
         cx.notify();
@@ -325,16 +325,29 @@ impl Canvas {
         let Some(document) = self.documents.get_mut(id) else {
             return window.push_notification((NotificationType::Error, "The profile couldn't be read, so its name can't be changed."), cx);
         };
-        document.set("name", name.into());
-        self.save(id, window, cx);
-        cx.notify();
+        if document.set(|profile| profile["name"] = name.into(), None) {
+            self.save(id, window, cx);
+            cx.notify();
+        }
     }
 
-    /// Its name as it is here, when that may be ahead of the engine's.
-    pub fn name(&self, id: &str) -> Option<&str> {
+    /// Change something of a profile itself. `turn` and `typing` are those of [`Self::edit_item`].
+    pub fn edit_profile(&mut self, id: &str, turn: usize, typing: bool, change: impl FnOnce(&mut Value), window: &mut Window, cx: &mut Context<Self>) {
+        if self.documents.get_mut(id).is_some_and(|document| document.set(change, Some(turn))) {
+            if typing { self.save_soon(id, window, cx) } else { self.save(id, window, cx) }
+            cx.notify();
+        }
+    }
+
+    /// A profile as it is here, when that may be ahead of the engine's.
+    pub fn ahead(&self, id: &str) -> Option<&Value> {
         let document = self.documents.get(id)?;
         let is_open = self.open.as_ref().is_some_and(|open| open.id == id);
-        (is_open || !document.is_saved()).then(|| document.profile()["name"].as_str().unwrap_or_default())
+        (is_open || !document.is_saved()).then(|| document.profile())
+    }
+
+    pub fn name(&self, id: &str) -> Option<&str> {
+        Some(self.ahead(id)?["name"].as_str().unwrap_or_default())
     }
 
     /// Forget the profiles that aren't there any more.
@@ -420,6 +433,16 @@ impl Canvas {
             .children(problem)
             .child(step("undo", "Undo", "undo-2", &Undo, document.is_some_and(Document::can_undo), true, cx))
             .child(step("redo", "Redo", "redo-2", &Redo, document.is_some_and(Document::can_redo), false, cx))
+            .child(
+                Button::new("about")
+                    .ghost()
+                    .small()
+                    .icon(tile::lucide("sliders-horizontal"))
+                    .accessibility_label("Profile settings")
+                    .tooltip("Profile settings")
+                    .selected(self.about)
+                    .on_click(cx.listener(|this, _, window, cx| this.set_about(!this.about, window, cx))),
+            )
     }
 
     /// What hangs on the mouse while a tile is dragged.

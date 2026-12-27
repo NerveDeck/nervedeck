@@ -36,11 +36,11 @@ impl Opened {
         self.fake.borrow().profile("all")["slices"][cell].clone()
     }
 
-    fn saves(&self) -> usize {
+    pub(super) fn saves(&self) -> usize {
         self.fake.borrow().asked.iter().filter(|request| matches!(request, Request::SaveDeckProfile { .. })).count()
     }
 
-    fn pause(&self, cx: &mut TestAppContext) {
+    pub(super) fn pause(&self, cx: &mut TestAppContext) {
         cx.executor().advance_clock(Duration::from_millis(400));
         self.doing(cx, |_, _| ());
     }
@@ -49,7 +49,7 @@ impl Opened {
         self.doing(cx, |window, _| window.find("settings-of").label().unwrap().to_owned())
     }
 
-    fn text(&self, id: &'static str, cx: &mut TestAppContext) -> Option<String> {
+    pub(super) fn text(&self, id: &'static str, cx: &mut TestAppContext) -> Option<String> {
         self.doing(cx, |window, _| window.try_find(id).map(|field| field.value().unwrap_or_default().to_owned()))
     }
 

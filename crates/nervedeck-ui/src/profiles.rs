@@ -9,19 +9,20 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Siza
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::{DeckIndex, ProfileEntry, Request};
+use nervedeck_core::deck;
 use nervedeck_core::profile_types::{self, ProfileType};
 
 use crate::canvas::{profile_name, Canvas, Open};
 use crate::engine::ask;
 use crate::icons::icon;
-use crate::inspector::Inspector;
+use crate::inspector::{DeleteProfile, Inspector};
 
 pub mod edit;
-use edit::{Added, MoveDown, MoveUp, NewProfile, Rename, Renaming};
+use edit::{Added, Delete, MoveDown, MoveUp, NewProfile, Rename, Renaming};
 
 const LIST_W: Pixels = px(220.);
 /// In place of a layout's name, when the plugin that brings the layout is gone.
-const MISSING: &str = "Plugin missing";
+pub const MISSING: &str = "Plugin missing";
 
 pub struct Profiles {
     types: Vec<ProfileType>,
@@ -49,9 +50,16 @@ impl Profiles {
         })
         .detach();
         let canvas = cx.new(|cx| Canvas::new(window, cx));
-        // A name may have been changed or changed back.
-        cx.observe(&canvas, |_, _, cx| cx.notify()).detach();
+        // Its name or its layout may have been changed or changed back.
+        cx.observe_in(&canvas, window, |this, canvas, window, cx| {
+            if canvas.read(cx).layout() != this.entry(cx).map(|open| this.drawn_as(&open).id).as_ref() {
+                this.show(window, cx);
+            }
+            cx.notify();
+        })
+        .detach();
         let inspector = cx.new(|cx| Inspector::new(canvas.clone(), window, cx));
+        cx.subscribe_in(&inspector, window, |this, _, _: &DeleteProfile, window, cx| this.ask_to_delete(&Delete, window, cx)).detach();
         let mut profiles = Self {
             types: Vec::new(),
             list: Vec::new(),
@@ -87,6 +95,7 @@ impl Profiles {
             this.update_in(cx, |this, window, cx| match answers {
                 Ok((types, index)) => {
                     if let Some(types) = types {
+                        this.inspector.update(cx, |inspector, cx| inspector.set_layouts(types.clone(), window, cx));
                         this.types = types;
                     }
                     if number == this.asked {
@@ -139,15 +148,20 @@ impl Profiles {
         cx.notify();
     }
 
-    /// The profiles, with a name that was just changed.
+    /// The profiles, with what was just changed.
     fn live(&self, cx: &App) -> Vec<ProfileEntry> {
-        let mut list = self.list.clone();
-        for profile in &mut list {
-            if let Some(name) = self.canvas.read(cx).name(&profile.id) {
-                profile.name = Some(name.to_owned());
-            }
+        self.list.iter().map(|profile| self.live_one(profile, cx)).collect()
+    }
+
+    fn live_one(&self, profile: &ProfileEntry, cx: &App) -> ProfileEntry {
+        let Some(ahead) = self.canvas.read(cx).ahead(&profile.id) else { return profile.clone() };
+        ProfileEntry {
+            name: ahead["name"].as_str().map(str::to_owned),
+            icon: ahead["icon"].as_str().map(str::to_owned),
+            layout: deck::profile_type(ahead).to_owned(),
+            tags: deck::clean_tags(&ahead["tags"]),
+            ..profile.clone()
         }
-        list
     }
 
     /// The list as it is on the screen now, of [`Self::live`].
@@ -169,23 +183,32 @@ impl Profiles {
     }
 
     /// The open profile.
-    fn entry(&self) -> Option<&ProfileEntry> {
-        self.list.iter().find(|p| Some(&p.id) == self.open.as_ref())
+    fn entry(&self, cx: &App) -> Option<ProfileEntry> {
+        Some(self.live_one(self.list.iter().find(|p| Some(&p.id) == self.open.as_ref())?, cx))
+    }
+
+    /// Its layout, or the plain grid when the plugin that brings the layout is gone.
+    fn drawn_as(&self, profile: &ProfileEntry) -> ProfileType {
+        self.types.iter().find(|t| t.id == profile.layout).cloned().or_else(|| profile_types::get(profile_types::GRID_TYPE)).expect("the grid type exists")
     }
 
     /// Have the canvas show the open profile.
     fn show(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let open = self.entry().map(|profile| Open {
+        let open = self.entry(cx).map(|profile| Open {
             id: profile.id.clone(),
-            name: name_of(profile),
-            layout_name: SharedString::from(layout_of(&self.types, profile).to_owned()),
-            layout: self.types.iter().find(|t| t.id == profile.layout).cloned().or_else(|| profile_types::get(profile_types::GRID_TYPE)).expect("the grid type exists"),
+            name: name_of(&profile),
+            layout_name: SharedString::from(layout_of(&self.types, &profile).to_owned()),
+            layout: self.drawn_as(&profile),
         });
         self.canvas.update(cx, |canvas, cx| canvas.show(open, window, cx));
     }
 
     pub fn canvas(&self) -> &Entity<Canvas> {
         &self.canvas
+    }
+
+    pub fn inspector(&self) -> &Entity<Inspector> {
+        &self.inspector
     }
 
     /// The arrow keys, Home and End go through the profiles that are listed.
@@ -294,6 +317,7 @@ impl Profiles {
                     .on_action(cx.listener(Self::copy))
                     .on_action(cx.listener(|this, _: &MoveUp, window, cx| this.move_by(-1, window, cx)))
                     .on_action(cx.listener(|this, _: &MoveDown, window, cx| this.move_by(1, window, cx)))
+                    .on_action(cx.listener(Self::settings))
                     .on_action(cx.listener(Self::share))
                     .on_action(cx.listener(Self::ask_to_delete))
                     .flex_1()

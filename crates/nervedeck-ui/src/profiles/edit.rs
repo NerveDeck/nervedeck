@@ -19,7 +19,7 @@ use crate::canvas::edit::shortcut;
 use crate::engine::ask;
 use crate::{files, tile};
 
-actions!(profiles, [NewProfile, Rename, Copy, MoveUp, MoveDown, Share, Delete]);
+actions!(profiles, [NewProfile, Rename, Copy, MoveUp, MoveDown, Settings, Share, Delete]);
 
 /// The list's keys are its own while it has the keyboard, and not a text field in it.
 pub const KEYS: &str = "Profiles";
@@ -57,7 +57,7 @@ impl Profiles {
 
     /// Add an empty profile, with the open one's layout unless another is asked for.
     pub fn new_profile(&mut self, layout: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let same = || self.entry().map(|open| open.layout.clone()).filter(|layout| self.types.iter().any(|t| t.id == *layout));
+        let same = || self.entry(cx).map(|open| open.layout).filter(|layout| self.types.iter().any(|t| t.id == *layout));
         let layout = layout.or_else(same).unwrap_or_else(|| profile_types::GRID_TYPE.to_owned());
         let added = ask::<String>(Request::NewDeckProfile { layout }, cx);
         Self::add(async move { Ok(Some(Added { id: added.await?, rename: true })) }, window, cx);
@@ -134,6 +134,11 @@ impl Profiles {
         }
     }
 
+    /// Show the open profile's own settings.
+    pub(super) fn settings(&mut self, _: &Settings, window: &mut Window, cx: &mut Context<Self>) {
+        self.canvas.update(cx, |canvas, cx| canvas.set_about(true, window, cx));
+    }
+
     /// Have the open profile's name typed.
     pub(super) fn rename(&mut self, _: &Rename, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, name)) = self.live(cx).into_iter().find(|p| Some(&p.id) == self.open.as_ref()).map(|p| (p.id, p.name)) else { return };
@@ -201,9 +206,8 @@ impl Profiles {
     }
 
     pub(super) fn ask_to_delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(profile) = self.entry().filter(|_| self.list.len() > 1) else { return };
-        let name = self.canvas.read(cx).name(&profile.id).map_or_else(|| name_of(profile), crate::canvas::profile_name);
-        let (this, id) = (cx.weak_entity(), profile.id.clone());
+        let Some(profile) = self.entry(cx).filter(|_| self.list.len() > 1) else { return };
+        let (this, name, id) = (cx.weak_entity(), name_of(&profile), profile.id);
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (this, id) = (this.clone(), id.clone());
             alert
@@ -250,6 +254,7 @@ impl Profiles {
     pub(super) fn menu(&self, menu: PopupMenu, cx: &App) -> PopupMenu {
         let entry = |name: &'static str, icon, action: Box<dyn Action>| PopupMenuItem::new(name).icon(tile::lucide(icon)).action(action);
         menu.action_context(self.keys.clone())
+            .item(entry("Settings", "sliders-horizontal", Box::new(Settings)))
             .item(entry("Rename", "pencil", Box::new(Rename)))
             .item(entry("Duplicate", "copy-plus", Box::new(Copy)))
             .separator()

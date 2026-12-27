@@ -1,14 +1,12 @@
 //! Fields for settings that are kept elsewhere: whoever shows them says what each one's value is, and hears what
 //! the user makes of it. Only what is being typed is kept here.
 
-use std::rc::Rc;
+mod names;
 
-use futures::future::Shared;
-use futures::FutureExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::list::{ListDelegate, ListEvent, ListItem, ListState};
+use gpui_kit::component::list::{ListEvent, ListState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::searchable_list::{SearchableGroup, SearchableListDelegate, SearchableListItem, SearchableVec};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
@@ -18,11 +16,11 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, IndexPath, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use nervedeck_api::Request;
+use nervedeck_core::deck;
 use serde_json::{json, Value};
 
+use self::names::Names;
 use crate::combo::{caps, combo};
-use crate::engine::ask;
 use crate::icons::icon;
 use crate::picker;
 use crate::tile::lucide;
@@ -48,8 +46,19 @@ pub struct Row {
     pub label: SharedString,
     pub control: Control,
     pub value: Value,
+    /// What there is to know about it, under it.
+    pub hint: SharedString,
     /// It needs only half of the width: two of those stand side by side.
     pub half: bool,
+}
+
+pub fn row(key: impl Into<String>, label: impl Into<SharedString>, control: Control, value: Value) -> Row {
+    Row { key: key.into(), label: label.into(), control, value, hint: SharedString::default(), half: false }
+}
+
+/// Plain text. `placeholder`: what it says while there is none.
+pub fn line(placeholder: impl Into<SharedString>) -> Control {
+    Control::Text { placeholder: placeholder.into(), tokens: false }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,8 +70,8 @@ pub enum Control {
     Number,
     /// One of many, in groups with a name. `instead`: what it says when the value is none of them.
     Choice { groups: Vec<(SharedString, Vec<Choice>)>, instead: SharedString },
-    /// One of a few, and what the one that is chosen means.
-    Segments { choices: Vec<Choice>, hint: SharedString },
+    /// One of a few.
+    Segments { choices: Vec<Choice> },
     Switch,
     /// A key combination: `ctrl shift s`.
     Shortcut,
@@ -70,6 +79,8 @@ pub enum Control {
     Icon,
     /// An installed app, as the engine lists it, or `{ label, value }` with what was typed.
     App { placeholder: SharedString },
+    /// A list of words. `others`: those that can be added without typing them.
+    Tags { others: Vec<String> },
     /// Only to read.
     Note,
 }
@@ -159,7 +170,8 @@ enum State {
     Text(Entity<InputState>),
     Lines(Entity<TextareaState>),
     Choice(Entity<SelectState<Groups>>),
-    App(Entity<InputState>, Entity<ListState<Apps>>),
+    App(Entity<InputState>, Entity<ListState<Names>>),
+    Tags(Entity<InputState>, Entity<ListState<Names>>),
 }
 
 struct Recording {
@@ -221,19 +233,29 @@ impl Form {
                 if matches!(row.control, Control::Text { .. }) {
                     (State::Text(input), heard)
                 } else {
-                    let apps = Apps { input: input.clone(), all: None, found: Vec::new(), at: None };
-                    let list = cx.new(|cx| ListState::new(apps, window, cx));
-                    // Before anything is typed, so that a name is known as the app's.
-                    list.update(cx, |_, cx| Apps::look(String::new(), cx).detach());
+                    let list = Names::apps(input.clone(), window, cx);
                     let key = row.key.clone();
                     heard.push(cx.subscribe(&list, move |this, list, event: &ListEvent, cx| {
                         if let ListEvent::Confirm(at) = event {
-                            let app = list.read(cx).delegate().app(at.row).cloned();
+                            let app = list.read(cx).delegate().row(at.row).cloned();
                             app.into_iter().for_each(|app| this.set(&key, app, false, cx));
                         }
                     }));
                     (State::App(input, list), heard)
                 }
+            }
+            Control::Tags { others } => {
+                let input = cx.new(|cx| InputState::new(window, cx).placeholder("Add a tag"));
+                let list = Names::of(others, input.clone(), window, cx);
+                let key = row.key.clone();
+                let chosen = cx.subscribe(&list, move |this, list, event: &ListEvent, cx| {
+                    if let ListEvent::Confirm(at) = event {
+                        let tag = list.read(cx).delegate().row(at.row).and_then(|tag| tag["label"].as_str()).map(str::to_owned);
+                        tag.iter().for_each(|tag| this.add_tag(&key, tag, cx));
+                    }
+                });
+                let heard = cx.subscribe_in(&input, window, move |this, _, event, window, cx| hear(this, event, window, cx));
+                (State::Tags(input, list), vec![heard, chosen])
             }
             Control::Number => {
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(text_of(&row)));
@@ -275,6 +297,14 @@ impl Form {
 
     fn typed(&mut self, key: &str, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(field) = self.fields.iter().find(|field| field.row.key == key) else { return };
+        if let State::Tags(input, _) = &field.state {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                let (input, tag) = (input.clone(), input.read(cx).value());
+                input.update(cx, |input, cx| input.set_value("", window, cx));
+                self.add_tag(key, &tag, cx);
+            }
+            return;
+        }
         match event {
             InputEvent::Change => {
                 let text = field.state.text(cx);
@@ -298,6 +328,21 @@ impl Form {
             }
             InputEvent::Focus => {}
         }
+    }
+
+    /// One that others have already is spelled like theirs.
+    fn add_tag(&mut self, key: &str, tag: &str, cx: &mut Context<Self>) {
+        let Some(Row { value, control: Control::Tags { others }, .. }) = self.fields.iter().map(|field| &field.row).find(|row| row.key == key) else { return };
+        let mut tags = deck::clean_tags(value);
+        tags.extend(deck::clean_tags(&json!([tag])).into_iter().map(|tag| others.iter().find(|other| other.to_lowercase() == tag.to_lowercase()).cloned().unwrap_or(tag)));
+        self.set(key, json!(deck::clean_tags(&json!(tags))), false, cx);
+    }
+
+    fn remove_tag(&mut self, key: &str, tag: &str, cx: &mut Context<Self>) {
+        let Some(field) = self.fields.iter().find(|field| field.row.key == key) else { return };
+        let mut tags = deck::clean_tags(&field.row.value);
+        tags.retain(|other| other != tag);
+        self.set(key, json!(tags), false, cx);
     }
 
     /// Put `token` where the cursor is in a text.
@@ -361,9 +406,10 @@ impl Form {
     }
 
     fn row(&self, field: &Field, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Row { key, label, value, .. } = &field.row;
+        let Row { key, label, value, hint, .. } = &field.row;
         let id = ElementId::from(SharedString::from(key));
         let muted = cx.theme().muted_foreground;
+        let hint = (!hint.is_empty()).then(|| div().text_xs().text_color(muted).child(hint.clone()));
         let control = match (&field.row.control, &field.state) {
             (Control::Text { .. } | Control::Number, State::Text(input)) => Input::new(input).id(id).aria_label(label.clone()).into_any_element(),
             (Control::Lines { .. }, State::Lines(lines)) => Textarea::new(lines).aria_label(label.clone()).into_any_element(),
@@ -373,20 +419,25 @@ impl Form {
                 let empty = move |_: &mut Window, _: &App| div().px_3().py_2().text_sm().text_color(muted).child(nothing);
                 Select::new(select).id(id).accessibility_label(label.clone()).placeholder(instead.clone()).search_placeholder("Search").empty(empty).into_any_element()
             }
-            (Control::Segments { choices, hint }, _) => {
+            (Control::Segments { choices }, _) => {
                 let (of, values) = (key.clone(), choices.iter().map(|choice| choice.value.clone()).collect::<Vec<_>>());
                 let choose = cx.listener(move |this, at: &usize, _, cx| this.set(&of, json!(values[*at]), false, cx));
                 let tabs = TabBar::new(id).segmented().small().children(choices.iter().map(|choice| Tab::new().label(choice.label.clone())));
                 let tabs = tabs.when_some(choices.iter().position(|choice| *value == *choice.value), TabBar::selected_index);
-                let hint = div().text_xs().text_color(muted).child(hint.clone());
-                v_flex().gap_2().child(tabs.on_click(choose)).child(hint).into_any_element()
+                tabs.on_click(choose).into_any_element()
             }
             (Control::Switch, _) => {
                 let of = key.clone();
                 let switch = Switch::new(id).label(label.clone()).checked(*value == true);
                 let switch = switch.on_change(cx.listener(move |this, on: &bool, _, cx| this.set(&of, json!(on), false, cx)));
                 // It has its name next to it.
-                return h_flex().child(switch).into_any_element();
+                return v_flex().w_full().gap_1().child(h_flex().child(switch)).children(hint).into_any_element();
+            }
+            (Control::Tags { .. }, State::Tags(input, list)) => {
+                let tags = deck::clean_tags(value);
+                let chips = tags.iter().enumerate().map(|(n, tag)| self.chip(key, n, tag, cx)).collect::<Vec<_>>();
+                let more = Input::new(input).id(id).aria_label(label.clone()).list(list);
+                v_flex().gap_2().when(!chips.is_empty(), |tags| tags.child(h_flex().flex_wrap().gap_1().children(chips))).child(more).into_any_element()
             }
             (Control::Shortcut, _) => self.shortcut(&field.row, id, window, cx),
             (Control::Icon, _) => {
@@ -404,7 +455,16 @@ impl Form {
         };
         let tokens = matches!(field.row.control, Control::Text { tokens: true, .. } | Control::Lines { tokens: true, .. });
         let name = h_flex().h_6().justify_between().text_sm().text_color(muted).child(label.clone()).when(tokens, |name| name.child(insert(key, cx)));
-        v_flex().w_full().gap_1().child(name).child(control).into_any_element()
+        v_flex().w_full().gap_1().child(name).child(control).children(hint).into_any_element()
+    }
+
+    /// A tag, and the way to take it off.
+    fn chip(&self, key: &str, n: usize, tag: &str, cx: &mut Context<Self>) -> impl IntoElement {
+        let (theme, of, name) = (cx.theme(), key.to_owned(), tag.to_owned());
+        let remove = Button::new(SharedString::from(format!("{key}.{n}"))).ghost().xsmall().icon(lucide("x")).accessibility_label(format!("Remove tag {tag}")).tooltip("Remove tag");
+        let remove = remove.on_click(cx.listener(move |this, _, _, cx| this.remove_tag(&of, &name, cx)));
+        let chip = h_flex().max_w_full().h_7().pl_2().pr_0p5().gap_1().rounded(theme.radius).bg(theme.secondary).text_color(theme.secondary_foreground).text_sm();
+        chip.child(div().min_w_0().truncate().child(tag.to_owned())).child(remove)
     }
 
     fn shortcut(&self, row: &Row, id: ElementId, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -447,6 +507,11 @@ impl Field {
                     select.set_selected_value(&text_of(&self.row), window, cx);
                 });
             }
+        } else if let (State::Tags(_, list), Control::Tags { others }) = (&self.state, &self.row.control) {
+            // What is being typed is the next one.
+            if self.row.control != before.control {
+                list.update(cx, |list, _| list.delegate_mut().set(others));
+            }
         } else if changed {
             self.state.set_text(text_of(&self.row), window, cx);
         }
@@ -459,7 +524,7 @@ impl Field {
             match &self.state {
                 State::Text(input) | State::App(input, _) => input.update(cx, |input, cx| input.set_placeholder(placeholder, window, cx)),
                 State::Lines(lines) => lines.update(cx, |lines, cx| lines.set_placeholder(placeholder, window, cx)),
-                State::Nothing | State::Choice(_) => {}
+                State::Nothing | State::Choice(_) | State::Tags(..) => {}
             }
         }
     }
@@ -470,7 +535,7 @@ impl State {
         match self {
             Self::Text(input) | Self::App(input, _) => input.read(cx).value().to_string(),
             Self::Lines(lines) => lines.read(cx).value().to_string(),
-            Self::Nothing | Self::Choice(_) => String::new(),
+            Self::Nothing | Self::Choice(_) | Self::Tags(..) => String::new(),
         }
     }
 
@@ -482,7 +547,7 @@ impl State {
         match self {
             Self::Text(input) | Self::App(input, _) => input.update(cx, |input, cx| input.set_value(text, window, cx)),
             Self::Lines(lines) => lines.update(cx, |lines, cx| lines.set_value(text, window, cx)),
-            Self::Nothing | Self::Choice(_) => {}
+            Self::Nothing | Self::Choice(_) | Self::Tags(..) => {}
         }
     }
 }
@@ -542,115 +607,4 @@ fn number(text: &str) -> Option<Value> {
 /// What an app in a profile is started by.
 pub fn started_by(app: &Value) -> &str {
     app.as_str().or_else(|| app["value"].as_str()).unwrap_or_default()
-}
-
-/// The apps that are installed, as the engine lists them: `{ label, value, … }`.
-pub type Installed = Rc<Vec<Value>>;
-
-type Looking = Shared<Task<Result<Installed, String>>>;
-
-#[derive(Default)]
-struct Found(Option<Looking>);
-
-impl Global for Found {}
-
-/// Looked for once, unless that failed.
-pub fn installed(cx: &mut App) -> Looking {
-    if let Some(found) = &cx.default_global::<Found>().0 {
-        return found.clone();
-    }
-    let answer = ask::<String>(Request::ListInstalledApps {}, cx);
-    let looking = cx.spawn(async move |cx| {
-        let apps = answer.await.and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()));
-        if apps.is_err() {
-            cx.update(|cx| cx.default_global::<Found>().0 = None);
-        }
-        apps.map(Rc::new)
-    });
-    let looking = looking.shared();
-    cx.default_global::<Found>().0 = Some(looking.clone());
-    looking
-}
-
-/// The apps under the field one is typed in.
-struct Apps {
-    input: Entity<InputState>,
-    /// None until they are here.
-    all: Option<Installed>,
-    /// Those with what is typed in their name.
-    found: Vec<usize>,
-    at: Option<IndexPath>,
-}
-
-impl Apps {
-    fn app(&self, row: usize) -> Option<&Value> {
-        self.all.as_ref()?.get(*self.found.get(row)?)
-    }
-
-    fn named(&self, name: &str) -> Option<&Value> {
-        self.all.as_ref()?.iter().find(|app| app["label"] == name)
-    }
-
-    /// Get to know them, and find those with `query` in their name.
-    fn look(query: String, cx: &mut Context<ListState<Self>>) -> Task<()> {
-        let apps = installed(cx);
-        cx.spawn(async move |this, cx| {
-            let apps = apps.await;
-            drop(this.update(cx, |list, cx| {
-                let this = list.delegate_mut();
-                this.all = Some(apps.inspect_err(|e| log::warn!("The installed apps aren't known: {e}")).unwrap_or_default());
-                this.find(&query);
-                cx.notify();
-            }));
-        })
-    }
-
-    fn find(&mut self, text: &str) {
-        let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
-        let has = |app: &Value| {
-            let name = app["label"].as_str().unwrap_or_default().to_lowercase();
-            words.iter().all(|word| name.contains(word))
-        };
-        self.found = self.all.iter().flat_map(|all| all.iter().enumerate()).filter(|(_, app)| has(app)).map(|(n, _)| n).collect();
-    }
-}
-
-impl ListDelegate for Apps {
-    type Item = ListItem;
-
-    fn perform_search(&mut self, query: &str, _: &mut Window, cx: &mut Context<ListState<Self>>) -> Task<()> {
-        if self.all.is_none() {
-            return Self::look(query.to_owned(), cx);
-        }
-        self.find(query);
-        Task::ready(())
-    }
-
-    fn items_count(&self, _: usize, _: &App) -> usize {
-        self.found.len()
-    }
-
-    fn render_item(&mut self, at: IndexPath, _: &mut Window, _: &mut Context<ListState<Self>>) -> Option<ListItem> {
-        let name = text(self.app(at.row)?, "label");
-        Some(ListItem::new(at.row).text_sm().child(div().truncate().child(name)))
-    }
-
-    fn item_accessibility_label(&self, at: IndexPath, _: &App) -> Option<SharedString> {
-        Some(text(self.app(at.row)?, "label"))
-    }
-
-    fn set_selected_index(&mut self, at: Option<IndexPath>, _: &mut Window, _: &mut Context<ListState<Self>>) {
-        self.at = at;
-    }
-
-    /// Only the text here: the form hears which app it is from the list.
-    fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
-        if let Some(name) = self.at.and_then(|at| Some(text(self.app(at.row)?, "label"))) {
-            self.input.update(cx, |input, cx| input.set_value(name, window, cx));
-        }
-    }
-}
-
-fn text(app: &Value, field: &str) -> SharedString {
-    app[field].as_str().unwrap_or_default().to_owned().into()
 }

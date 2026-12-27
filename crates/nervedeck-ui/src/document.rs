@@ -7,13 +7,15 @@ use serde_json::Value;
 use crate::cells::{self, Change, Inside};
 
 const MOST_STEPS: usize = 100;
+/// What a profile has besides its cells: what [`Document::set`] may change.
+const FIELDS: [&str; 8] = ["name", "icon", "type", "tags", "show_labels", "keybind", "auto_open", "assistant"];
 
 /// An edit that can be undone, or done again.
 enum Step {
     /// `was` and `is`: the cells that were selected before and after it.
     Cells { path: Vec<Inside>, change: Change, was: usize, is: usize },
-    /// Something of the profile itself, like its name.
-    Field(&'static str, Value),
+    /// Some of [`FIELDS`], as they were or will be.
+    Fields(Vec<(&'static str, Value)>),
 }
 
 /// Where a step leads to: a place and the cell that is selected there. None when it is about no place.
@@ -69,11 +71,22 @@ impl Document {
         self.did(Step::Cells { path: path.to_vec(), change, was, is });
     }
 
-    /// Set something of the profile itself.
-    pub fn set(&mut self, field: &'static str, value: Value) {
-        let was = std::mem::replace(&mut self.profile[field], value);
-        (self.unsent, self.turn) = (true, None);
-        self.did(Step::Field(field, was));
+    /// Change something of the profile itself, in a `turn` like [`Document::edit`]. False when it stays as it is.
+    pub fn set(&mut self, change: impl FnOnce(&mut Value), turn: Option<usize>) -> bool {
+        let was = FIELDS.map(|field| (field, self.profile[field].clone()));
+        change(&mut self.profile);
+        // What goes with it, like the titles with the layout, is part of the step.
+        deck::tidy(&mut self.profile);
+        let was: Vec<_> = was.into_iter().filter(|(field, was)| self.profile[*field] != *was).collect();
+        if was.is_empty() {
+            return false;
+        }
+        self.unsent = true;
+        if turn.is_none() || turn != self.turn {
+            self.turn = turn;
+            self.did(Step::Fields(was));
+        }
+        true
     }
 
     fn did(&mut self, step: Step) {
@@ -109,7 +122,7 @@ impl Document {
                 let change = cells::apply(&mut self.profile, &path, change)?;
                 Step::Cells { path, change, was, is }
             }
-            Step::Field(field, value) => Step::Field(field, std::mem::replace(&mut self.profile[field], value)),
+            Step::Fields(fields) => Step::Fields(fields.into_iter().map(|(field, value)| (field, std::mem::replace(&mut self.profile[field], value))).collect()),
         })
     }
 
@@ -237,8 +250,11 @@ mod tests {
     fn a_new_name_is_one_of_the_steps() {
         let mut document = document();
         swap(&mut document);
-        document.set("name", json!("Second"));
-        document.set("name", json!("Third"));
+        let name = |document: &mut Document, name: &str, turn| document.set(|profile| profile["name"] = json!(name), turn);
+        name(&mut document, "Second", None);
+        for typed in ["T", "Third", "Third"] {
+            name(&mut document, typed, Some(1));
+        }
         swap(&mut document);
         document.undo();
         assert_eq!((document.undo(), &document.profile()["name"]), (Some(None), &json!("Second")), "it leads nowhere else");
@@ -246,6 +262,20 @@ mod tests {
         assert_eq!(ids(&document), ["b", "a"]);
         document.redo();
         assert_eq!((document.redo(), &document.profile()["name"]), (Some(None), &json!("Third")));
+    }
+
+    #[test]
+    fn what_goes_with_a_layout_is_undone_with_it() {
+        let mut document = document();
+        assert!(!document.set(|profile| profile["tags"] = json!([" "]), None) && document.is_saved(), "that is no tag");
+        assert!(document.set(|profile| profile["type"] = json!("radial"), None));
+        let has = |document: &Document| ["type", "show_labels"].map(|field| document.profile()[field].clone());
+        assert_eq!(has(&document), [json!("radial"), json!(true)]);
+        let (n, profile) = document.send();
+        document.answer(n, Ok(()));
+        document.refresh(profile, document.sent());
+        document.undo();
+        assert_eq!(has(&document), [json!("grid"), Value::Null]);
     }
 
     #[test]
