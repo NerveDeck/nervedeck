@@ -439,10 +439,11 @@ impl Plugins {
         let back = Button::new("back").ghost().small().icon(lucide("arrow-left")).accessibility_label("Back").tooltip("Back").on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx)));
         let get = (plugin.installed.is_none() || plugin.update().is_some()).then(|| self.get_button(plugin, "get".into(), true, cx));
         let bar = parts::bar(cx).children(self.is_from_store.then_some(back)).child(title).children(plugin.installed.is_some().then(|| self.run(plugin, cx))).children(get);
-        let about = v_flex().flex_1().min_w_0().gap_1().child(div().text_lg().font_semibold().truncate().child(plugin.name().to_owned())).child(div().text_sm().text_color(muted).line_clamp(3).child(plugin.summary().to_owned()));
-        let head = h_flex().flex_shrink_0().p_6().pb_4().gap_4().items_start().child(picture(plugin, px(56.), cx)).child(about);
+        let about = div().flex_1().min_w_0().text_sm().text_color(muted).line_clamp(3).child(plugin.summary().to_owned());
+        let head = h_flex().flex_shrink_0().p_6().pb_4().gap_4().child(picture(plugin, px(56.), cx)).child(about);
         let parts = self.parts(plugin);
         let at = parts.iter().position(|(part, _)| *part == self.part).unwrap_or_default();
+        let several = parts.len() > 1;
         let tabs = TabBar::new("parts").segmented().small().selected_index(at).children(parts.iter().map(|(_, name)| Tab::new().label(*name)));
         let tabs = tabs.on_click(cx.listener(move |this, at: &usize, window, cx| this.turn(parts[*at].0, window, cx)));
         let what = match self.part {
@@ -468,7 +469,7 @@ impl Plugins {
             .h_full()
             .child(bar)
             .child(head)
-            .child(h_flex().flex_shrink_0().px_6().pb_4().justify_between().child(tabs).children(copy))
+            .child(h_flex().flex_shrink_0().px_6().pb_4().justify_between().children(several.then_some(tabs)).children(copy))
             .child(div().relative().flex_1().min_h_0().child(page).vertical_scrollbar(&self.page))
     }
 

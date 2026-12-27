@@ -16,7 +16,7 @@ use crate::parts;
 use crate::tile::lucide;
 
 /// How tall a row of cards is with the space below it, and how wide a card is at least.
-const ROW: Pixels = px(132.);
+const ROW: Pixels = px(140.);
 const CARD: Pixels = px(300.);
 
 /// A page of the store.
@@ -199,8 +199,9 @@ impl Plugins {
                     crate::icons::try_again(cx);
                     this.look_up(window, cx);
                 }));
-                let why = quiet(format!("What plugins there are can't be read: {e}").into());
-                v_flex().items_start().gap_4().child(why.id("store-failed").role(Role::Alert).aria_label("What plugins there are can't be read").test_support()).child(retry)
+                let what = "The plugin registry can't be read. What is installed goes on working.";
+                let what = div().id("store-failed").role(Role::Alert).aria_label(what).text_sm().child(what).test_support();
+                v_flex().items_start().gap_2().child(what).child(quiet(e.clone().into()).text_xs()).child(retry.mt_2())
             }
             Offers::Here(_) if !self.found.is_empty() => return self.cards(window, cx).into_any_element(),
             Offers::Here(_) if self.store == Store::Updates && self.updates.is_empty() => quiet("All plugins are up to date.".into()),
@@ -218,10 +219,10 @@ impl Plugins {
             let row = |row: usize| {
                 let cards = (row * across..(row + 1) * across).map(|n| match this.found.get(n).and_then(|id| this.find(id)) {
                     Some(plugin) => this.card(&plugin, focused && this.on == n, cx).into_any_element(),
-                    // As wide as those above.
-                    None => div().flex_1().into_any_element(),
+                    // As wide as those above, which their padding and border are part of.
+                    None => div().flex_1().p_3().border_1().border_color(transparent_black()).into_any_element(),
                 });
-                h_flex().h(ROW).px_6().pb_3().gap_3().items_stretch().children(cards.collect::<Vec<_>>())
+                h_flex().w_full().h(ROW).px_6().pb_3().gap_3().items_stretch().children(cards.collect::<Vec<_>>())
             };
             shown.map(row).collect::<Vec<_>>()
         });

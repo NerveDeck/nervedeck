@@ -133,6 +133,10 @@ fn the_store_shows_what_can_be_installed(cx: &mut TestAppContext) {
     let open = store(cx, Fake::default());
     let all = ["OBS Studio, update available", "Music", "Mixer"];
     assert_eq!(open.cards(cx), all, "what the registry recommends first, and nothing for another system");
+    open.doing(cx, |window, _| {
+        let widths = ["obs", "music", "mixer"].map(|id| window.find(SharedString::from(format!("card-{id}"))).bounds().size.width);
+        assert!(widths.iter().all(|width| (*width - widths[0]).abs() < gpui_kit::px(1.) && *width > gpui_kit::px(290.)), "{widths:?}");
+    });
     open.click("search-plugins", cx);
     open.type_in("ada", cx);
     assert_eq!(open.cards(cx), ["Mixer"]);

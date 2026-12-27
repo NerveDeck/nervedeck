@@ -172,14 +172,14 @@ pub fn stop_plugin_process(id: String, app: Host) -> Result<(), String> {
 const MAX_BUNDLE_BYTES: usize = 200 << 20;
 
 pub(crate) async fn http_get(url: &str, limit: usize) -> Result<Vec<u8>, String> {
-    let resp = crate::http().get(url).timeout(std::time::Duration::from_secs(120)).send().await.map_err(|e| format!("{url}: {e}"))?;
+    let resp = crate::http().get(url).timeout(std::time::Duration::from_secs(120)).send().await.map_err(|e| format!("{url}: {}", e.without_url()))?;
     if !resp.status().is_success() {
         return Err(format!("{url}: HTTP {}", resp.status()));
     }
     if resp.content_length().is_some_and(|n| n > limit as u64) {
         return Err(format!("{url}: response is larger than {} MB", limit >> 20));
     }
-    let bytes = resp.bytes().await.map_err(|e| format!("{url}: {e}"))?;
+    let bytes = resp.bytes().await.map_err(|e| format!("{url}: {}", e.without_url()))?;
     if bytes.len() > limit {
         return Err(format!("{url}: response is larger than {} MB", limit >> 20));
     }

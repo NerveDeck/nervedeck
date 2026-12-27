@@ -9,6 +9,7 @@ import { about, about_light, about_rules, about_shortcut, about_shortcut_light }
 import { add } from "./add.mjs";
 import { canvas } from "./canvas.mjs";
 import { devices, devices_light, devices_pair } from "./devices.mjs";
+import { plugins, plugins_light } from "./plugins.mjs";
 import { picker, picker_add, picker_packs } from "./picker.mjs";
 import { inspector } from "./inspector.mjs";
 import { list } from "./list.mjs";
@@ -54,6 +55,7 @@ export const scenarios = {
   about, about_light, about_rules, about_shortcut, about_shortcut_light,
   add,
   devices, devices_light, devices_pair,
+  plugins, plugins_light,
   picker, picker_add, picker_packs,
 
   /// A new user installs the menu: there is a ring to start with, and choosing runs.
