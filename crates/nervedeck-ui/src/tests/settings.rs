@@ -160,6 +160,63 @@ fn an_update_is_installed(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn automation_is_there_for_who_wants_it(cx: &mut TestAppContext) {
+    let open = opened(cx, json!({}), Fake::default());
+    assert!(!open.shows("section-automation", cx));
+    open.click("developer_mode", cx);
+    open.click("section-automation", cx);
+    assert_eq!((open.is_on("control-api", cx), open.doing(cx, |window, _| window.find("copy-config").disabled())), (false, Some(true)));
+    open.changes();
+    open.click("control-api", cx);
+    assert_eq!(open.changes(), [Request::ChangeSettings { changes: json!({ "controlApi": { "enabled": true } }) }]);
+    open.click("copy-claude-code", cx);
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("claude mcp add nervedeck"));
+
+    // What is on can be switched off, and doesn't vanish by that.
+    let only = json!({ "controlApi": { "enabled": true } });
+    open.fake.borrow_mut().settings = only.clone();
+    open.hear(Event::SettingsChanged(only), cx);
+    open.click("control-api", cx);
+    assert!(!open.is_on("control-api", cx));
+    open.click("section-general", cx);
+    assert!(!open.shows("section-automation", cx));
+}
+
+#[gpui_kit::test]
+fn there_is_something_to_read(cx: &mut TestAppContext) {
+    let open = opened(cx, json!({}), Fake::default());
+    open.click("section-about", cx);
+    let heading = |cx: &mut TestAppContext| open.label_of("open-section", cx).unwrap();
+    open.click("privacy", cx);
+    assert_eq!(heading(cx), "Privacy");
+    open.click("back", cx);
+    assert_eq!(heading(cx), "About");
+    open.click("notices", cx);
+    open.click("section-about", cx);
+    assert_eq!(heading(cx), "About", "the list leads out of it too");
+
+    open.click("copy-diagnostics", cx);
+    let copied = cx.read_from_clipboard().and_then(|item| item.text()).unwrap();
+    assert!(copied.starts_with("NerveDeck 0.6.0\nSome Linux\nPlugins: Lights\n") && copied.ends_with("the end"), "{copied}");
+    open.click("problems", cx);
+    let asked = open.fake.borrow().asked.last().cloned();
+    assert_eq!(asked, Some(Request::OpenExternal { url: "https://github.com/NerveDeck/nervedeck/issues".into() }));
+}
+
+#[gpui_kit::test]
+fn the_sections_are_reached_with_the_keyboard(cx: &mut TestAppContext) {
+    let open = opened(cx, json!({ "developer_mode": true }), Fake::default());
+    let heading = |cx: &mut TestAppContext| open.label_of("open-section", cx).unwrap();
+    open.click("section-general", cx);
+    open.press("end", cx);
+    assert_eq!(heading(cx), "About");
+    open.press("up up", cx);
+    assert_eq!(heading(cx), "Automation");
+    open.press("home", cx);
+    assert_eq!(heading(cx), "General");
+}
+
+#[gpui_kit::test]
 fn the_look_is_chosen(cx: &mut TestAppContext) {
     let open = opened(cx, json!({ "appearance": "light" }), Fake::default());
     let mode = |cx: &mut TestAppContext| cx.update(|cx| cx.theme().mode);

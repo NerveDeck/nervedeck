@@ -267,7 +267,7 @@ impl Render for Frame {
         }
         let tabs = tabs.on_click(cx.listener(|frame, tab: &usize, window, cx| frame.go(TABS[*tab].0, window, cx)));
         let new = self.settings.read(cx).update(cx).map(|version| format!("Settings, NerveDeck {version} is available"));
-        let dot = new.as_ref().map(|_| parts::dot(cx).absolute().top_0().right_0());
+        let dot = new.as_ref().map(|_| parts::dot(cx).absolute().top_0p5().right_0p5());
         let says = new.map_or(SharedString::from("Settings"), SharedString::from);
         let settings = Button::new("settings")
             .ghost()

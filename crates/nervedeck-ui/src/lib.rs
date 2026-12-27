@@ -27,6 +27,7 @@ mod form;
 mod frame;
 mod icons;
 mod inspector;
+mod legal;
 mod parts;
 mod picker;
 mod pictures;

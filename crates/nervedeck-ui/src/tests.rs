@@ -324,6 +324,9 @@ impl Fake {
             }
             Request::GetSettings {} => json!(self.settings.to_string()),
             Request::GetAutostart {} => json!(self.starts),
+            Request::GetMcpSetup {} => json!({ "command": "nervedeck-app", "running": true, "config": "{ \"mcpServers\": {} }", "claude_code": "claude mcp add nervedeck" }),
+            Request::GetDiagnostics {} => json!({ "version": "0.6.0", "os": "Some Linux", "log_tail": "the end" }),
+            Request::OpenExternal { .. } => Value::Null,
             Request::GetUpdateStatus {} => self.updates.clone(),
             Request::CheckForUpdate {} | Request::ApplyUpdate {} => self.applied.clone().unwrap()?,
             Request::GetInputPermissions {} => self.permits.clone(),

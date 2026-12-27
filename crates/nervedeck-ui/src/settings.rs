@@ -1,5 +1,6 @@
 //! The settings: the list of their sections, and the open one.
 
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
@@ -11,27 +12,35 @@ use nervedeck_api::Request;
 use serde_json::{json, Value};
 
 use crate::engine::ask;
+use crate::legal::Legal;
 use crate::parts;
 use crate::tile::lucide;
 
+mod about;
+mod automation;
 mod permissions;
 mod updates;
 pub use permissions::Permissions;
+use automation::Setup;
 use updates::Updates;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Section {
     General,
     Permissions,
+    Automation,
     Updates,
+    About,
 }
 
 /// What a section is called, its icon, and what its line in the list is known by.
-const SECTIONS: [(Section, &str, &str, &str); 3] = [
+const SECTIONS: [(Section, &str, &str, &str); 5] = [
     (Section::General, "General", "sliders-horizontal", "section-general"),
     // The engine's texts lead there by this name.
     (Section::Permissions, "Permissions", "shield-check", "section-permissions"),
+    (Section::Automation, "Automation", "bot", "section-automation"),
     (Section::Updates, "Updates", "circle-arrow-up", "section-updates"),
+    (Section::About, "About", "info", "section-about"),
 ];
 
 /// The setting's value and its name.
@@ -60,6 +69,11 @@ pub struct Settings {
     starts: Option<bool>,
     permissions: Entity<Permissions>,
     updates: Entity<Updates>,
+    setup: Option<Setup>,
+    /// The version and the system.
+    version: Option<(SharedString, SharedString)>,
+    /// What is read in place of the section it belongs to.
+    reading: Option<Legal>,
     on_screen: bool,
     keys: FocusHandle,
     scroll: ScrollHandle,
@@ -77,6 +91,9 @@ impl Settings {
             starts: None,
             permissions: cx.new(|cx| Permissions::new(window, cx)),
             updates,
+            setup: None,
+            version: None,
+            reading: None,
             on_screen: false,
             keys: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -109,8 +126,9 @@ impl Settings {
     }
 
     pub fn open(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
-        if section != self.section {
+        if section != self.section || self.reading.is_some() {
             self.section = section;
+            self.reading = None;
             self.page.set_offset(Point::default());
             self.look(window, cx);
             cx.notify();
@@ -121,17 +139,24 @@ impl Settings {
     fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let seen = |section| self.on_screen && self.section == section;
         self.permissions.update(cx, |permissions, cx| permissions.set_on_screen(seen(Section::Permissions), cx));
-        if seen(Section::General) {
-            self.look_at_start(window, cx);
+        match self.section {
+            _ if !self.on_screen => {}
+            Section::General => self.look_at_start(window, cx),
+            Section::Automation => self.look_at_setup(cx),
+            Section::About => self.look_at_version(cx),
+            Section::Permissions | Section::Updates => {}
         }
     }
 
-    /// Those there are for this user and this system.
-    fn sections(&self) -> impl Iterator<Item = (Section, &'static str, &'static str, &'static str)> {
-        SECTIONS.into_iter().filter(|(section, ..)| match section {
+    /// Those there are for this user and this system. What can be switched off stays while it is on, and the open one
+    /// doesn't vanish under the pointer.
+    fn sections(&self) -> Vec<(Section, &'static str, &'static str, &'static str)> {
+        let is_there = |section| match section {
             Section::Permissions => cfg!(target_os = "linux"),
-            Section::General | Section::Updates => true,
-        })
+            Section::Automation => self.all["developer_mode"] == true || self.is_open_to_others() || self.section == Section::Automation,
+            Section::General | Section::Updates | Section::About => true,
+        };
+        SECTIONS.into_iter().filter(|(section, ..)| is_there(*section)).collect()
     }
 
     fn look_at_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -187,7 +212,7 @@ impl Settings {
 
     /// The arrow keys, Home and End go through the list.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let sections: Vec<_> = self.sections().map(|(section, ..)| section).collect();
+        let sections: Vec<_> = self.sections().into_iter().map(|(section, ..)| section).collect();
         let at = sections.iter().position(|section| *section == self.section);
         let Some(to) = parts::step(&event.keystroke, at, sections.len()) else { return };
         self.scroll.scroll_to_item(to);
@@ -197,7 +222,7 @@ impl Settings {
 
     fn list(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.keys.is_focused(window) && window.last_input_was_keyboard();
-        let lines = self.sections().map(|(section, name, icon, id)| {
+        let lines = self.sections().into_iter().map(|(section, name, icon, id)| {
             let on = section == self.section;
             let new = if section == Section::Updates { self.update(cx) } else { None };
             let says = new.map_or_else(|| name.to_owned(), |new| format!("{name}, {new} is available"));
@@ -249,23 +274,34 @@ impl Settings {
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = SECTIONS.iter().find(|(section, ..)| *section == self.section).map_or("", |(_, name, ..)| name);
+        let name = self.reading.map_or(name, Legal::name);
         let body = match self.section {
+            _ if self.reading.is_some() => div().text_sm().children(self.reading.map(Legal::text)).into_any_element(),
             Section::General => self.general(cx).into_any_element(),
             Section::Permissions => self.permissions.clone().into_any_element(),
+            Section::Automation => self.automation(cx).into_any_element(),
             Section::Updates => self.updates.clone().into_any_element(),
+            Section::About => self.about(cx).into_any_element(),
         };
         let body = v_flex().w_full().max_w(px(680.)).child(body);
         let page = v_flex().id("section").size_full().px_6().py_4().items_center().track_scroll(&self.page).overflow_y_scroll().child(body);
         let page = div().relative().flex_1().min_h_0().child(page).vertical_scrollbar(&self.page);
-        // Out of the page, back to the list.
-        let back = cx.listener(|this, event: &KeyDownEvent, window, cx| {
+        // Out of what is read, and out of the page to the list.
+        let escape = cx.listener(|this, event: &KeyDownEvent, window, cx| {
             if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                if this.reading.is_some() {
+                    this.read(None, cx);
+                }
                 this.keys.focus(window, cx);
                 cx.stop_propagation();
             }
         });
+        let back = self.reading.map(|_| {
+            let back = Button::new("back").ghost().small().icon(lucide("arrow-left")).accessibility_label("Back").tooltip("Back");
+            back.on_click(cx.listener(|this, _, _, cx| this.read(None, cx)))
+        });
         let heading = div().id("open-section").role(Role::Heading).aria_label(name).font_semibold().child(name).test_support();
-        let middle = v_flex().flex_1().min_w_0().h_full().on_key_down(back).child(parts::bar(cx).child(heading)).child(page);
+        let middle = v_flex().flex_1().min_w_0().h_full().on_key_down(escape).child(parts::bar(cx).children(back).child(heading)).child(page);
         h_flex().size_full().items_start().child(self.list(window, cx)).child(middle)
     }
 }
