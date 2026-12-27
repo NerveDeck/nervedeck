@@ -5977,7 +5977,7 @@ dependencies = [
 
 [[package]]
 name = "nervedeck-api"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "libc",
  "log",
@@ -5989,7 +5989,7 @@ dependencies = [
 
 [[package]]
 name = "nervedeck-app"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
  "log",
@@ -6014,7 +6014,7 @@ dependencies = [
 
 [[package]]
 name = "nervedeck-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "configparser",
@@ -6044,7 +6044,7 @@ dependencies = [
 
 [[package]]
 name = "nervedeck-events"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "log",
  "nervedeck-os",
@@ -6055,7 +6055,7 @@ dependencies = [
 
 [[package]]
 name = "nervedeck-host"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6101,7 +6101,7 @@ dependencies = [
 
 [[package]]
 name = "nervedeck-icons"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gif 0.13.3",
  "image",
@@ -6111,7 +6111,7 @@ dependencies = [
 
 [[package]]
 name = "nervedeck-input"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -6214,7 +6214,7 @@ dependencies = [
 
 [[package]]
 name = "nervedeck-ui"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

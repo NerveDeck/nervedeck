@@ -13,7 +13,8 @@ url='https://github.com/NerveDeck/nervedeck'
 license=('AGPL-3.0-or-later')
 depends=('glib2' 'systemd-libs' 'xdg-utils' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11'
          'vulkan-icd-loader' 'libglvnd' 'wayland')
-optdepends=('vulkan-driver: the window needs a Vulkan driver, such as vulkan-radeon, vulkan-intel or nvidia-utils')
+optdepends=('vulkan-driver: the window needs a Vulkan driver, such as vulkan-radeon, vulkan-intel or nvidia-utils'
+            'gtk-layer-shell: the Radial Menu plugin needs it on Hyprland')
 provides=('nervedeck')
 conflicts=('nervedeck')
 install=nervedeck.install

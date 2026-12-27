@@ -1,6 +1,6 @@
 [package]
 name    = "nervedeck-app"
-version = "0.6.0"
+version = "0.7.0"
 description = "Radial launcher and control deck"
 homepage = "https://github.com/NerveDeck/nervedeck"
 license.workspace = true
