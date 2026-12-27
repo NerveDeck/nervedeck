@@ -33,6 +33,7 @@ mod pictures;
 mod plugins;
 mod profiles;
 mod rules;
+mod settings;
 mod shortcut;
 mod tile;
 #[cfg(test)]

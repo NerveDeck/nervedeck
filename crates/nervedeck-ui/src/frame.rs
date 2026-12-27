@@ -16,8 +16,9 @@ use crate::picker;
 use crate::plugins::Plugins;
 use crate::profiles::edit::NewProfile;
 use crate::profiles::{self, Profiles};
+use crate::settings::Settings;
 
-actions!(nervedeck, [ShowProfiles, ShowDevices, ShowPlugins]);
+actions!(nervedeck, [ShowProfiles, ShowDevices, ShowPlugins, ShowSettings]);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -42,7 +43,12 @@ pub fn init(cx: &mut App) {
     theme.notification.placement = Anchor::BottomRight;
     // In grey, like everything else that is selected.
     theme.list.active_highlight = false;
-    cx.bind_keys([shortcut("cmd-1", "ctrl-1", ShowProfiles, None), shortcut("cmd-2", "ctrl-2", ShowDevices, None), shortcut("cmd-3", "ctrl-3", ShowPlugins, None)]);
+    cx.bind_keys([
+        shortcut("cmd-1", "ctrl-1", ShowProfiles, None),
+        shortcut("cmd-2", "ctrl-2", ShowDevices, None),
+        shortcut("cmd-3", "ctrl-3", ShowPlugins, None),
+        shortcut("cmd-,", "ctrl-,", ShowSettings, None),
+    ]);
 }
 
 pub struct Frame {
@@ -50,13 +56,13 @@ pub struct Frame {
     profiles: Entity<Profiles>,
     devices: Entity<Devices>,
     plugins: Entity<Plugins>,
+    settings: Entity<Settings>,
     /// Dark or light as set in the settings; `None`: as the system.
     mode: Option<ThemeMode>,
     focus: FocusHandle,
 }
 
 impl Frame {
-
     pub fn new(settings: &Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_window_appearance(window, |frame, window, cx| frame.look(window, cx)).detach();
         let profiles = cx.new(|cx| Profiles::new(window, cx));
@@ -93,7 +99,8 @@ impl Frame {
         })
         .detach();
         let plugins = cx.new(|cx| Plugins::new(window, cx));
-        let mut frame = Self { page: Page::Profiles, profiles, devices, plugins, mode: None, focus: cx.focus_handle() };
+        let page = cx.new(Settings::new);
+        let mut frame = Self { page: Page::Profiles, profiles, devices, plugins, settings: page, mode: None, focus: cx.focus_handle() };
         frame.settle(settings, window, cx);
         frame.focus.focus(window, cx);
         let this = cx.weak_entity();
@@ -115,6 +122,7 @@ impl Frame {
     fn settle(&mut self, settings: &Value, window: &mut Window, cx: &mut Context<Self>) {
         self.mode = mode(settings);
         self.look(window, cx);
+        self.settings.update(cx, |page, cx| page.take(settings, cx));
         // Without the control API there is nothing an assistant could connect to.
         let assistants = settings["developer_mode"] == true || settings["controlApi"]["enabled"] == true;
         let inspector = self.profiles.read(cx).inspector().clone();
@@ -200,6 +208,7 @@ impl Frame {
         canvas.update(cx, |canvas, cx| canvas.set_on_screen(page == Page::Profiles, window, cx));
         self.devices.update(cx, |devices, cx| devices.set_on_screen(page == Page::Devices, window, cx));
         self.plugins.update(cx, |plugins, cx| plugins.set_on_screen(page == Page::Plugins, window, cx));
+        self.settings.update(cx, |settings, cx| settings.set_on_screen(page == Page::Settings, window, cx));
         self.focus.focus(window, cx);
         cx.notify();
     }
@@ -240,7 +249,7 @@ impl Render for Frame {
             Page::Profiles => self.profiles.clone().into_any_element(),
             Page::Devices => self.devices.clone().into_any_element(),
             Page::Plugins => self.plugins.clone().into_any_element(),
-            _ => h_flex().size_full().justify_center().text_color(cx.theme().muted_foreground).child("This page isn't in the new window yet.").into_any_element(),
+            Page::Settings => self.settings.clone().into_any_element(),
         };
         // The button in the title bar asks nobody.
         let close = cx.listener(|frame, _: &ClickEvent, window, cx| {
@@ -255,6 +264,7 @@ impl Render for Frame {
             .on_action(cx.listener(|frame, _: &ShowProfiles, window, cx| frame.go(Page::Profiles, window, cx)))
             .on_action(cx.listener(|frame, _: &ShowDevices, window, cx| frame.go(Page::Devices, window, cx)))
             .on_action(cx.listener(|frame, _: &ShowPlugins, window, cx| frame.go(Page::Plugins, window, cx)))
+            .on_action(cx.listener(|frame, _: &ShowSettings, window, cx| frame.go(Page::Settings, window, cx)))
             .on_action(cx.listener(Self::new_profile))
             .on_action(cx.listener(|frame, _: &Undo, window, cx| frame.step(true, window, cx)))
             .on_action(cx.listener(|frame, _: &Redo, window, cx| frame.step(false, window, cx)))

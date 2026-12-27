@@ -23,6 +23,7 @@ mod devices;
 mod inspector;
 mod picker;
 mod plugins;
+mod settings;
 mod shortcut;
 
 /// The engine's own layouts and one with keys, a display strip and dials.
@@ -97,6 +98,9 @@ type Then = Box<dyn FnOnce(Outcome) + Send>;
 #[derive(Default)]
 struct Fake {
     doc: Value,
+    /// The settings, and whether NerveDeck starts by itself.
+    settings: Value,
+    starts: bool,
     /// Every request, oldest first.
     asked: Vec<Request>,
     /// Keep the answers back until they are let go.
@@ -305,8 +309,18 @@ impl Fake {
                 if let Some(why) = &self.refuses {
                     return Err(why.clone());
                 }
-                self.gateway["enabled"] = changes["lanGateway"]["enabled"].clone();
-                self.news.push(Event::SettingsChanged(changes));
+                if let Some(on) = changes["lanGateway"].get("enabled") {
+                    self.gateway["enabled"] = on.clone();
+                }
+                self.settings.as_object_mut().unwrap().extend(changes.as_object().unwrap().clone());
+                self.news.push(Event::SettingsChanged(self.settings.clone()));
+                Value::Null
+            }
+            Request::GetSettings {} => json!(self.settings.to_string()),
+            Request::GetAutostart {} => json!(self.starts),
+            Request::SetAutostart { .. } if self.refuses.is_some() => return Err(self.refuses.clone().unwrap()),
+            Request::SetAutostart { enabled } => {
+                self.starts = enabled;
                 Value::Null
             }
             Request::ApproveWebClient { client_id } | Request::DenyWebClient { client_id } => {
@@ -379,6 +393,7 @@ fn window(cx: &mut TestAppContext, settings: Value, profiles: Vec<Value>) -> Ope
 fn with(cx: &mut TestAppContext, settings: Value, mut fake: Fake) -> Opened {
     let menu = json!({ "id": "radial", "plugin": "menus", "plugin_name": "Menus", "name": "", "label": "Radial Menu", "enabled": true, "connected": true, "on_demand": true, "profile_type": "radial", "keybind": { "inputs": ["k:17", "k:18", "k:32"] } });
     fake.devices.push(menu);
+    fake.settings = settings.clone();
     if fake.phones.is_null() {
         fake.phones = json!({ "approved": [], "pending": [] });
     }
