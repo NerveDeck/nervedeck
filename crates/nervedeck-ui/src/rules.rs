@@ -5,7 +5,7 @@ use nervedeck_core::auto_open::pattern_error;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::form::{line, row, Choice, Control, Place, Row};
+use crate::form::{line, row, Choice, Control, Place, Row, Suggest};
 use crate::inspector::Known;
 
 /// The parts of a display, as `[x0, y0, x1, y1]` of it.
@@ -141,7 +141,7 @@ fn values(condition: &Value, known: &Known) -> Vec<Row> {
         vec![Row { hint: hint.into(), wrong, ..under("value", label, control, json!(value.as_str().unwrap_or_default())) }]
     };
     match condition["kind"].as_str() {
-        Some("app") => text("App", Control::Text { placeholder: "Part of its name, or /regex/".into(), tokens: false, offers: known.open_apps.clone() }),
+        Some("app") => text("App", Control::Text { placeholder: "Part of its name, or /regex/".into(), tokens: false, offers: known.open_apps.clone(), suggest: Suggest::OpenApps }),
         Some("title") => text("Window title", line("Part of the title, or /regex/")),
         Some("screen") => area(condition),
         Some("signal") => {

@@ -137,6 +137,8 @@ impl Frame {
         let canvas = self.profiles.read(cx).canvas().clone();
         canvas.update(cx, |canvas, cx| canvas.flush(window, cx));
         self.devices.update(cx, |devices, cx| devices.named(window, cx));
+        let inspector = self.profiles.read(cx).inspector().clone();
+        inspector.update(cx, |inspector, cx| inspector.close_plugin(cx));
     }
 
     /// The settings are these now.
@@ -193,6 +195,10 @@ impl Frame {
                 if let Some(news) = self.settings.update(cx, |settings, cx| settings.take_update(&status, cx)) {
                     self.tell_of_update(news, window, cx);
                 }
+            }
+            Event::PluginForm { .. } | Event::PluginFormClosed { .. } => {
+                let inspector = self.profiles.read(cx).inspector().clone();
+                inspector.update(cx, |inspector, cx| inspector.hear_plugin(&event, window, cx));
             }
             // The devices are read again then, and that is among them.
             Event::WebClientPending { .. } => {}

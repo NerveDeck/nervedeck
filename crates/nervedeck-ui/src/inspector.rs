@@ -18,9 +18,10 @@ use crate::canvas::edit::{Enter, Item, Remove};
 use crate::canvas::{profile_name, Canvas, Choose};
 use crate::cells;
 use crate::engine::ask;
-use crate::form::{self, line, row, started_by, Choice, Control, Edited, Form, Row};
+use crate::form::{self, line, row, started_by, Choice, Control, Edited, Form, Row, Suggest};
 use crate::icons::icon;
 use crate::parts;
+use crate::plugin_settings::{PluginSettings, Target};
 use crate::rules::Signal;
 use crate::shortcut::Menu;
 use crate::tile::{chip, lucide};
@@ -82,6 +83,8 @@ pub struct Inspector {
     turn: usize,
     /// The field that is being typed in.
     typing: Option<String>,
+    /// The plugin's own settings of the action.
+    plugin: Entity<PluginSettings>,
     scroll: ScrollHandle,
 }
 
@@ -107,7 +110,8 @@ impl Inspector {
         let add = cx.new(|cx| Add::new(canvas.downgrade(), window, cx));
         cx.subscribe_in(&add, window, |this, _, new: &New, window, cx| this.canvas.update(cx, |canvas, cx| canvas.add(new, None, window, cx))).detach();
         cx.subscribe_in(&canvas, window, |this, _, _: &Choose, window, cx| this.add.update(cx, |add, cx| add.focus(window, cx))).detach();
-        Self { canvas, known: Rc::default(), form, step, add, of: None, at: At::default(), turn: 0, typing: None, scroll: ScrollHandle::new() }
+        let plugin = cx.new(|cx| PluginSettings::new(window, cx));
+        Self { canvas, known: Rc::default(), form, step, add, of: None, at: At::default(), turn: 0, typing: None, plugin, scroll: ScrollHandle::new() }
     }
 
     /// The actions there are. `catalog`: the engine's plugins.
@@ -137,6 +141,16 @@ impl Inspector {
     }
 
     /// What rules can be about may be something else now.
+    /// What a plugin tells the settings it shows.
+    pub fn hear_plugin(&mut self, event: &nervedeck_api::Event, window: &mut Window, cx: &mut Context<Self>) {
+        self.plugin.update(cx, |plugin, cx| plugin.hear(event, window, cx));
+    }
+
+    /// The window closes: the plugin's settings page with it.
+    pub fn close_plugin(&mut self, cx: &mut Context<Self>) {
+        self.plugin.update(cx, PluginSettings::close);
+    }
+
     pub fn look_around(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.of, Some(Of::Profile(_))) {
             return;
@@ -202,6 +216,8 @@ impl Inspector {
             }
             self.scroll.set_offset(Point::default());
         }
+        let target = canvas_target(&self.canvas, &self.known, cx);
+        self.plugin.update(cx, |plugin, cx| plugin.show(target, window, cx));
         let Some((of, rows, (step, step_rows))) = selected else {
             // Nobody sees them any more.
             for form in [&self.form, &self.step] {
@@ -460,6 +476,7 @@ impl Inspector {
             .children(notes(kind))
             .when(!states.is_empty(), |body| body.child(self.states(states, inner, cx)))
             .child(self.form.clone())
+            .child(self.plugin.clone())
             .children(more)
     }
 }
@@ -581,8 +598,18 @@ fn notes(kind: &Value, actions: &Actions) -> Vec<(bool, SharedString)> {
     };
     let disabled = action.disabled.as_ref().map(|why| (true, format!("Disabled by NerveDeck: {why}").into()));
     let setup = provider.needs_setup.then(|| (true, format!("{} needs setup before this action works.", provider.name).into()));
-    let page = action.inputs.iter().any(|input| input.kind == InputKind::Page).then(|| (false, "The settings of this action aren't in the new window yet.".into()));
-    disabled.into_iter().chain(setup).chain(page).collect()
+    disabled.into_iter().chain(setup).collect()
+}
+
+/// The action whose plugin's settings the selected item shows, if it has them.
+fn canvas_target(canvas: &Entity<Canvas>, known: &Known, cx: &App) -> Option<Target> {
+    let canvas = canvas.read(cx);
+    let (_, cell) = canvas.selected().filter(|_| !canvas.is_about())?;
+    let subject = cells::subject(cell);
+    let kind = &subject["kind"];
+    let (provider, action) = action_of(kind, &known.actions).filter(|_| has_action(kind))?;
+    let has_page = provider.id != OWN && action.inputs.iter().any(|input| input.kind == InputKind::Page);
+    has_page.then(|| Target { plugin: provider.id.clone(), action: action.id.clone(), item: subject["id"].as_str().unwrap_or_default().to_owned() })
 }
 
 /// The fields of an item: how it looks, and what it does.
@@ -678,7 +705,7 @@ fn fields(before: &str, action: &Action, inputs: &Value) -> Vec<Row> {
                 let instead = text.as_str().filter(|text| !text.is_empty()).unwrap_or("Choose").to_owned();
                 (Control::Choice { groups: vec![(SharedString::default(), choices)], instead: instead.into() }, text)
             }
-            InputKind::Text | InputKind::File | InputKind::Unknown => (Control::Text { placeholder, tokens: input.placeholders, offers: Vec::new() }, text),
+            InputKind::Text | InputKind::File | InputKind::Unknown => (Control::Text { placeholder, tokens: input.placeholders, offers: Vec::new(), suggest: Suggest::OpenApps }, text),
         };
         Some(row(format!("{before}{}", input.key), input.label.clone(), control, value))
     };
@@ -860,7 +887,7 @@ mod tests {
         let said = |action: &str| notes(&json!({ "action_type": action }), &actions).into_iter().map(|(bad, text)| (bad, text.to_string())).collect::<Vec<_>>();
         assert_eq!(said("lock"), []);
         assert_eq!(said("glow")[0], (true, "Disabled by NerveDeck: too bright".to_owned()));
-        assert_eq!(said("fade"), [(true, "Lights needs setup before this action works.".to_owned()), (false, "The settings of this action aren't in the new window yet.".to_owned())]);
+        assert_eq!(said("fade"), [(true, "Lights needs setup before this action works.".to_owned())], "its own settings are under the fields");
         assert_eq!(said("gone")[0].1, "The plugin of this action isn't installed.");
         assert_eq!(said(""), []);
     }

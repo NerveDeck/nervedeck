@@ -32,6 +32,7 @@ mod legal;
 mod parts;
 mod picker;
 mod pictures;
+mod plugin_settings;
 mod plugins;
 mod profiles;
 mod rules;

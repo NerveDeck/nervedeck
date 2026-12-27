@@ -85,13 +85,15 @@ pub fn row(key: impl Into<String>, label: impl Into<SharedString>, control: Cont
 
 /// Plain text. `placeholder`: what it says while there is none.
 pub fn line(placeholder: impl Into<SharedString>) -> Control {
-    Control::Text { placeholder: placeholder.into(), tokens: false, offers: Vec::new() }
+    Control::Text { placeholder: placeholder.into(), tokens: false, offers: Vec::new(), suggest: Suggest::OpenApps }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Control {
     /// `tokens`: it can hold [`TOKENS`]. `offers`: texts that can be chosen in place of what is there.
-    Text { placeholder: SharedString, tokens: bool, offers: Vec<Choice> },
+    Text { placeholder: SharedString, tokens: bool, offers: Vec<Choice>, suggest: Suggest },
+    /// A password or a token: what is typed is hidden.
+    Secret { placeholder: SharedString },
     /// Text of several lines.
     Lines { placeholder: SharedString, tokens: bool },
     Number,
@@ -116,10 +118,20 @@ pub enum Control {
     Tags { others: Vec<String> },
     /// Only to read.
     Note,
+    /// Only to read, and as long as it needs to be.
+    Prose,
     /// The name of what comes after it.
     Heading,
     /// Something to do: it is changed to null.
     Press { icon: &'static str },
+}
+
+/// What the texts that can be chosen in place of what is typed are.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Suggest {
+    OpenApps,
+    /// What a plugin suggests.
+    Plugin,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -314,6 +326,11 @@ impl Form {
                 let heard = cx.subscribe_in(&input, window, move |this, _, event, window, cx| hear(this, event, window, cx));
                 (State::Tags(input, list), vec![heard, chosen])
             }
+            Control::Secret { placeholder } => {
+                let input = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(placeholder.clone()).default_value(text_of(&row)));
+                let heard = cx.subscribe_in(&input, window, move |this, _, event, window, cx| hear(this, event, window, cx));
+                (State::Text(input), vec![heard])
+            }
             Control::Number => {
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(text_of(&row)));
                 let heard = cx.subscribe_in(&input, window, move |this, _, event, window, cx| hear(this, event, window, cx));
@@ -353,7 +370,7 @@ impl Form {
                 });
                 (State::Several(several), vec![heard])
             }
-            Control::Checks { .. } | Control::Segments { .. } | Control::Switch | Control::Shortcut | Control::Binding | Control::Icon | Control::Note | Control::Heading | Control::Press { .. } => (State::Nothing, Vec::new()),
+            Control::Checks { .. } | Control::Segments { .. } | Control::Switch | Control::Shortcut | Control::Binding | Control::Icon | Control::Note | Control::Prose | Control::Heading | Control::Press { .. } => (State::Nothing, Vec::new()),
         };
         Field { row, state, _heard: heard }
     }
@@ -550,11 +567,12 @@ impl Form {
             line.text_xs().text_color(if *wrong { cx.theme().danger } else { muted }).child(hint.clone()).test_support()
         });
         let control = match (&field.row.control, &field.state) {
-            (Control::Text { offers, .. }, State::Text(input)) => {
+            (Control::Text { offers, suggest, .. }, State::Text(input)) => {
                 let input = Input::new(input).id(id).aria_label(label.clone());
-                input.when(!offers.is_empty(), |input| input.suffix(offer(key, offers, cx))).into_any_element()
+                input.when(!offers.is_empty(), |input| input.suffix(offer(key, offers, *suggest, cx))).into_any_element()
             }
             (Control::Number, State::Text(input)) => Input::new(input).id(id).aria_label(label.clone()).into_any_element(),
+            (Control::Secret { .. }, State::Text(input)) => Input::new(input).id(id).aria_label(label.clone()).mask_toggle().into_any_element(),
             (Control::Several { instead, .. }, State::Several(several)) => {
                 let several = Combobox::new(several).placeholder(instead.clone()).search_placeholder("Search");
                 div().id(id).w_full().role(Role::Group).aria_label(label.clone()).child(several).test_support().into_any_element()
@@ -607,6 +625,10 @@ impl Form {
                 let chips = tags.iter().enumerate().map(|(n, tag)| self.chip(key, n, tag, cx)).collect::<Vec<_>>();
                 let more = Input::new(input).id(id).aria_label(label.clone()).list(list);
                 v_flex().gap_2().when(!chips.is_empty(), |tags| tags.child(h_flex().flex_wrap().gap_1().children(chips))).child(more).into_any_element()
+            }
+            (Control::Prose, _) => {
+                let text = SharedString::from(text_of(&field.row));
+                div().id(id).role(Role::Note).aria_label(text.clone()).text_sm().text_color(muted).child(text).test_support().into_any_element()
             }
             (Control::Shortcut, _) => self.shortcut(&field.row, id, caps(&text_of(&field.row)), cx),
             (Control::Binding, _) => self.shortcut(&field.row, id, shortcut::caps(value), cx),
@@ -793,16 +815,20 @@ fn insert(key: &str, cx: &Context<Form>) -> impl IntoElement {
 }
 
 /// The button in the text called `key` that has other ones to choose from.
-fn offer(key: &str, offers: &[Choice], cx: &Context<Form>) -> impl IntoElement {
+fn offer(key: &str, offers: &[Choice], suggest: Suggest, cx: &Context<Form>) -> impl IntoElement {
     let (form, of, offers) = (cx.weak_entity(), key.to_owned(), offers.to_vec());
+    let (heading, icon, says) = match suggest {
+        Suggest::OpenApps => ("Open now", "app-window", "Choose an open app"),
+        Suggest::Plugin => ("Suggested", "chevron-down", "Choose a suggestion"),
+    };
     let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-        offers.iter().fold(menu.label("Open now"), |menu, offer| {
+        offers.iter().fold(menu.label(heading), |menu, offer| {
             let (form, of, text) = (form.clone(), of.clone(), offer.value.clone());
             menu.item(PopupMenuItem::new(offer.label.clone()).on_click(move |_, window, cx| drop(form.update(cx, |form, cx| form.fill(&of, text.clone(), window, cx)))))
         })
     };
     let id = SharedString::from(format!("{key}.offers"));
-    Button::new(id).ghost().xsmall().icon(lucide("app-window")).accessibility_label("Choose an open app").tooltip("Choose an open app").dropdown_menu_with_anchor(Anchor::TopRight, menu)
+    Button::new(id).ghost().xsmall().icon(lucide(icon)).accessibility_label(says).tooltip(says).dropdown_menu_with_anchor(Anchor::TopRight, menu)
 }
 
 /// The texts in a list.

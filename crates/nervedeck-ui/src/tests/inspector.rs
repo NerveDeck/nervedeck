@@ -9,7 +9,7 @@ fn action(id: &str, icon: &str, action: &str, inputs: Value) -> Value {
 }
 
 /// One of everything there is to select.
-fn everything() -> Vec<Value> {
+pub(super) fn everything() -> Vec<Value> {
     let turn = json!({ "id": "turn", "label": "Volume", "icon": "volume-2", "kind": { "type": "dial", "action_type": "volume-dial", "inputs": { "step": "2" } } });
     let sound = json!({ "id": "sound", "label": "", "kind": { "type": "dial_slot", "layout": "single", "slices": [turn] } });
     let step = |cid: &str, action: &str| json!({ "cid": cid, "action_type": action, "inputs": {} });

@@ -23,6 +23,7 @@ mod add;
 mod devices;
 mod inspector;
 mod picker;
+mod plugin_settings;
 mod plugins;
 mod settings;
 mod shortcut;
@@ -146,6 +147,8 @@ struct Fake {
     broken: Vec<String>,
     /// What the engine says of the license (`GetTermsStatus`). Null: the first run is over, and nothing is asked.
     terms: Value,
+    /// The plugin's settings page as the engine reads it (`OpenPluginForm`). Null: it can't be opened.
+    form: Value,
 }
 
 /// A PNG with one pixel.
@@ -336,6 +339,10 @@ impl Fake {
             Request::GetSettings {} => json!(self.settings.to_string()),
             Request::GetAutostart {} => json!(self.starts),
             Request::GetTermsStatus {} => self.terms.clone(),
+            Request::OpenPluginForm { .. } if self.form.is_null() => return Err("the plugin isn't running".into()),
+            Request::OpenPluginForm { .. } => self.form.clone(),
+            Request::PluginFormSend { .. } | Request::ClosePluginForm { .. } => Value::Null,
+            Request::PluginSettingsUrl { .. } => json!("http://127.0.0.1:1/pi/T/ui/a.html"),
             Request::StartAfterTerms {} => {
                 let accepted = self.settings["terms_accepted"]["version"] == self.terms["terms_version"];
                 self.terms["terms_ok"] = json!(accepted);
