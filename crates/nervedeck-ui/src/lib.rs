@@ -23,6 +23,7 @@ mod devices;
 mod document;
 mod engine;
 mod files;
+mod first_run;
 mod form;
 mod frame;
 mod icons;
@@ -78,6 +79,15 @@ async fn show(engine: &Arc<Engine>, mut said: UnboundedReceiver<ToWindow>, cx: &
     // First, so the window opens in the right colours.
     let settings = cx.update(|cx| engine::ask::<String>(Request::GetSettings {}, cx)).await;
     let settings: Value = settings.ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    // Whether the license has to be read first.
+    let terms = cx.update(|cx| engine::ask::<Value>(Request::GetTermsStatus {}, cx)).await;
+    let first_run = match terms {
+        Ok(terms) => first_run::plan(&settings, &terms),
+        Err(e) => {
+            log::error!("It isn't known whether the license was accepted: {e}");
+            None
+        }
+    };
     let opened = cx.update(|cx| {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(1280.), px(800.)), cx)),
@@ -90,7 +100,7 @@ async fn show(engine: &Arc<Engine>, mut said: UnboundedReceiver<ToWindow>, cx: &
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
             window.set_window_title("NerveDeck");
-            cx.new(|cx| frame::Frame::new(&settings, window, cx))
+            cx.new(|cx| frame::Frame::new(&settings, first_run, window, cx))
         })
     });
     let (window, frame) = opened.await?;

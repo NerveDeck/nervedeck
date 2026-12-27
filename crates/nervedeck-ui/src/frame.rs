@@ -5,13 +5,14 @@ use std::time::Duration;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, IconName, Selectable as _, Sizable as _, Theme, ThemeMode, TitleBar, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, IconName, Selectable as _, Sizable as _, StyledExt as _, Theme, ThemeMode, TitleBar, WindowExt as _};
 use gpui_kit::*;
 use nervedeck_api::Event;
 use serde_json::Value;
 
 use crate::canvas::edit::{self, shortcut, Redo, Undo};
 use crate::devices::{self, Devices, Review};
+use crate::first_run::{self, FirstRun, Finished};
 use crate::picker;
 use crate::plugins::Plugins;
 use crate::profiles::edit::NewProfile;
@@ -58,13 +59,15 @@ pub struct Frame {
     devices: Entity<Devices>,
     plugins: Entity<Plugins>,
     settings: Entity<Settings>,
+    /// Shown in place of the pages until it is over.
+    first_run: Option<Entity<FirstRun>>,
     /// Dark or light as set in the settings; `None`: as the system.
     mode: Option<ThemeMode>,
     focus: FocusHandle,
 }
 
 impl Frame {
-    pub fn new(settings: &Value, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(settings: &Value, first_run: Option<first_run::Plan>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_window_appearance(window, |frame, window, cx| frame.look(window, cx)).detach();
         let profiles = cx.new(|cx| Profiles::new(window, cx));
         let devices = cx.new(|cx| Devices::new(profiles.clone(), window, cx));
@@ -79,6 +82,9 @@ impl Frame {
         cx.on_focus_lost(window, |frame, window, cx| {
             if window.has_active_dialog(cx) {
                 return;
+            }
+            if let Some(first_run) = &frame.first_run {
+                return first_run.read(cx).keys().focus(window, cx);
             }
             match frame.page {
                 Page::Profiles => {
@@ -103,9 +109,21 @@ impl Frame {
         let page = cx.new(|cx| Settings::new(window, cx));
         // The title bar says that there is an update.
         cx.observe(&page, |_, _, cx| cx.notify()).detach();
-        let mut frame = Self { page: Page::Profiles, profiles, devices, plugins, settings: page, mode: None, focus: cx.focus_handle() };
+        let first_run = first_run.map(|plan| {
+            let first_run = cx.new(|cx| FirstRun::new(plan, settings, profiles.clone(), window, cx));
+            cx.subscribe_in(&first_run, window, |frame, _, _: &Finished, window, cx| {
+                frame.first_run = None;
+                frame.go(Page::Profiles, window, cx);
+            })
+            .detach();
+            first_run
+        });
+        let mut frame = Self { page: Page::Profiles, profiles, devices, plugins, settings: page, first_run, mode: None, focus: cx.focus_handle() };
         frame.settle(settings, window, cx);
-        frame.focus.focus(window, cx);
+        match &frame.first_run {
+            Some(first_run) => first_run.read(cx).keys().focus(window, cx),
+            None => frame.focus.focus(window, cx),
+        }
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             drop(this.update(cx, |frame, cx| frame.finish(window, cx)));
@@ -143,6 +161,9 @@ impl Frame {
     }
 
     pub fn hear(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(first_run) = &self.first_run {
+            first_run.update(cx, |first_run, cx| first_run.hear(&event, window, cx));
+        }
         match event {
             Event::SettingsChanged(settings) => {
                 self.settle(&settings, window, cx);
@@ -253,6 +274,16 @@ fn mode(settings: &Value) -> Option<ThemeMode> {
 
 impl Render for Frame {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The button in the title bar asks nobody.
+        let close = cx.listener(|frame, _: &ClickEvent, window, cx| {
+            frame.finish(window, cx);
+            window.remove_window();
+        });
+        if let Some(first_run) = &self.first_run {
+            let bar = TitleBar::new().on_close_window(close).child(div().text_sm().font_semibold().child("Set up NerveDeck"));
+            let page = div().flex_1().min_h_0().child(first_run.clone());
+            return v_flex().id("nervedeck").size_full().bg(cx.theme().background).text_color(cx.theme().foreground).child(bar).child(page);
+        }
         let asking = self.devices.read(cx).asking();
         let tab = |(page, name): (Page, &'static str)| {
             let tab = Tab::new().label(name);
@@ -283,11 +314,6 @@ impl Render for Frame {
             Page::Plugins => self.plugins.clone().into_any_element(),
             Page::Settings => self.settings.clone().into_any_element(),
         };
-        // The button in the title bar asks nobody.
-        let close = cx.listener(|frame, _: &ClickEvent, window, cx| {
-            frame.finish(window, cx);
-            window.remove_window();
-        });
         v_flex()
             .id("nervedeck")
             .size_full()

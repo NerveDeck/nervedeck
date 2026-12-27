@@ -18,7 +18,7 @@ use crate::engine::ask;
 use crate::tile::lucide;
 use crate::{files, icons, parts};
 
-mod known;
+pub mod known;
 mod store;
 use known::{Installed, Picture, Plugin};
 use store::{Offers, Store, STORE};

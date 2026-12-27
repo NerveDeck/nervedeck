@@ -21,7 +21,7 @@ use crate::{files, icons, parts, shortcut};
 mod device;
 mod pairing;
 use device::{Background, Behind, Device, Id, Known};
-pub use pairing::Pairing;
+pub use pairing::{Approved, Pairing};
 
 /// The page for the phones that ask is to be shown.
 pub struct Review;

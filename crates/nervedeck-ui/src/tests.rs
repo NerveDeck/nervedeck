@@ -18,6 +18,7 @@ use crate::frame::{self, Frame};
 use crate::profiles::{lines, Line};
 
 mod about;
+mod first_run;
 mod add;
 mod devices;
 mod inspector;
@@ -143,6 +144,8 @@ struct Fake {
     community: Vec<Value>,
     offline: bool,
     broken: Vec<String>,
+    /// What the engine says of the license (`GetTermsStatus`). Null: the first run is over, and nothing is asked.
+    terms: Value,
 }
 
 /// A PNG with one pixel.
@@ -185,6 +188,12 @@ impl Fake {
 
     /// Put this plugin in the place of the one with its id.
     fn install(&mut self, plugin: &Value, unpacked: bool) -> Value {
+        // Its plugin starts at once, and its menu with it.
+        if plugin["id"] == crate::first_run::RADIAL {
+            let menu = json!({ "id": "ring", "plugin": plugin["id"], "plugin_name": "Radial Menu", "name": "", "label": "Radial Menu", "enabled": true, "connected": true, "on_demand": true, "profile_type": "radial", "keybind": null });
+            self.devices.push(menu);
+            self.news.push(Event::DevicesChanged);
+        }
         let installed = json!({ "manifest": { "id": plugin["id"], "name": plugin["name"], "version": plugin["version"] }, "unpacked": unpacked, "actions": { "actions": [] } });
         self.plugins.retain(|other| other["manifest"]["id"] != plugin["id"]);
         self.plugins.push(installed.clone());
@@ -326,6 +335,12 @@ impl Fake {
             }
             Request::GetSettings {} => json!(self.settings.to_string()),
             Request::GetAutostart {} => json!(self.starts),
+            Request::GetTermsStatus {} => self.terms.clone(),
+            Request::StartAfterTerms {} => {
+                let accepted = self.settings["terms_accepted"]["version"] == self.terms["terms_version"];
+                self.terms["terms_ok"] = json!(accepted);
+                self.terms.clone()
+            }
             Request::GetMcpSetup {} => json!({ "command": "nervedeck-app", "running": true, "config": "{ \"mcpServers\": {} }", "claude_code": "claude mcp add nervedeck" }),
             Request::GetDiagnostics {} => json!({ "version": "0.6.0", "os": "Some Linux", "log_tail": "the end" }),
             Request::OpenExternal { .. } => Value::Null,
@@ -422,6 +437,7 @@ fn with(cx: &mut TestAppContext, settings: Value, mut fake: Fake) -> Opened {
     if fake.updates.is_null() {
         fake.updates = json!({ "phase": "idle", "current": "0.6.0", "version": null, "notes": null, "action": null, "url": null, "error": null, "move_to_applications": false, "supported": true });
     }
+    let first_run = (!fake.terms.is_null()).then(|| crate::first_run::plan(&settings, &fake.terms)).flatten();
     let fake = Rc::new(RefCell::new(fake));
     layouts();
     let opened = cx.update(|cx| {
@@ -441,7 +457,7 @@ fn with(cx: &mut TestAppContext, settings: Value, mut fake: Fake) -> Opened {
             drop(engine);
             then(outcome);
         });
-        gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| cx.new(|cx| Frame::new(&settings, window, cx)))
+        gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| cx.new(|cx| Frame::new(&settings, first_run, window, cx)))
     });
     cx.run_until_parked();
     let (window, frame) = cx.foreground_executor().block_test(opened).unwrap();
