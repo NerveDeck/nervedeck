@@ -19,6 +19,7 @@ use crate::profiles::{lines, Line};
 
 mod about;
 mod first_run;
+mod goto;
 mod add;
 mod devices;
 mod inspector;

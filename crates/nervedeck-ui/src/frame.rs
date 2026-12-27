@@ -13,6 +13,7 @@ use serde_json::Value;
 use crate::canvas::edit::{self, shortcut, Redo, Undo};
 use crate::devices::{self, Devices, Review};
 use crate::first_run::{self, FirstRun, Finished};
+use crate::goto::{self, GoTo, Place};
 use crate::picker;
 use crate::plugins::Plugins;
 use crate::profiles::edit::NewProfile;
@@ -22,8 +23,8 @@ use crate::settings::{Section, Settings};
 
 actions!(nervedeck, [ShowProfiles, ShowDevices, ShowPlugins, ShowSettings]);
 
-#[derive(Clone, Copy, PartialEq)]
-enum Page {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Page {
     Profiles,
     Devices,
     Plugins,
@@ -40,6 +41,7 @@ pub fn init(cx: &mut App) {
     profiles::edit::init(cx);
     picker::init(cx);
     crate::plugins::init(cx);
+    goto::init(cx);
     // At the top it would be over the buttons there.
     let theme = Theme::global_mut(cx);
     theme.notification.placement = Anchor::BottomRight;
@@ -258,6 +260,35 @@ impl Frame {
         self.profiles.update(cx, |profiles, cx| profiles.new_profile(None, window, cx));
     }
 
+    /// Open Go to. Another dialog asks something: that comes first.
+    fn go_to(&mut self, _: &GoTo, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        let (list, types) = self.profiles.read(cx).known(cx);
+        let this = cx.weak_entity();
+        let chose = move |place: Place, window: &mut Window, cx: &mut App| drop(this.update(cx, |frame, cx| frame.go_to_place(place, window, cx)));
+        goto::open(goto::entries(&types, &list), chose, window, cx);
+    }
+
+    fn go_to_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        match place {
+            Place::Profile(id) => {
+                self.go(Page::Profiles, window, cx);
+                self.profiles.update(cx, |profiles, cx| profiles.open(id, window, cx));
+            }
+            Place::Page(page) => self.go(page, window, cx),
+            Place::Section(section) => {
+                self.settings.update(cx, |settings, cx| settings.open(section, window, cx));
+                self.go(Page::Settings, window, cx);
+            }
+            Place::Plugin(id) => {
+                self.go(Page::Plugins, window, cx);
+                self.plugins.update(cx, |plugins, cx| plugins.choose(id, window, cx));
+            }
+        }
+    }
+
     fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.page = page;
         let canvas = self.profiles.read(cx).canvas().clone();
@@ -314,6 +345,13 @@ impl Render for Frame {
             .tooltip(says)
             .selected(self.page == Page::Settings)
             .on_click(cx.listener(|frame, _, window, cx| frame.go(Page::Settings, window, cx)));
+        let go_to = Button::new("go-to")
+            .ghost()
+            .small()
+            .icon(IconName::Search)
+            .accessibility_label("Go to…")
+            .tooltip_with_action("Go to…", &GoTo, None)
+            .on_click(cx.listener(|frame, _, window, cx| frame.go_to(&GoTo, window, cx)));
         let page = match self.page {
             Page::Profiles => self.profiles.clone().into_any_element(),
             Page::Devices => self.devices.clone().into_any_element(),
@@ -330,11 +368,12 @@ impl Render for Frame {
             .on_action(cx.listener(|frame, _: &ShowPlugins, window, cx| frame.go(Page::Plugins, window, cx)))
             .on_action(cx.listener(|frame, _: &ShowSettings, window, cx| frame.go(Page::Settings, window, cx)))
             .on_action(cx.listener(Self::new_profile))
+            .on_action(cx.listener(Self::go_to))
             .on_action(cx.listener(|frame, _: &Undo, window, cx| frame.step(true, window, cx)))
             .on_action(cx.listener(|frame, _: &Redo, window, cx| frame.step(false, window, cx)))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(TitleBar::new().on_close_window(close).child(h_flex().w_full().pr_2().justify_between().child(tabs).child(div().relative().child(settings).children(dot))))
+            .child(TitleBar::new().on_close_window(close).child(h_flex().w_full().pr_2().justify_between().child(tabs).child(h_flex().gap_1().child(go_to).child(div().relative().child(settings).children(dot)))))
             .child(div().flex_1().min_h_0().child(page))
     }
 }

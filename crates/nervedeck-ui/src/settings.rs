@@ -37,7 +37,7 @@ pub enum Section {
 }
 
 /// What a section is called, its icon, and what its line in the list is known by.
-const SECTIONS: [(Section, &str, &str, &str); 6] = [
+pub const SECTIONS: [(Section, &str, &str, &str); 6] = [
     (Section::General, "General", "sliders-horizontal", "section-general"),
     // The engine's texts lead there by this name.
     (Section::Permissions, "Permissions", "shield-check", "section-permissions"),

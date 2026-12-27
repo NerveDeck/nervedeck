@@ -176,7 +176,7 @@ impl Profiles {
         lines.filter_map(|(at, line)| if let Line::Profile(profile) = line { Some((at, profile.id.clone())) } else { None }).collect()
     }
 
-    fn open(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.open = Some(id);
         self.show(window, cx);
         cx.notify();
@@ -318,12 +318,12 @@ impl Render for Profiles {
     }
 }
 
-fn name_of(profile: &ProfileEntry) -> SharedString {
+pub fn name_of(profile: &ProfileEntry) -> SharedString {
     profile_name(profile.name.as_deref().unwrap_or_default())
 }
 
 /// The name of its layout.
-fn layout_of<'a>(types: &'a [ProfileType], profile: &ProfileEntry) -> &'a str {
+pub fn layout_of<'a>(types: &'a [ProfileType], profile: &ProfileEntry) -> &'a str {
     types.iter().find(|t| t.id == profile.layout).map_or(MISSING, |t| &t.label)
 }
 

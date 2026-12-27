@@ -26,6 +26,7 @@ mod files;
 mod first_run;
 mod form;
 mod frame;
+mod goto;
 mod icons;
 mod inspector;
 mod legal;
