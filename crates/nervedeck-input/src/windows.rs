@@ -112,8 +112,8 @@ impl WindowsInputBackend {
     /// Record the next combo: every key, button or HID control pressed until
     /// all of them are released again. `None` on timeout; an empty binding
     /// when the user cancelled with a lone Esc.
-    pub fn capture_binding(&self, timeout: Duration) -> Option<CapturedBinding> {
-        self.shared.capture_binding(timeout)
+    pub fn capture_binding(&self, timeout: Duration, wanted: impl FnOnce() -> bool) -> Option<CapturedBinding> {
+        self.shared.capture_binding(timeout, wanted)
     }
 
     /// End a running `capture_binding` now (reported as cancelled).

@@ -80,12 +80,20 @@ impl Shared {
 
     /// Record the next combo: every key, button or HID control pressed until
     /// all of them are released again. `None` on timeout; an empty binding
-    /// when the user cancelled with a lone Esc.
-    pub fn capture_binding(&self, timeout: Duration) -> Option<CapturedBinding> {
+    /// when the user cancelled with a lone Esc, or another one began.
+    /// `wanted` is asked once it listens: false when it was cancelled before that.
+    pub fn capture_binding(&self, timeout: Duration, wanted: impl FnOnce() -> bool) -> Option<CapturedBinding> {
         let (tx, rx) = crossbeam_channel::bounded(1);
-        self.matcher.lock().unwrap().capture = Some(Capture { tx, got: CapturedBinding::default() });
-        let result = rx.recv_timeout(timeout).ok();
-        self.matcher.lock().unwrap().capture = None;
+        let before = self.matcher.lock().unwrap().capture.replace(Capture { tx: tx.clone(), got: CapturedBinding::default() });
+        if let Some(before) = before {
+            let _ = before.tx.try_send(CapturedBinding::default());
+        }
+        let result = if wanted() { rx.recv_timeout(timeout).ok() } else { Some(CapturedBinding::default()) };
+        // The one that listens now may be another.
+        let mut m = self.matcher.lock().unwrap();
+        if m.capture.as_ref().is_some_and(|cap| cap.tx.same_channel(&tx)) {
+            m.capture = None;
+        }
         result
     }
 
@@ -179,13 +187,35 @@ mod tests {
         let (tx, _rx) = crossbeam_channel::unbounded();
         let s = std::sync::Arc::new(Shared::new(tx));
         let s2 = std::sync::Arc::clone(&s);
-        let waiter = std::thread::spawn(move || s2.capture_binding(std::time::Duration::from_secs(5)));
+        let waiter = std::thread::spawn(move || s2.capture_binding(std::time::Duration::from_secs(5), || true));
         while s.matcher.lock().unwrap().capture.is_none() {
             std::thread::yield_now();
         }
         s.cancel_capture();
         let got = waiter.join().unwrap().expect("returns at once, not on timeout");
         assert!(got.inputs.is_empty());
+        let got = s.capture_binding(Duration::from_secs(5), || false).expect("this one was cancelled before it began");
+        assert!(got.inputs.is_empty() && s.matcher.lock().unwrap().capture.is_none());
+    }
+
+    #[test]
+    fn a_new_capture_ends_the_one_before_and_is_not_ended_by_it() {
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let s = std::sync::Arc::new(Shared::new(tx));
+        let start = || {
+            let (listens, begun) = crossbeam_channel::bounded(1);
+            let s = std::sync::Arc::clone(&s);
+            let waiter = std::thread::spawn(move || s.capture_binding(Duration::from_secs(5), || listens.send(()).is_ok()));
+            begun.recv().unwrap();
+            waiter
+        };
+        let first = start();
+        let second = start();
+        assert!(first.join().unwrap().expect("ended at once").inputs.is_empty());
+        for down in [true, false] {
+            s.match_key(0x70, down, || "F1".into());
+        }
+        assert_eq!(second.join().unwrap().expect("it still listened").inputs, ["k:112"]);
     }
 
     #[test]

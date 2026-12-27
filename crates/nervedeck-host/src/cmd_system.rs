@@ -234,9 +234,9 @@ pub fn open_permission_settings(kind: String) {
     nervedeck_input::open_permission_settings(&kind);
 }
 
-/// Record the next key / button / HID combo for a menu's shortcut. Returns
-/// the binding as JSON; errors on timeout or a lone-Esc cancel.
-pub fn capture_binding(app: Host) -> Result<String, String> {
+/// Record the next key / button / HID combo for a menu's shortcut. None on
+/// timeout or when it was cancelled. `turn`: from `menu::next_recording`.
+pub fn capture_binding(app: Host, turn: u64) -> Result<Option<serde_json::Value>, String> {
     crate::blocking(move || {
         // evdev is read passively: without access to /dev/input the capture
         // would just time out, so say why up front.
@@ -244,22 +244,15 @@ pub fn capture_binding(app: Host) -> Result<String, String> {
         if !nervedeck_input::input_permissions().accessibility {
             return Err("NerveDeck can't read input devices yet: allow it under Settings → Permissions".into());
         }
-        let captured = crate::menu::record(&app, std::time::Duration::from_secs(10))?.ok_or("timed out waiting for input")?;
-        if captured.inputs.is_empty() {
-            return Err("cancelled".into());
-        }
-        serde_json::to_string(&serde_json::json!({
-            "device": "hid",
-            "inputs": captured.inputs,
-            "label": captured.labels.join(" + "),
+        let captured = crate::menu::record(&app, turn, std::time::Duration::from_secs(10))?.filter(|captured| !captured.inputs.is_empty());
+        Ok(captured.map(|captured| {
+            serde_json::json!({
+                "device": "hid",
+                "inputs": captured.inputs,
+                "label": captured.labels.join(" + "),
+            })
         }))
-        .map_err(|e| e.to_string())
     })
-}
-
-/// Stop a running `capture_binding` (the config window's Clear button); it then reports "cancelled".
-pub fn cancel_capture_binding(app: Host) {
-    crate::menu::cancel_recording(&app);
 }
 
 // ── Autostart ───────────────────────────────────────────────────────────────

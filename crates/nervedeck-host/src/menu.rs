@@ -8,7 +8,7 @@
 //! - **What is chosen** runs in the window the menu was opened over, one after the other: the plugin gives
 //!   the focus back, and the action waits until it has arrived.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -142,6 +142,8 @@ pub struct Menu {
     armed: Mutex<Vec<Armed>>,
     /// How many shortcuts are being recorded.
     recording: AtomicUsize,
+    /// The one that is wanted; every other is over, or will be as soon as it begins.
+    turn: AtomicU64,
     changed: Sender<()>,
     choices: Sender<Choice>,
 }
@@ -168,6 +170,7 @@ pub fn start(app: &Host) {
         input,
         armed: Mutex::default(),
         recording: AtomicUsize::new(0),
+        turn: AtomicU64::new(0),
         changed,
         choices,
     });
@@ -406,22 +409,24 @@ pub fn choose(app: &Host, device: &str, slice: Value, trigger: &'static str, val
 // ── Recording a shortcut ────────────────────────────────────────────────────
 
 /// Record the next keys or buttons pressed together. Blocks for up to `timeout`; None when nothing was
-/// pressed, no inputs when it was cancelled.
-pub fn record(app: &Host, timeout: Duration) -> Result<Option<CapturedBinding>, String> {
+/// pressed, no inputs when it was cancelled. `turn`: from [`next_recording`].
+pub fn record(app: &Host, turn: u64, timeout: Duration) -> Result<Option<CapturedBinding>, String> {
     let menu = menu(app).ok_or(NOT_READY)?;
     menu.recording.fetch_add(1, Ordering::SeqCst);
     menu.apply(app);
     let running = menu.input.is_running();
-    let pressed = running.then(|| menu.input.capture_binding(timeout)).flatten();
+    let pressed = running.then(|| menu.input.capture_binding(timeout, || menu.turn.load(Ordering::SeqCst) == turn)).flatten();
     menu.recording.fetch_sub(1, Ordering::SeqCst);
     update(app);
     if running { Ok(pressed) } else { Err("the keyboard can't be watched: allow it under Settings → Permissions".into()) }
 }
 
-pub fn cancel_recording(app: &Host) {
-    if let Some(menu) = menu(app) {
-        menu.input.cancel_capture();
-    }
+/// End the recording there is, whether it listens already or is about to, and get the turn for the next one.
+pub fn next_recording(app: &Host) -> u64 {
+    let Some(menu) = menu(app) else { return 0 };
+    let turn = menu.turn.fetch_add(1, Ordering::SeqCst) + 1;
+    menu.input.cancel_capture();
+    turn
 }
 
 #[cfg(test)]

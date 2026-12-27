@@ -91,7 +91,9 @@ pub enum Request {
     ListSignals {},
     /// A signal's last value (null: none).
     ReadSignal { id: String },
-    /// Record the next key, button or device input. Fails on a time-out, a lone Esc or a cancel.
+    /// Record the next keys, buttons or inputs of a device that are pressed together, as the shortcut of a menu:
+    /// `{ device, inputs, label }`. Null when nothing was pressed for ten seconds, after a lone Esc, a cancel, or
+    /// when another recording begins.
     CaptureBinding {},
     CancelCaptureBinding {},
     /// Whether global input works on this PC.

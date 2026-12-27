@@ -16,14 +16,12 @@ export const api = {
   listSignals: () => invoke("list_signals"),
   /// Read one signal now (null when it has no value).
   readSignal: (id) => invoke("read_signal", { id }),
-  captureBinding: () => invoke("capture_binding"),
   /// Save the profile `profileId` (Share), or all of them when null
   /// (Backup), to a file the user picks. The path, or null if cancelled.
   exportProfiles: (profileId = null) => invoke("export_profiles", { profileId }),
   /// Add the profiles of a file the user picks. `{ imported,
   /// keybinds_dropped, links_cleared, plugins }` (`plugins`: ones to install), or null if cancelled.
   importProfiles: () => invoke("import_profiles"),
-  cancelCaptureBinding: () => invoke("cancel_capture_binding"),
   /// Returns a JSON string of { instanceId: { state, error }, ... } — the
   /// in-memory, plugin-owned runtime cache (nothing is persisted to disk).
   getStates: () => invoke("get_states"),

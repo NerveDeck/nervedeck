@@ -7,7 +7,7 @@ use nervedeck_api::{Outcome, Request};
 use serde::Serialize;
 
 use crate::host::Host;
-use crate::{app_log, cmd_actions, cmd_config, cmd_icon_packs, cmd_icons, cmd_plugins, cmd_profiles, cmd_system, companion_state, deck_views, icon_assets, signals, terms, updates};
+use crate::{app_log, cmd_actions, cmd_config, cmd_icon_packs, cmd_icons, cmd_plugins, cmd_profiles, cmd_system, companion_state, deck_views, icon_assets, menu, signals, terms, updates};
 
 pub enum Answer {
     /// Already done. These run one after the other: a save never overtakes the one before it.
@@ -66,8 +66,15 @@ pub fn answer(host: Host, request: Request) -> Answer {
         CheckMatchPattern { pattern } => now(Ok(cmd_system::check_match_pattern(pattern))),
         ListSignals {} => now(Ok(signals::list_signals(host))),
         ReadSignal { id } => now(Ok(signals::read_signal(id, host))),
-        CaptureBinding {} => later(async move { cmd_system::capture_binding(host) }),
-        CancelCaptureBinding {} => now(Ok(cmd_system::cancel_capture_binding(host))),
+        CaptureBinding {} => {
+            // Its turn is taken here, in the order of the requests, so that a cancel never comes too early.
+            let turn = menu::next_recording(&host);
+            later(async move { cmd_system::capture_binding(host, turn) })
+        }
+        CancelCaptureBinding {} => {
+            menu::next_recording(&host);
+            now(Ok(()))
+        }
         GetInputPermissions {} => now(Ok(cmd_system::get_input_permissions())),
         RequestInputPermissions {} => later(async move { cmd_system::request_input_permissions(host) }),
         OpenPermissionSettings { kind } => now(Ok(cmd_system::open_permission_settings(kind))),
