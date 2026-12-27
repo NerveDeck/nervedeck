@@ -84,7 +84,7 @@ export const picker = {
     await t.sleep(400);
     await t.shows("rest", (colours) => !yellow(colours));
     t.poke(`move ${MOVING}`);
-    await t.shows("plays", yellow);
+    await t.shows("plays", yellow, true);
 
     // Searched, and picked without the mouse.
     t.poke(`${MIC} wait 200`);
