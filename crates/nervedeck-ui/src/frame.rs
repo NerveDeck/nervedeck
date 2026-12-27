@@ -16,7 +16,8 @@ use crate::picker;
 use crate::plugins::Plugins;
 use crate::profiles::edit::NewProfile;
 use crate::profiles::{self, Profiles};
-use crate::settings::Settings;
+use crate::parts;
+use crate::settings::{Section, Settings};
 
 actions!(nervedeck, [ShowProfiles, ShowDevices, ShowPlugins, ShowSettings]);
 
@@ -100,6 +101,8 @@ impl Frame {
         .detach();
         let plugins = cx.new(|cx| Plugins::new(window, cx));
         let page = cx.new(|cx| Settings::new(window, cx));
+        // The title bar says that there is an update.
+        cx.observe(&page, |_, _, cx| cx.notify()).detach();
         let mut frame = Self { page: Page::Profiles, profiles, devices, plugins, settings: page, mode: None, focus: cx.focus_handle() };
         frame.settle(settings, window, cx);
         frame.focus.focus(window, cx);
@@ -165,6 +168,11 @@ impl Frame {
                 let kind = if level == "error" { NotificationType::Error } else { NotificationType::Warning };
                 window.push_notification((kind, SharedString::from(message)), cx);
             }
+            Event::UpdateStatus(status) => {
+                if let Some(news) = self.settings.update(cx, |settings, cx| settings.take_update(&status, cx)) {
+                    self.tell_of_update(news, window, cx);
+                }
+            }
             // The devices are read again then, and that is among them.
             Event::WebClientPending { .. } => {}
             _ => {}
@@ -173,10 +181,14 @@ impl Frame {
 
     /// A plugin has something to say, or something is wrong with it.
     fn notice(&mut self, level: &str, plugin: String, message: String, window: &mut Window, cx: &mut Context<Self>) {
-        let this = cx.weak_entity();
+        struct Says;
+        // With something to do in it, it stays until that is done.
+        let key = SharedString::from(format!("{plugin}: {message}"));
+        let (this, id) = (cx.weak_entity(), key.clone());
         let show = move |_: &mut Notification, _: &mut Window, _: &mut Context<Notification>| {
-            let (this, plugin) = (this.clone(), plugin.clone());
+            let (this, plugin, id) = (this.clone(), plugin.clone(), id.clone());
             Button::new("show-plugin").small().label("Show plugin").on_click(move |_, window, cx| {
+                window.remove_notification1::<Says>(id.clone(), cx);
                 let _ = this.update(cx, |frame, cx| {
                     frame.go(Page::Plugins, window, cx);
                     frame.plugins.update(cx, |plugins, cx| plugins.choose(plugin.clone(), window, cx));
@@ -184,7 +196,24 @@ impl Frame {
             })
         };
         let kind = if level == "error" { NotificationType::Error } else { NotificationType::Info };
-        window.push_notification(Notification::new().with_type(kind).message(message).action(show), cx);
+        window.push_notification(Notification::new().id1::<Says>(key).with_type(kind).message(message).action(show), cx);
+    }
+
+    /// There is a newer NerveDeck. A second notice takes the place of the first.
+    fn tell_of_update(&mut self, news: String, window: &mut Window, cx: &mut Context<Self>) {
+        struct Update;
+        let this = cx.weak_entity();
+        let show = move |_: &mut Notification, _: &mut Window, _: &mut Context<Notification>| {
+            let this = this.clone();
+            Button::new("show-update").small().label("View").on_click(move |_, window, cx| {
+                window.remove_notification::<Update>(cx);
+                let _ = this.update(cx, |frame, cx| {
+                    frame.settings.update(cx, |settings, cx| settings.open(Section::Updates, window, cx));
+                    frame.go(Page::Settings, window, cx);
+                });
+            })
+        };
+        window.push_notification(Notification::new().id::<Update>().with_type(NotificationType::Info).message(news).action(show), cx);
     }
 
     /// Undo or redo, wherever the keyboard is on the page: a text field has its own.
@@ -237,12 +266,15 @@ impl Render for Frame {
             tabs = tabs.selected_index(open);
         }
         let tabs = tabs.on_click(cx.listener(|frame, tab: &usize, window, cx| frame.go(TABS[*tab].0, window, cx)));
+        let new = self.settings.read(cx).update(cx).map(|version| format!("Settings, NerveDeck {version} is available"));
+        let dot = new.as_ref().map(|_| parts::dot(cx).absolute().top_0().right_0());
+        let says = new.map_or(SharedString::from("Settings"), SharedString::from);
         let settings = Button::new("settings")
             .ghost()
             .small()
             .icon(IconName::Settings)
-            .accessibility_label("Settings")
-            .tooltip("Settings")
+            .accessibility_label(says.clone())
+            .tooltip(says)
             .selected(self.page == Page::Settings)
             .on_click(cx.listener(|frame, _, window, cx| frame.go(Page::Settings, window, cx)));
         let page = match self.page {
@@ -270,7 +302,7 @@ impl Render for Frame {
             .on_action(cx.listener(|frame, _: &Redo, window, cx| frame.step(false, window, cx)))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(TitleBar::new().on_close_window(close).child(h_flex().w_full().pr_2().justify_between().child(tabs).child(settings)))
+            .child(TitleBar::new().on_close_window(close).child(h_flex().w_full().pr_2().justify_between().child(tabs).child(div().relative().child(settings).children(dot))))
             .child(div().flex_1().min_h_0().child(page))
     }
 }

@@ -8,7 +8,6 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::text::{MarkdownExtensions, TextView};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -552,12 +551,7 @@ impl Plugins {
             Some(Err(e)) => quiet(format!("The readme can't be read: {e}")),
             Some(Ok(text)) if text.trim().is_empty() && is_foreign => quiet("There is more about it where its source code is.".into()),
             Some(Ok(text)) if text.trim().is_empty() => quiet("This plugin has no readme.".into()),
-            // Whoever made the plugin wrote it: it can only show text, and lead to the web.
-            Some(Ok(text)) => {
-                let text = TextView::markdown("readme", text.clone()).markdown_extensions(MarkdownExtensions::default().raw_html(false)).selectable(true);
-                let text = text.link(|link, _| is_web(&link.url).then(|| link.clone())).image_source(|_| ImageSource::Custom(std::sync::Arc::new(|_, _| None)));
-                div().max_w(px(720.)).text_sm().child(text)
-            }
+            Some(Ok(text)) => div().max_w(px(720.)).text_sm().child(parts::written("readme", text.clone())),
         }
     }
 
@@ -635,10 +629,6 @@ fn actions(plugin: &Plugin, cx: &mut App) -> Div {
     let actions: Vec<_> = actions.collect();
     let none = actions.is_empty().then(|| div().text_sm().text_color(muted).child("This plugin has no actions."));
     v_flex().max_w(px(720.)).children(none).children(actions)
-}
-
-fn is_web(url: &str) -> bool {
-    url.starts_with("https://") || url.starts_with("http://")
 }
 
 fn last_lines(text: &str, count: usize) -> &str {

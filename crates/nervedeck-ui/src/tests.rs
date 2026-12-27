@@ -104,6 +104,9 @@ struct Fake {
     /// What the system permits, and what comes of asking the user for more.
     permits: Value,
     password: Option<Outcome>,
+    /// How it stands with updates, and what comes of having the engine do something about it.
+    updates: Value,
+    applied: Option<Outcome>,
     /// Every request, oldest first.
     asked: Vec<Request>,
     /// Keep the answers back until they are let go.
@@ -321,6 +324,8 @@ impl Fake {
             }
             Request::GetSettings {} => json!(self.settings.to_string()),
             Request::GetAutostart {} => json!(self.starts),
+            Request::GetUpdateStatus {} => self.updates.clone(),
+            Request::CheckForUpdate {} | Request::ApplyUpdate {} => self.applied.clone().unwrap()?,
             Request::GetInputPermissions {} => self.permits.clone(),
             Request::RequestInputPermissions {} => self.password.clone().unwrap()?,
             Request::SetAutostart { .. } if self.refuses.is_some() => return Err(self.refuses.clone().unwrap()),
@@ -404,6 +409,9 @@ fn with(cx: &mut TestAppContext, settings: Value, mut fake: Fake) -> Opened {
     }
     if fake.gateway.is_null() {
         fake.gateway = json!({ "enabled": true, "name": "Desk", "urls": ["http://192.168.1.5:7878"], "qr": "{\"http\":\"http://192.168.1.5:7878\"}" });
+    }
+    if fake.updates.is_null() {
+        fake.updates = json!({ "phase": "idle", "current": "0.6.0", "version": null, "notes": null, "action": null, "url": null, "error": null, "move_to_applications": false, "supported": true });
     }
     let fake = Rc::new(RefCell::new(fake));
     layouts();

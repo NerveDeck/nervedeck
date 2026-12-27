@@ -131,6 +131,8 @@ fn what_a_plugin_says_is_shown_and_leads_to_it(cx: &mut TestAppContext) {
     assert_eq!(open.notices(cx), 1);
     open.click("show-plugin", cx);
     open.later(1, cx);
+    assert_eq!(open.notices(cx), 0);
+    open.later(1, cx);
     assert_eq!(open.installed(cx), ["Lights", "> OBS Studio"]);
     assert!(open.shows(SharedString::from("start"), cx));
 }

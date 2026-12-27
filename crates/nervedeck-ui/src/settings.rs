@@ -15,19 +15,23 @@ use crate::parts;
 use crate::tile::lucide;
 
 mod permissions;
+mod updates;
 pub use permissions::Permissions;
+use updates::Updates;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Section {
     General,
     Permissions,
+    Updates,
 }
 
 /// What a section is called, its icon, and what its line in the list is known by.
-const SECTIONS: [(Section, &str, &str, &str); 2] = [
+const SECTIONS: [(Section, &str, &str, &str); 3] = [
     (Section::General, "General", "sliders-horizontal", "section-general"),
     // The engine's texts lead there by this name.
     (Section::Permissions, "Permissions", "shield-check", "section-permissions"),
+    (Section::Updates, "Updates", "circle-arrow-up", "section-updates"),
 ];
 
 /// The setting's value and its name.
@@ -55,6 +59,7 @@ pub struct Settings {
     /// NerveDeck starts when the user signs in. None: that isn't known yet.
     starts: Option<bool>,
     permissions: Entity<Permissions>,
+    updates: Entity<Updates>,
     on_screen: bool,
     keys: FocusHandle,
     scroll: ScrollHandle,
@@ -63,11 +68,15 @@ pub struct Settings {
 
 impl Settings {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let updates = cx.new(Updates::new);
+        // The list says that there is one.
+        cx.observe(&updates, |_, _, cx| cx.notify()).detach();
         Self {
             all: Value::Null,
             section: Section::General,
             starts: None,
             permissions: cx.new(|cx| Permissions::new(window, cx)),
+            updates,
             on_screen: false,
             keys: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -79,6 +88,17 @@ impl Settings {
     pub fn take(&mut self, all: &Value, cx: &mut Context<Self>) {
         self.all = all.clone();
         cx.notify();
+    }
+
+    /// The newer NerveDeck there is.
+    pub fn update<'a>(&self, cx: &'a App) -> Option<&'a str> {
+        self.updates.read(cx).found()
+    }
+
+    /// It stands so with updates now. Some: what to tell the user of it.
+    pub fn take_update(&mut self, status: &Value, cx: &mut Context<Self>) -> Option<String> {
+        let news = self.updates.update(cx, |updates, cx| updates.take(status, cx));
+        news.filter(|_| !(self.on_screen && self.section == Section::Updates))
     }
 
     pub fn set_on_screen(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -110,7 +130,7 @@ impl Settings {
     fn sections(&self) -> impl Iterator<Item = (Section, &'static str, &'static str, &'static str)> {
         SECTIONS.into_iter().filter(|(section, ..)| match section {
             Section::Permissions => cfg!(target_os = "linux"),
-            Section::General => true,
+            Section::General | Section::Updates => true,
         })
     }
 
@@ -179,9 +199,13 @@ impl Settings {
         let focused = self.keys.is_focused(window) && window.last_input_was_keyboard();
         let lines = self.sections().map(|(section, name, icon, id)| {
             let on = section == self.section;
-            parts::entry(parts::line(on, focused, cx), id, name, on, cx)
+            let new = if section == Section::Updates { self.update(cx) } else { None };
+            let says = new.map_or_else(|| name.to_owned(), |new| format!("{name}, {new} is available"));
+            let dot = new.map(|_| parts::dot(cx));
+            parts::entry(parts::line(on, focused, cx), id, says, on, cx)
                 .child(lucide(icon).size(px(16.)).flex_shrink_0())
-                .child(name)
+                .child(div().flex_1().child(name))
+                .children(dot)
                 .on_click(cx.listener(move |this, _, window, cx| this.open(section, window, cx)))
                 .test_support()
         });
@@ -228,6 +252,7 @@ impl Render for Settings {
         let body = match self.section {
             Section::General => self.general(cx).into_any_element(),
             Section::Permissions => self.permissions.clone().into_any_element(),
+            Section::Updates => self.updates.clone().into_any_element(),
         };
         let body = v_flex().w_full().max_w(px(680.)).child(body);
         let page = v_flex().id("section").size_full().px_6().py_4().items_center().track_scroll(&self.page).overflow_y_scroll().child(body);

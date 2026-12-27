@@ -95,6 +95,70 @@ fn access_that_is_given_in_a_terminal_shows(cx: &mut TestAppContext) {
     assert!(!open.shows("allow", cx));
 }
 
+/// What the engine says of updates.
+fn stands(phase: &str, more: Value) -> Value {
+    let mut status = json!({ "phase": phase, "current": "0.6.0", "version": "0.7.0", "notes": "- New *things*", "action": "package", "error": null, "supported": true });
+    status.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    status
+}
+
+#[gpui_kit::test]
+fn an_update_is_told_of_once(cx: &mut TestAppContext) {
+    let open = with(cx, json!({}), Fake { doc: json!({ "deck_profiles": profiles() }), ..Default::default() });
+    let hear = |phase, cx: &mut TestAppContext| open.hear(Event::UpdateStatus(stands(phase, json!({}))), cx);
+    assert_eq!(open.label_of("settings", cx).as_deref(), Some("Settings"));
+    ["checking", "available", "checking"].into_iter().for_each(|phase| hear(phase, cx));
+    assert_eq!((open.notices(cx), open.label_of("settings", cx).as_deref()), (1, Some("Settings, NerveDeck 0.7.0 is available")));
+    open.later(1, cx);
+    open.click("show-update", cx);
+    assert_eq!(open.label_of("open-section", cx).as_deref(), Some("Updates"));
+    assert_eq!(open.label_of("section-updates", cx).as_deref(), Some("Updates, 0.7.0 is available"));
+    // It looks again every few hours, also while the user is elsewhere.
+    open.go(1, cx);
+    open.later(20, cx);
+    ["checking", "available"].into_iter().for_each(|phase| hear(phase, cx));
+    assert_eq!(open.notices(cx), 0);
+    open.hear(Event::UpdateStatus(stands("available", json!({ "version": "0.8.0" }))), cx);
+    assert_eq!(open.notices(cx), 1, "another one");
+    open.hear(Event::UpdateStatus(stands("up_to_date", json!({}))), cx);
+    assert_eq!(open.label_of("settings", cx).as_deref(), Some("Settings"));
+}
+
+#[gpui_kit::test]
+fn an_update_from_before_the_window_was_there_shows(cx: &mut TestAppContext) {
+    let open = with(cx, json!({}), Fake { doc: json!({ "deck_profiles": profiles() }), updates: stands("available", json!({})), ..Default::default() });
+    assert_eq!((open.notices(cx), open.label_of("settings", cx).as_deref()), (0, Some("Settings, NerveDeck 0.7.0 is available")));
+}
+
+#[gpui_kit::test]
+fn an_update_is_installed(cx: &mut TestAppContext) {
+    let open = opened(cx, json!({}), Fake { applied: Some(Ok(Value::Null)), ..Default::default() });
+    open.click("section-updates", cx);
+    let says = |cx: &mut TestAppContext| open.label_of("updates", cx).unwrap();
+    let asked = || open.fake.borrow().asked.last().cloned().unwrap();
+    assert!(says(cx).starts_with("NerveDeck 0.6.0. NerveDeck looks for"), "{}", says(cx));
+    assert!(!open.shows("apply-update", cx));
+    open.click("look-for-updates", cx);
+    assert_eq!(asked(), Request::CheckForUpdate {});
+    open.hear(Event::UpdateStatus(stands("available", json!({}))), cx);
+    assert_eq!(open.notices(cx), 0, "the page says so");
+    assert!(says(cx).starts_with("NerveDeck 0.7.0 is available. You have 0.6.0. Your desktop asks for your password"), "{}", says(cx));
+
+    // The question for the password: closed, and one that can't be shown. That stays to be read.
+    open.fake.borrow_mut().applied = Some(Err("cancelled".into()));
+    open.click("apply-update", cx);
+    assert_eq!((asked(), open.shows("copy-trouble", cx)), (Request::ApplyUpdate {}, false));
+    open.fake.borrow_mut().applied = Some(Err("Install it yourself: sudo pacman -U it".into()));
+    open.click("apply-update", cx);
+    open.click("copy-trouble", cx);
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("Install it yourself: sudo pacman -U it"));
+
+    open.hear(Event::UpdateStatus(stands("error", json!({ "error": "offline" }))), cx);
+    assert_eq!(says(cx), "NerveDeck 0.6.0. NerveDeck couldn't look for a newer version: offline");
+    open.hear(Event::UpdateStatus(stands("idle", json!({ "supported": false }))), cx);
+    assert!(says(cx).contains("test build") && !open.shows("look-for-updates", cx));
+}
+
 #[gpui_kit::test]
 fn the_look_is_chosen(cx: &mut TestAppContext) {
     let open = opened(cx, json!({ "appearance": "light" }), Fake::default());

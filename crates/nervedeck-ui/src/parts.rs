@@ -2,6 +2,7 @@
 
 use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::text::{MarkdownExtensions, TextView};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -57,6 +58,18 @@ pub fn settings(id: &'static str, says: &'static str, body: Option<Div>, scroll:
         div().relative().w_full().flex_1().min_h_0().child(page).vertical_scrollbar(scroll)
     });
     v_flex().id(id).role(Role::Region).aria_label(says).w(px(300.)).h_full().flex_shrink_0().border_l_1().border_color(cx.theme().border).children(page)
+}
+
+/// A text in Markdown, whoever wrote it: it can only show text, and lead to the web.
+pub fn written(id: &'static str, text: SharedString) -> TextView {
+    let is_web = |url: &str| url.starts_with("https://") || url.starts_with("http://");
+    let text = TextView::markdown(id, text).markdown_extensions(MarkdownExtensions::default().raw_html(false)).selectable(true);
+    text.link(move |link, _| is_web(&link.url).then(|| link.clone())).image_source(|_| ImageSource::Custom(std::sync::Arc::new(|_, _| None)))
+}
+
+/// A dot: there is something new there.
+pub fn dot(cx: &App) -> Div {
+    div().flex_shrink_0().size_2().rounded_full().bg(cx.theme().primary)
 }
 
 /// What stays below the settings, whatever part of them is seen.
