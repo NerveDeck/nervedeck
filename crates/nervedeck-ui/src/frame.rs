@@ -31,6 +31,7 @@ pub fn init(cx: &mut App) {
     edit::init(cx);
     profiles::edit::init(cx);
     picker::init(cx);
+    crate::plugins::init(cx);
     // At the top it would be over the buttons there.
     let theme = Theme::global_mut(cx);
     theme.notification.placement = Anchor::BottomRight;

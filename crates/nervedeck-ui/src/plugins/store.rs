@@ -1,0 +1,289 @@
+//! The store: cards of the plugins that can be installed, and of those there is a newer version of.
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use nervedeck_api::{RegistryPlugin, Request};
+
+use super::known::{self, Plugin};
+use super::{picture, Doing, Plugins};
+use crate::engine::ask;
+use crate::parts;
+use crate::tile::lucide;
+
+/// How tall a row of cards is with the space below it, and how wide a card is at least.
+const ROW: Pixels = px(132.);
+const CARD: Pixels = px(300.);
+
+/// A page of the store.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Store {
+    Discover,
+    Updates,
+}
+
+pub(super) const STORE: [(Store, &str, &str); 2] = [(Store::Discover, "Discover", "compass"), (Store::Updates, "Updates", "circle-arrow-up")];
+
+/// What the engine reads from the web.
+#[derive(Default)]
+pub(super) enum Offers<T> {
+    #[default]
+    Unknown,
+    OnTheirWay,
+    Failed(String),
+    Here(Vec<T>),
+}
+
+impl<T> Offers<T> {
+    pub fn all(&self) -> &[T] {
+        if let Self::Here(all) = self { all } else { &[] }
+    }
+}
+
+actions!(plugin_store, [ToCards]);
+
+pub(super) fn init(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("down", ToCards, Some("PluginStore > Input"))]);
+}
+
+impl Plugins {
+    /// Show this page of the store.
+    pub(super) fn visit(&mut self, store: Store, cx: &mut Context<Self>) {
+        self.open = None;
+        if self.store != store {
+            self.store = store;
+            self.start_over(cx);
+        }
+        cx.notify();
+    }
+
+    /// Something else is looked for: from the first card on.
+    pub(super) fn start_over(&mut self, cx: &mut Context<Self>) {
+        self.on = 0;
+        self.cards.scroll_to_item(0, ScrollStrategy::Top);
+        self.fill(cx);
+    }
+
+    /// Read what the registry has.
+    pub(super) fn look_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.offers = Offers::OnTheirWay;
+        let offers = ask::<String>(Request::FetchPluginRegistry {}, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let offers = offers.await.and_then(|text| known::read::<RegistryPlugin>(&text));
+            this.update_in(cx, |this, window, cx| {
+                this.offers = match offers {
+                    Ok(offers) => Offers::Here(offers),
+                    Err(e) => Offers::Failed(e),
+                };
+                this.fill(cx);
+                // The registry may have a readme for one that has none itself.
+                if this.open.is_some() && !matches!(&this.readme, Some(Ok(text)) if !text.is_empty()) {
+                    this.fetch(window, cx);
+                }
+            })
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// List what the page shows of the store.
+    pub(super) fn fill(&mut self, cx: &mut Context<Self>) {
+        let update = |plugin: &known::Installed| self.find(&plugin.id).is_some_and(|plugin| plugin.update().is_some());
+        self.updates = self.installed.iter().flatten().filter(|plugin| update(plugin)).map(|plugin| plugin.id.clone()).collect();
+        let text = self.search.read(cx).value();
+        let is_kind = |offer: &&RegistryPlugin| self.kind.as_ref().is_none_or(|kind| offer.tags.contains(kind));
+        let all: Vec<String> = match self.store {
+            Store::Discover => known::offered(self.offers.all()).into_iter().filter(is_kind).map(|offer| offer.id.clone()).collect(),
+            Store::Updates => self.updates.clone(),
+        };
+        self.found = all.into_iter().filter(|id| self.find(id).is_some_and(|plugin| plugin.is_found(&text))).collect();
+        self.on = self.on.min(self.found.len().saturating_sub(1));
+        cx.notify();
+    }
+
+    /// Install it, or its newer version.
+    pub(super) fn get(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let request = |id: String| {
+            let uuid = self.find(&id)?.offer?.uuid;
+            Some((id, Request::InstallRegistryPlugin { uuid }))
+        };
+        let what = ids.into_iter().filter_map(request).collect();
+        self.act(Doing::Installing, what, window, cx);
+    }
+
+    /// Show a plugin of the page that is open. Its way back leads here.
+    pub(super) fn enter(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.on = self.found.iter().position(|found| *found == id).unwrap_or_default();
+        self.choose(id, window, cx);
+        self.is_from_store = true;
+        self.inside.focus(window, cx);
+    }
+
+    pub(super) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = None;
+        self.grid.focus(window, cx);
+        cx.notify();
+    }
+
+    fn to_cards(&mut self, _: &ToCards, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.found.is_empty() {
+            self.grid.focus(window, cx);
+        }
+    }
+
+    /// The keyboard is on the cards, of which so many are in a row.
+    fn on_card_key(&mut self, event: &KeyDownEvent, across: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (key, last) = (event.keystroke.key.as_str(), self.found.len().saturating_sub(1));
+        if event.keystroke.modifiers.modified() || self.found.is_empty() {
+            return;
+        }
+        match key {
+            "enter" | "space" => return self.enter(self.found[self.on].clone(), window, cx),
+            "up" if self.on < across => self.search.update(cx, |search, cx| search.focus(window, cx)),
+            "up" => self.on -= across,
+            // The last row may be shorter.
+            "down" if self.on / across < last / across => self.on = (self.on + across).min(last),
+            "down" => {}
+            "left" => self.on = self.on.saturating_sub(1),
+            "right" => self.on = (self.on + 1).min(last),
+            "home" => self.on = 0,
+            "end" => self.on = last,
+            _ => return,
+        }
+        self.cards.scroll_to_item(self.on / across, ScrollStrategy::Nearest);
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    pub(super) fn store_page(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let (_, name, _) = STORE.into_iter().find(|(store, ..)| *store == self.store).unwrap_or(STORE[0]);
+        let all = (self.store == Store::Updates && !self.updates.is_empty()).then(|| {
+            let is_busy = self.updates.iter().all(|id| self.doing.contains_key(id));
+            let all = Button::new("update-all").primary().small().label("Update all").loading(is_busy).disabled(is_busy);
+            all.on_click(cx.listener(|this, _, window, cx| this.get(this.updates.clone(), window, cx)))
+        });
+        let search = div().w(px(260.)).child(Input::new(&self.search).id("search-plugins").small().prefix(lucide("search").small().text_color(muted)).cleanable(true));
+        let bar = parts::bar(cx).child(div().flex_1().min_w_0().truncate().font_semibold().child(name)).child(search).children(all);
+        v_flex().flex_1().min_w_0().h_full().key_context("PluginStore").on_action(cx.listener(Self::to_cards)).child(bar).children(self.kinds(cx)).child(self.offered(window, cx))
+    }
+
+    /// The kinds there are, to see only those.
+    fn kinds(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let kinds = known::kinds(self.offers.all());
+        if self.store != Store::Discover || kinds.is_empty() {
+            return None;
+        }
+        let at = self.kind.as_ref().and_then(|kind| kinds.iter().position(|is| is == kind)).map_or(0, |at| at + 1);
+        let tabs = std::iter::once("All".to_owned()).chain(kinds.iter().cloned()).map(|kind| Tab::new().label(kind));
+        let tabs = TabBar::new("kinds").pill().small().selected_index(at).children(tabs);
+        let tabs = tabs.on_click(cx.listener(move |this, at: &usize, _, cx| {
+            this.kind = at.checked_sub(1).and_then(|at| kinds.get(at)).cloned();
+            this.start_over(cx);
+        }));
+        Some(div().flex_shrink_0().px_6().pt_4().child(tabs))
+    }
+
+    /// The cards, or why there are none.
+    fn offered(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let quiet = |text: SharedString| div().text_sm().text_color(muted).child(text);
+        let instead = match &self.offers {
+            Offers::Unknown | Offers::OnTheirWay => quiet("Looking for plugins…".into()),
+            Offers::Failed(e) => {
+                let retry = Button::new("retry").outline().small().label("Try again").on_click(cx.listener(|this, _, window, cx| {
+                    crate::icons::try_again(cx);
+                    this.look_up(window, cx);
+                }));
+                let why = quiet(format!("What plugins there are can't be read: {e}").into());
+                v_flex().items_start().gap_4().child(why.id("store-failed").role(Role::Alert).aria_label("What plugins there are can't be read").test_support()).child(retry)
+            }
+            Offers::Here(_) if !self.found.is_empty() => return self.cards(window, cx).into_any_element(),
+            Offers::Here(_) if self.store == Store::Updates && self.updates.is_empty() => quiet("All plugins are up to date.".into()),
+            Offers::Here(_) => quiet("Nothing is found.".into()),
+        };
+        div().flex_1().p_6().child(instead).into_any_element()
+    }
+
+    fn cards(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Beside the list at the left. That it is a little less with a shadow around the window doesn't matter.
+        let across = ((window.viewport_size().width - px(220.)) / CARD).floor().max(1.) as usize;
+        let rows = self.found.len().div_ceil(across);
+        let focused = self.grid.is_focused(window) && window.last_input_was_keyboard();
+        let cards = cx.processor(move |this: &mut Self, shown: std::ops::Range<usize>, _: &mut Window, cx| {
+            let row = |row: usize| {
+                let cards = (row * across..(row + 1) * across).map(|n| match this.found.get(n).and_then(|id| this.find(id)) {
+                    Some(plugin) => this.card(&plugin, focused && this.on == n, cx).into_any_element(),
+                    // As wide as those above.
+                    None => div().flex_1().into_any_element(),
+                });
+                h_flex().h(ROW).px_6().pb_3().gap_3().items_stretch().children(cards.collect::<Vec<_>>())
+            };
+            shown.map(row).collect::<Vec<_>>()
+        });
+        let cards = uniform_list("cards", rows, cards).track_scroll(&self.cards).size_full();
+        let grid = div().id("store").role(Role::ListBox).aria_label("Plugins to choose from").track_focus(&self.grid).tab_index(0).size_full();
+        let grid = grid.on_key_down(cx.listener(move |this, event, window, cx| this.on_card_key(event, across, window, cx)));
+        div().relative().flex_1().min_h_0().mt_4().child(grid.child(cards)).vertical_scrollbar(&self.cards)
+    }
+
+    fn card(&self, plugin: &Plugin, on: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let (theme, id) = (cx.theme(), plugin.id().to_owned());
+        let (muted, border, ring, accent, radius) = (theme.muted_foreground, theme.border, theme.ring, theme.accent, theme.radius_lg);
+        let update = plugin.update();
+        let below = match (self.store, update) {
+            (Store::Updates, Some(new)) => format!("Version {new}. You have {}.", plugin.version().unwrap_or("an older one")),
+            _ => plugin.author().to_owned(),
+        };
+        let says = [plugin.name(), if update.is_some() { "update available" } else if plugin.installed.is_some() { "installed" } else { "" }];
+        let says = says.into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(", ");
+        let name = v_flex().flex_1().min_w_0().child(div().text_sm().font_medium().truncate().child(plugin.name().to_owned())).child(div().text_xs().text_color(muted).truncate().child(below));
+        let top = h_flex().gap_3().child(picture(plugin, px(36.), cx)).child(name).child(self.offer(plugin, cx));
+        let open = id.clone();
+        v_flex()
+            .id(SharedString::from(format!("card-{id}")))
+            .role(Role::ListBoxOption)
+            .aria_label(says)
+            .aria_selected(on)
+            .flex_1()
+            .min_w_0()
+            .p_3()
+            .gap_3()
+            .rounded(radius)
+            .border_1()
+            .border_color(if on { ring } else { border })
+            .hover(|card| card.bg(accent.opacity(0.5)))
+            .child(top)
+            .child(div().text_sm().text_color(muted).line_clamp(2).child(plugin.summary().to_owned()))
+            .on_click(cx.listener(move |this, _, window, cx| this.enter(open.clone(), window, cx)))
+            .test_support()
+    }
+
+    /// The button that installs or updates it, or that there is nothing to do. The keyboard gets to it on the plugin's
+    /// own page.
+    fn offer(&self, plugin: &Plugin, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        if plugin.installed.is_some() && plugin.update().is_none() && !self.doing.contains_key(plugin.id()) {
+            return div().flex_shrink_0().text_xs().text_color(muted).child("Installed").into_any_element();
+        }
+        let button = self.get_button(plugin, SharedString::from(format!("get-{}", plugin.id())).into(), false, cx).tab_stop(false);
+        // A click on it doesn't open the card too.
+        div().id("offer").flex_shrink_0().on_click(|_, _, cx| cx.stop_propagation()).child(button).into_any_element()
+    }
+
+    /// `whole`: it says which version there is.
+    pub(super) fn get_button(&self, plugin: &Plugin, name: ElementId, whole: bool, cx: &mut Context<Self>) -> Button {
+        let (id, update, doing) = (plugin.id().to_owned(), plugin.update(), self.doing.get(plugin.id()).copied());
+        let label = match update {
+            Some(new) if whole => format!("Update to {new}"),
+            Some(_) => "Update".into(),
+            None => "Get".into(),
+        };
+        let button = Button::new(name).small().label(label).loading(doing == Some(Doing::Installing)).disabled(doing.is_some());
+        button.when(whole, |button| button.primary()).when(!whole, |button| button.secondary()).on_click(cx.listener(move |this, _, window, cx| this.get(vec![id.clone()], window, cx)))
+    }
+}

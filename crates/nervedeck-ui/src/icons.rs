@@ -37,24 +37,45 @@ impl Global for Pictures {}
 /// In the colour of the text around it, or as it is when it's a picture. Without a value, or when it can't be
 /// drawn, `instead`.
 pub fn icon(value: Option<&str>, instead: &str, size: Pixels, cx: &mut App) -> AnyElement {
-    let name = match value {
-        Some(value) if lucide::svg(value).is_none() => match picture(value, cx) {
-            Some(picture) => return img(picture).size(size).flex_shrink_0().into_any_element(),
-            None => instead,
-        },
-        other => other.unwrap_or(instead),
-    };
-    Icon::empty().path(format!("lucide/{name}.svg")).size(size).flex_shrink_0().into_any_element()
+    match value {
+        Some(value) if lucide::svg(value).is_none() => {
+            let dark = cx.theme().mode.is_dark();
+            let picture = picture((value.to_owned(), dark), |cx| Request::GetIconImage { icon: value.to_owned(), ink: Some(ink(cx)) }, cx);
+            drawn(picture, instead, size)
+        }
+        other => drawn(None, other.unwrap_or(instead), size),
+    }
+}
+
+/// Of a plugin in the registry, the same in dark and light.
+pub fn of_registry(uuid: &str, instead: &str, size: Pixels, cx: &mut App) -> AnyElement {
+    let picture = picture((format!("{REGISTRY}{uuid}"), false), |_| Request::GetRegistryIcon { uuid: uuid.to_owned() }, cx);
+    drawn(picture, instead, size)
+}
+
+/// No icon's value begins like this.
+const REGISTRY: &str = "registry:";
+
+/// Icons of the registry that couldn't be read are asked for again.
+pub fn try_again(cx: &mut App) {
+    cx.default_global::<Pictures>().0.retain(|(value, _), image| image.is_some() || !value.starts_with(REGISTRY));
+}
+
+/// The picture, or else the Lucide icon with this name.
+fn drawn(picture: Option<Arc<Image>>, name: &str, size: Pixels) -> AnyElement {
+    match picture {
+        Some(picture) => img(picture).size(size).flex_shrink_0().into_any_element(),
+        None => Icon::empty().path(format!("lucide/{name}.svg")).size(size).flex_shrink_0().into_any_element(),
+    }
 }
 
 /// What the engine has for it; asked for once, and drawn when it's here.
-fn picture(value: &str, cx: &mut App) -> Option<Arc<Image>> {
-    let key = (value.to_owned(), cx.theme().mode.is_dark());
+fn picture(key: (String, bool), request: impl FnOnce(&App) -> Request, cx: &mut App) -> Option<Arc<Image>> {
     if let Some(known) = cx.default_global::<Pictures>().0.get(&key) {
         return known.clone();
     }
     cx.default_global::<Pictures>().0.insert(key.clone(), None);
-    let answer = ask::<IconImage>(Request::GetIconImage { icon: value.to_owned(), ink: Some(ink(cx)) }, cx);
+    let answer = ask::<IconImage>(request(cx), cx);
     cx.spawn(async move |cx| match answer.await.and_then(|image| decode(&image)) {
         Ok(image) => cx.update(|cx| {
             cx.default_global::<Pictures>().0.insert(key, Some(Arc::new(image)));

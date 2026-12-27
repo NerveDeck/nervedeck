@@ -126,6 +126,10 @@ struct Fake {
     /// Plugins besides Lights, as the catalog has them, and how each runs.
     plugins: Vec<Value>,
     runs: Value,
+    /// What the registry has, unless it can't be reached, and the UUIDs of those that can't be installed.
+    offers: Vec<Value>,
+    offline: bool,
+    broken: Vec<String>,
 }
 
 /// A PNG with one pixel.
@@ -199,6 +203,21 @@ impl Fake {
                 self.plugins.retain(|plugin| plugin["manifest"]["id"] != *id);
                 self.news.push(Event::PluginCatalogChanged);
                 Value::Null
+            }
+            Request::FetchPluginRegistry {} | Request::FetchRegistryReadme { .. } | Request::GetRegistryIcon { .. } if self.offline => return Err("offline".into()),
+            Request::FetchPluginRegistry {} => json!(json!(self.offers).to_string()),
+            Request::FetchRegistryReadme { url } => json!(format!("From {url}")),
+            Request::GetRegistryIcon { .. } => json!({ "mime": "image/png", "base64": DOT, "forever": true }),
+            Request::InstallRegistryPlugin { uuid } => {
+                if self.broken.contains(&uuid) {
+                    return Err("the download doesn't match the registry's checksum; nothing was installed".into());
+                }
+                let offer = self.offers.iter().find(|offer| offer["uuid"] == *uuid).ok_or("not in the registry")?;
+                let installed = json!({ "manifest": { "id": offer["id"], "name": offer["name"], "version": offer["version"] }, "actions": { "actions": [] } });
+                self.plugins.retain(|plugin| plugin["manifest"]["id"] != offer["id"]);
+                self.plugins.push(installed.clone());
+                self.news.push(Event::PluginCatalogChanged);
+                json!(installed.to_string())
             }
             Request::ListInstalledApps {} => {
                 let studio = json!({ "label": "Studio", "value": app_file("studio"), "working_dir": "/opt/studio" });
