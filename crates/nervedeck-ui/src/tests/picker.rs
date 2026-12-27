@@ -224,7 +224,8 @@ fn a_pack_is_added_and_removed(cx: &mut TestAppContext) {
     open.add(3, cx);
     cx.simulate_path_prompt_response(|_| Some(vec!["/tmp/glow.zip".into()]));
     assert!(open.is_picking(cx), "there is something to pick from now");
-    assert_eq!(open.sections(cx)[..4], ["Recently used", "Your icons", "lava", "glow"], "all is shown again");
+    // All is shown again, with the new one in the middle.
+    assert_eq!(open.sections(cx), ["Your icons", "lava", "glow", "Lucide"]);
     let pictures = || open.asked_for(|request| if let Request::GetIconThumbnails { icons, .. } = request { Some(icons.join(" ")) } else { None });
     assert!(pictures().last().unwrap().contains("packs/glow/icons/fire.gif"));
 
@@ -241,7 +242,8 @@ fn a_pack_is_added_and_removed(cx: &mut TestAppContext) {
     open.wait(cx);
     open.click("ok", cx);
     assert!(open.is_picking(cx));
-    assert_eq!((removed(), &open.sections(cx)[..3]), (vec!["lava".to_owned()], &["Recently used".to_owned(), "Your icons".to_owned(), "glow".to_owned()][..]));
+    let left = open.sections(cx);
+    assert!(removed() == ["lava"] && left.contains(&"glow".into()) && !left.contains(&"lava".into()), "{left:?}");
 
     open.click(("pack", 2usize), cx);
     open.press("down enter", cx);

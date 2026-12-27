@@ -61,7 +61,7 @@ pub fn open(now: Option<String>, picked: impl Fn(Option<String>, &mut Window, &m
     window.open_dialog(cx, move |dialog, _, _| {
         let closed = picker.downgrade();
         // Enter picks an icon, which closes it.
-        let dialog = dialog.w(px(560.)).title("Choose an icon").on_ok(|_, _, _| false).child(picker.clone());
+        let dialog = dialog.w(px(576.)).title("Choose an icon").on_ok(|_, _, _| false).child(picker.clone());
         dialog.on_close(move |_, _, cx| drop(closed.update(cx, |picker, _| picker.is_over = true)))
     });
     search.update(cx, |search, cx| search.focus(window, cx));
@@ -718,7 +718,8 @@ impl Render for Picker {
                     .h(LIST.min(window.viewport_size().height - REST))
                     .map(|list| match nothing {
                         Some(nothing) => list.child(nothing),
-                        None => list.child(lines.track_scroll(&self.scroll)).vertical_scrollbar(&self.scroll),
+                        // The scrollbar is beside them: it takes every click on what is under it.
+                        None => list.child(lines.track_scroll(&self.scroll).w(TILE * ACROSS as f32)).vertical_scrollbar(&self.scroll),
                     }),
             )
             .children(self.wrong.clone().map(|wrong| div().id("wrong").role(Role::Alert).aria_label(wrong.clone()).text_sm().text_color(danger).child(wrong).test_support()))
