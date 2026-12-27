@@ -356,6 +356,42 @@ pub struct PluginDevice {
     pub strip: Option<Size>,
 }
 
+/// A plugin of the registry, one of [`Request::FetchPluginRegistry`].
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegistryPlugin {
+    /// The one it has when it is installed.
+    pub id: String,
+    pub uuid: String,
+    pub name: String,
+    pub summary: Option<String>,
+    pub description: Option<String>,
+    pub author: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub featured: bool,
+    pub repository_url: Option<String>,
+    pub version: String,
+    pub released: Option<String>,
+    pub readme_url: Option<String>,
+    /// The systems it can be installed on.
+    #[serde(default)]
+    pub platforms: Vec<String>,
+}
+
+/// A plugin nobody at NerveDeck has looked at, one of [`Request::FetchOpenactionCatalogue`].
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct CommunityPlugin {
+    /// The one it has when it is installed.
+    pub id: String,
+    pub uuid: String,
+    pub name: String,
+    pub author: String,
+    pub description: String,
+    pub repository: String,
+}
+
 /// What happened, for a window that is open. As JSON: `{ "event": "plugin-connected", "payload": … }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "payload", rename_all = "kebab-case")]

@@ -30,6 +30,7 @@ mod inspector;
 mod parts;
 mod picker;
 mod pictures;
+mod plugins;
 mod profiles;
 mod rules;
 mod shortcut;

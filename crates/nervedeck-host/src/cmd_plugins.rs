@@ -355,6 +355,8 @@ mod registry_tests {
         assert_eq!(v["version"], "2.0.0");
         assert_eq!(v["platforms"], json!(["linux"]));
         assert!(registry_view(&json!({"uuid": "a", "name": "A"})).is_none());
+        let read: nervedeck_api::RegistryPlugin = serde_json::from_value(v).unwrap();
+        assert_eq!((read.uuid.as_str(), read.platforms), ("com.nervedeck.obs", vec!["linux".to_owned()]));
     }
 
     #[test]
