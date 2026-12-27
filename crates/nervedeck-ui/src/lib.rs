@@ -117,8 +117,11 @@ async fn show(engine: &Arc<Engine>, mut said: UnboundedReceiver<ToWindow>, cx: &
                 })?;
                 engine.tell(&ToEngine::Shown)?;
             }
-            // A plugin's own settings page (plan 6.4).
-            ToWindow::OpenPage { title, .. } => log::warn!("The settings page of {title} can't be shown in this window yet"),
+            // A plugin's own settings page that this window can't draw: the browser shows it.
+            ToWindow::OpenPage { title, url, .. } => {
+                log::info!("The settings page of {title} opens in the browser");
+                cx.update(|cx| cx.open_url(&url));
+            }
             ToWindow::Close => {
                 window.update(cx, |_, window, cx| frame.update(cx, |frame, cx| frame.finish(window, cx)))?;
                 break;
