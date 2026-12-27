@@ -1015,6 +1015,28 @@ fn what_can_not_be_saved_is_not_lost(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn it_says_while_it_saves_and_once_it_has(cx: &mut TestAppContext) {
+    let open = window(cx, json!({}), profiles());
+    assert_eq!(open.label_of("save-state", cx), None, "nothing was changed");
+    open.click(("cell", 0usize), cx);
+    open.fake.borrow_mut().hold = true;
+    open.press(&ctrl("d"), cx);
+    assert_eq!(open.label_of("save-state", cx).as_deref(), Some("Saving…"));
+    let held = std::mem::take(&mut open.fake.borrow_mut().held);
+    open.fake.borrow_mut().hold = false;
+    held.into_iter().for_each(|(then, outcome)| then(outcome));
+    cx.run_until_parked();
+    assert_eq!(open.label_of("save-state", cx).as_deref(), Some("Saved"));
+    open.later(2, cx);
+    assert_eq!(open.label_of("save-state", cx), None, "it goes away");
+
+    open.fake.borrow_mut().refuses = Some("The disk is full.".into());
+    open.press(&ctrl("d"), cx);
+    assert_eq!(open.label_of("save-state", cx), None, "what is wrong says so instead");
+    assert!(open.shows("save", cx));
+}
+
+#[gpui_kit::test]
 fn a_quick_hand_is_ahead_of_the_picture(cx: &mut TestAppContext) {
     let open = window(cx, json!({}), profiles());
     open.click(("cell", 1usize), cx);

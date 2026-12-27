@@ -6,7 +6,7 @@ use std::time::Duration;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::{Notification, NotificationType};
-use gpui_kit::component::{h_flex, ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::{h_flex, ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use nervedeck_api::Request;
@@ -50,6 +50,8 @@ pub fn shortcut(mac: &'static str, others: &'static str, action: impl Action, co
 
 /// How long typing has to pause before what was typed is sent.
 const PAUSE: Duration = Duration::from_millis(300);
+/// How long "Saved" shows after a save.
+const SAVED_SHOWS: Duration = Duration::from_millis(1400);
 
 /// An item, to find it again after it was moved.
 #[derive(Debug, Clone, PartialEq)]
@@ -147,6 +149,7 @@ impl Canvas {
 
     fn save(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.soon.take_if(|(soon, _)| soon == id);
+        self.saved = None;
         let Some(document) = self.documents.get_mut(id) else { return };
         let (number, profile) = document.send();
         let answer = ask::<()>(Request::SaveDeckProfile { profile }, cx);
@@ -158,6 +161,17 @@ impl Canvas {
                 let failed = this.documents.get_mut(&id).is_some_and(|document| document.answer(number, answer));
                 if failed {
                     notices::tell(NotificationType::Error, "The last change isn't saved.", window, cx);
+                }
+                let is_open = this.open.as_ref().is_some_and(|open| open.id == id);
+                if saved && is_open && this.documents.get(&id).is_some_and(Document::is_saved) {
+                    let shown = cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(SAVED_SHOWS).await;
+                        drop(this.update(cx, |this, cx| {
+                            this.saved = None;
+                            cx.notify();
+                        }));
+                    });
+                    this.saved = Some(shown);
                 }
                 if saved {
                     // Whatever kept another one from being saved may be over.
@@ -427,11 +441,21 @@ impl Canvas {
                 .child(div().min_w_0().truncate().text_color(cx.theme().danger).child(format!("Not saved: {why}")))
                 .child(Button::new("save").outline().small().label("Try again").on_click(again))
         });
+        let muted = cx.theme().muted_foreground;
+        let saving = document.filter(|document| document.problem().is_none() && !document.is_saved()).map(|_| {
+            div().id("save-state").role(Role::Status).aria_label("Saving…").mr_1().text_xs().text_color(muted).child("Saving…").test_support()
+        });
+        let saved = (saving.is_none() && problem.is_none() && self.saved.is_some()).then(|| {
+            let says = h_flex().gap_1().text_xs().font_medium().text_color(cx.theme().success).child(tile::lucide("check").size(px(14.))).child("Saved");
+            says.id("save-state").role(Role::Status).aria_label("Saved").mr_1().test_support()
+        });
         h_flex()
             .ml_auto()
             .min_w_0()
             .gap_1()
             .children(problem)
+            .children(saving)
+            .children(saved)
             .child(step("undo", "Undo", "undo-2", &Undo, document.is_some_and(Document::can_undo), true, cx))
             .child(step("redo", "Redo", "redo-2", &Redo, document.is_some_and(Document::can_redo), false, cx))
             .child(

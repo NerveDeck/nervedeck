@@ -63,6 +63,8 @@ pub struct Canvas {
     clipboard: Option<Value>,
     /// The profile that is sent when typing in it pauses.
     soon: Option<(String, Task<()>)>,
+    /// "Saved" shows until this is over.
+    saved: Option<Task<()>>,
     /// The cell a drag started at. The drag itself may be over.
     dragging: Option<usize>,
     /// Selected by the last click, for a double click.
@@ -94,6 +96,7 @@ impl Canvas {
             documents: HashMap::new(),
             clipboard: None,
             soon: None,
+            saved: None,
             dragging: None,
             clicked: None,
             on_screen: true,
