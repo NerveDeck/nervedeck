@@ -33,6 +33,7 @@ pub fn answer(host: Host, request: Request) -> Answer {
     use Request::*;
     match request {
         GetSettings {} => now(cmd_config::get_settings()),
+        ChangeSettings { changes } => now(cmd_config::change_settings(changes, host)),
         SaveSettings { text } => now(cmd_config::save_settings(text, host)),
         LoadNotifications {} => now(cmd_config::load_notifications()),
         SaveNotifications { text } => now(cmd_config::save_notifications(text)),
@@ -123,13 +124,16 @@ pub fn answer(host: Host, request: Request) -> Answer {
         RenameWebClient { client_id, label } => now(cmd_system::rename_web_client(client_id, label, host)),
         SetWebClientDeck { client_id, profiles, default_profile } => now(cmd_system::set_web_client_deck(client_id, profiles, default_profile, host)),
         SetDeviceBackground { client_id, data } => now(cmd_system::set_device_background(client_id, data, host)),
+        SetDeviceBackgroundFile { client_id, path } => later(async move { crate::blocking(|| cmd_system::set_device_background_file(&client_id, &path, &host)) }),
         GetDeviceBackground { client_id } => now(Ok(cmd_system::get_device_background(client_id))),
 
         ListPluginDevices {} => now(Ok(cmd_system::list_plugin_devices(host))),
         SetPluginDeviceEnabled { device, enabled } => now(cmd_system::set_plugin_device_enabled(device, enabled, host)),
-        RenamePluginDevice { device, name } => now(cmd_system::rename_plugin_device(device, name)),
+        RenamePluginDevice { device, name } => now(cmd_system::rename_plugin_device(device, name, host)),
         SetPluginDeviceDeck { device, profiles, default_profile } => now(cmd_system::set_plugin_device_deck(device, profiles, default_profile, host)),
         SetPluginDeviceBackground { device, which, data } => now(cmd_system::set_plugin_device_background(device, which, data, host)),
+        SetPluginDeviceBackgroundFile { device, which, path } => later(async move { crate::blocking(|| cmd_system::set_plugin_device_background_file(&device, &which, &path, &host)) }),
+        SetPluginDeviceKeybind { device, keybind } => now(cmd_system::set_plugin_device_keybind(&device, keybind, &host)),
         GetPluginDeviceBackground { device, which } => now(Ok(cmd_system::get_plugin_device_background(device, which))),
         ForgetPluginDevice { device } => now(cmd_system::forget_plugin_device(device, host)),
 

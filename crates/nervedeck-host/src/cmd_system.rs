@@ -16,7 +16,20 @@ pub fn get_gateway_info(app: Host) -> serde_json::Value {
     let id = crate::control_gateway::gateway_id();
     // The PC's link key: a phone pairing by QR pins it (no pairing code needed).
     let key = crate::noise_link::static_key().public_b64();
-    serde_json::json!({ "port": port, "enabled": enabled, "url": url, "urls": urls, "other_urls": other_urls, "name": name, "id": id, "key": key })
+    let qr = qr_text(&urls, &name, id, &key);
+    serde_json::json!({ "port": port, "enabled": enabled, "url": url, "urls": urls, "other_urls": other_urls, "name": name, "id": id, "key": key, "qr": qr })
+}
+
+/// What a phone reads from the QR code. The apps in the stores know these names, so they stay. The phone keys this
+/// PC by `id`, so another address later is no second PC, and pins `link_key`, so it needs no pairing code. `urls`
+/// are all addresses it may try; older ones read `ws` alone. None without an address.
+fn qr_text(urls: &[String], name: &str, id: &str, key: &str) -> Option<String> {
+    let ws: Vec<String> = urls.iter().map(|url| format!("{}/ws", url.replacen("http", "ws", 1))).collect();
+    let mut all = serde_json::json!({ "http": urls.first()?, "ws": ws[0], "name": if name.is_empty() { "NerveDeck PC" } else { name }, "id": id, "link_key": key });
+    if ws.len() > 1 {
+        all["urls"] = serde_json::json!(ws);
+    }
+    Some(all.to_string())
 }
 
 /// Devices → a device → Profiles: the profiles it may use (null = all of its type) and its own
@@ -31,6 +44,7 @@ pub fn set_web_client_deck(
         return Err(format!("no such device '{client_id}'"));
     }
     crate::deck_views::on_profiles(&app, crate::deck_views::DeckChange::Scope);
+    app.devices_changed();
     Ok(())
 }
 
@@ -43,11 +57,29 @@ pub fn list_plugin_devices(app: Host) -> serde_json::Value {
 
 /// Switch a hardware device on or off (new ones are off).
 pub fn set_plugin_device_enabled(device: String, enabled: bool, app: Host) -> Result<(), String> {
-    if crate::plugin_devices::set_enabled(&app, &device, enabled) { Ok(()) } else { Err(format!("no such device '{device}'")) }
+    if !crate::plugin_devices::set_enabled(&app, &device, enabled) {
+        return Err(format!("no such device '{device}'"));
+    }
+    app.devices_changed();
+    Ok(())
 }
 
-pub fn rename_plugin_device(device: String, name: String) -> Result<(), String> {
-    if crate::plugin_devices::rename(&device, &name) { Ok(()) } else { Err(format!("no such device '{device}'")) }
+pub fn rename_plugin_device(device: String, name: String, app: Host) -> Result<(), String> {
+    if !crate::plugin_devices::rename(&device, &name) {
+        return Err(format!("no such device '{device}'"));
+    }
+    app.devices_changed();
+    Ok(())
+}
+
+/// What opens the menu `device`, or nothing.
+pub fn set_plugin_device_keybind(device: &str, keybind: Option<serde_json::Value>, app: &Host) -> Result<(), String> {
+    if !crate::plugin_devices::set_keybind(device, keybind) {
+        return Err(format!("no such device '{device}'"));
+    }
+    crate::menu::update(app);
+    app.devices_changed();
+    Ok(())
 }
 
 /// The profiles a hardware device may use (null = all of its type) and its default.
@@ -57,6 +89,7 @@ pub fn set_plugin_device_deck(device: String, profiles: Option<Vec<String>>, def
     }
     crate::deck_views::on_profiles(&app, crate::deck_views::DeckChange::Scope);
     crate::menu::update(&app);
+    app.devices_changed();
     Ok(())
 }
 
@@ -67,6 +100,11 @@ pub fn set_plugin_device_background(device: String, which: String, data: Option<
     crate::device_backgrounds::set(&app, &device, which, data)
 }
 
+pub fn set_plugin_device_background_file(device: &str, which: &str, path: &std::path::Path, app: &Host) -> Result<(), String> {
+    let which = crate::device_backgrounds::Which::parse(which).ok_or("which must be full or strip")?;
+    crate::device_backgrounds::set_picture(app, device, which, Some(crate::device_backgrounds::read_upright(path)?))
+}
+
 /// A hardware device's own background as a `data:` URL, if it has one.
 pub fn get_plugin_device_background(device: String, which: String) -> Option<String> {
     crate::device_backgrounds::get(&device, crate::device_backgrounds::Which::parse(&which)?)
@@ -74,7 +112,11 @@ pub fn get_plugin_device_background(device: String, which: String) -> Option<Str
 
 /// Forget a hardware device and its settings (only while it is unplugged).
 pub fn forget_plugin_device(device: String, app: Host) -> Result<(), String> {
-    if crate::plugin_devices::forget(&app, &device) { Ok(()) } else { Err("the device is plugged in, or unknown".into()) }
+    if !crate::plugin_devices::forget(&app, &device) {
+        return Err("the device is plugged in, or unknown".into());
+    }
+    app.devices_changed();
+    Ok(())
 }
 
 // ── Devices → a phone → Background ──────────────────────────────────────────
@@ -104,12 +146,36 @@ pub fn read_phone_background(hash: &str) -> Option<Vec<u8>> {
 /// it), or None for no picture. Sent to the phone at once (its `theme` event).
 pub fn set_device_background(client_id: String, data: Option<String>, app: Host) -> Result<(), String> {
     use base64::Engine as _;
+    let jpeg = data.map(|data| base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|e| format!("not an image: {e}"))).transpose()?;
+    keep_device_background(&client_id, jpeg, &app)
+}
+
+/// The picture in a file, cut to the phone's screen: upright, and as sharp as phones are.
+pub fn set_device_background_file(client_id: &str, path: &std::path::Path, app: &Host) -> Result<(), String> {
+    let screen = crate::web_clients::load_approved().into_iter().find(|c| c.id == client_id).ok_or_else(|| format!("no such device '{client_id}'"))?.screen;
+    let picture = crate::device_backgrounds::read_upright(path)?;
+    keep_device_background(client_id, Some(phone_picture(&picture, screen)?), app)
+}
+
+fn phone_picture(picture: &image::DynamicImage, screen: Option<crate::web_clients::Screen>) -> Result<Vec<u8>, String> {
+    const WIDTH: u32 = 1080;
+    // Held upright, whichever way it was when it said its size.
+    let height = screen.map_or(2340, |s| (WIDTH * s.width.max(s.height) / s.width.min(s.height).max(1)).clamp(1440, 2560));
+    let cut = picture.resize_to_fill(WIDTH, height, image::imageops::FilterType::Triangle).to_rgb8();
+    let jpeg = |quality| {
+        let mut out = Vec::new();
+        cut.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)).map(|()| out).map_err(|e| e.to_string())
+    };
+    // Only noise is too much at the first.
+    let fine = jpeg(85)?;
+    if fine.len() <= MAX_PHONE_BACKGROUND { Ok(fine) } else { jpeg(60) }
+}
+
+/// `jpeg`: None for no picture.
+fn keep_device_background(client_id: &str, jpeg: Option<Vec<u8>>, app: &Host) -> Result<(), String> {
     use sha2::{Digest, Sha256};
-    let hash = match data {
-        Some(b64) => {
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(b64.trim())
-                .map_err(|e| format!("not an image: {e}"))?;
+    let hash = match jpeg {
+        Some(bytes) => {
             if bytes.len() > MAX_PHONE_BACKGROUND || !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
                 return Err("the background must be a JPEG under 4 MB".into());
             }
@@ -120,7 +186,7 @@ pub fn set_device_background(client_id: String, data: Option<String>, app: Host)
         None => None,
     };
     let clients = &app.clients;
-    let old = clients.set_background(&client_id, hash).ok_or_else(|| format!("no such device '{client_id}'"))?;
+    let old = clients.set_background(client_id, hash).ok_or_else(|| format!("no such device '{client_id}'"))?;
     // Drop the old image when no other phone uses it.
     if let Some(old) = old.filter(|h| valid_hash(h)) {
         if !crate::web_clients::load_approved().iter().any(|c| c.background.as_deref() == Some(old.as_str())) {
@@ -129,7 +195,8 @@ pub fn set_device_background(client_id: String, data: Option<String>, app: Host)
             }
         }
     }
-    crate::phone_push::look(&app, &client_id);
+    crate::phone_push::look(app, client_id);
+    app.devices_changed();
     Ok(())
 }
 
@@ -143,11 +210,11 @@ pub fn get_device_background(client_id: String) -> Option<String> {
 
 /// Devices → a phone → its name.
 pub fn rename_web_client(client_id: String, label: String, app: Host) -> Result<(), String> {
-    if app.clients.rename(&client_id, &label) {
-        Ok(())
-    } else {
-        Err(format!("no such device '{client_id}'"))
+    if !app.clients.rename(&client_id, &label) {
+        return Err(format!("no such device '{client_id}'"));
     }
+    app.devices_changed();
+    Ok(())
 }
 
 pub fn list_web_clients(app: Host) -> serde_json::Value {
@@ -158,6 +225,7 @@ pub fn list_web_clients(app: Host) -> serde_json::Value {
 pub fn approve_web_client(client_id: String, app: Host) -> Result<(), String> {
     let clients = &app.clients;
     if clients.resolve_pending(&client_id, ApprovalOutcome::Approve) {
+        app.devices_changed();
         Ok(())
     } else {
         Err(format!("no pending client '{client_id}'"))
@@ -167,6 +235,7 @@ pub fn approve_web_client(client_id: String, app: Host) -> Result<(), String> {
 pub fn deny_web_client(client_id: String, app: Host) -> Result<(), String> {
     let clients = &app.clients;
     if clients.resolve_pending(&client_id, ApprovalOutcome::Deny("denied by user".into())) {
+        app.devices_changed();
         Ok(())
     } else {
         Err(format!("no pending client '{client_id}'"))
@@ -177,6 +246,7 @@ pub fn revoke_web_client(client_id: String, app: Host) -> Result<(), String> {
     let clients = &app.clients;
     if clients.revoke(&client_id) {
         crate::deck_views::forget(&app, &client_id);
+        app.devices_changed();
         Ok(())
     } else {
         Err(format!("no such web client '{client_id}'"))
@@ -554,7 +624,9 @@ pub async fn dispatch_command(
         // What the phone is (its screen in dp), for Devices to draw it true to shape.
         C::SetDeviceInfo => {
             if let Some(screen) = crate::web_clients::Screen::new(p["width"].as_f64().unwrap_or(0.0), p["height"].as_f64().unwrap_or(0.0)) {
-                app.clients.set_screen(&client_id, screen);
+                if app.clients.set_screen(&client_id, screen) {
+                    app.devices_changed();
+                }
             }
             Ok(serde_json::Value::Null)
         }
@@ -619,6 +691,30 @@ pub fn get_mcp_setup(app: Host) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_qr_code_says_what_the_phones_in_the_stores_read() {
+        let one = super::qr_text(&["http://192.168.1.5:7878".into()], "Desk", "ab12", "a+b/c=").unwrap();
+        let is = serde_json::json!({ "http": "http://192.168.1.5:7878", "ws": "ws://192.168.1.5:7878/ws", "name": "Desk", "id": "ab12", "link_key": "a+b/c=" });
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&one).unwrap(), is);
+        let two = super::qr_text(&["http://10.0.0.2:1".into(), "http://100.64.0.1:1".into()], "", "x", "y").unwrap();
+        let two: serde_json::Value = serde_json::from_str(&two).unwrap();
+        assert_eq!((&two["urls"], &two["name"]), (&serde_json::json!(["ws://10.0.0.2:1/ws", "ws://100.64.0.1:1/ws"]), &serde_json::json!("NerveDeck PC")));
+        assert_eq!(super::qr_text(&[], "Desk", "x", "y"), None);
+    }
+
+    #[test]
+    fn a_picture_covers_the_phone_it_is_for() {
+        let picture = image::DynamicImage::new_rgb8(400, 300);
+        let size = |screen: Option<(f64, f64)>| {
+            let jpeg = super::phone_picture(&picture, screen.and_then(|(w, h)| crate::web_clients::Screen::new(w, h))).unwrap();
+            let cut = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).unwrap();
+            (cut.width(), cut.height())
+        };
+        assert_eq!(size(None), (1080, 2340));
+        assert_eq!((size(Some((400., 800.))), size(Some((800., 400.)))), ((1080, 2160), (1080, 2160)), "however it was held");
+        assert_eq!((size(Some((800., 900.))), size(Some((300., 900.)))), ((1080, 1440), (1080, 2560)), "within reason");
+    }
+
     #[test]
     fn an_app_with_several_windows_is_listed_once() {
         let windows = [("org.kde.kate", Some("Kate")), ("code", None), ("", Some("Splash")), ("org.kde.kate", Some("Kate")), ("vlc", Some(""))];

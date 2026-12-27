@@ -12,7 +12,7 @@
 use std::io::Cursor;
 
 use base64::Engine as _;
-use image::{imageops, DynamicImage, ImageFormat};
+use image::{imageops, DynamicImage, ImageDecoder as _, ImageFormat};
 use nervedeck_core::profile_types;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -22,6 +22,8 @@ use crate::plugin_devices::{self, DeviceRecord};
 
 /// Largest image taken from the user.
 const MAX_UPLOAD: usize = 16 << 20;
+/// The same for a file: photos can be big.
+const MAX_FILE: u64 = 100 << 20;
 
 /// Which background of a device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +80,20 @@ pub fn fit_down(img: DynamicImage, w: u32, h: u32) -> Result<Vec<u8>, String> {
     Ok(out.into_inner())
 }
 
+/// The picture in a file, as it is meant to be seen: a camera only notes how it was held.
+pub fn read_upright(path: &std::path::Path) -> Result<DynamicImage, String> {
+    let wrong = |e: String| format!("NerveDeck can't read this picture: {e}");
+    if std::fs::metadata(path).map_err(|e| wrong(e.to_string()))?.len() > MAX_FILE {
+        return Err("The picture is over 100 MB.".into());
+    }
+    let reader = image::ImageReader::open(path).and_then(|reader| reader.with_guessed_format()).map_err(|e| wrong(e.to_string()))?;
+    let mut decoder = reader.into_decoder().map_err(|e| wrong(e.to_string()))?;
+    let turned = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut picture = DynamicImage::from_decoder(decoder).map_err(|e| wrong(e.to_string()))?;
+    picture.apply_orientation(turned);
+    Ok(picture)
+}
+
 /// The sizes a device's layout declares: `(screen, strip)`.
 fn sizes(profile_type: &str) -> (Option<(u32, u32)>, Option<(u32, u32)>) {
     let t = profile_types::get(profile_type);
@@ -97,20 +113,29 @@ fn field(r: &DeviceRecord, which: Which) -> Option<&String> {
 /// Set (or clear, with None) a device's own background from an image the user picked (base64, any
 /// format the host reads). Stored cut down to the device's size; the plugin gets it at once.
 pub fn set(app: &Host, id: &str, which: Which, data: Option<String>) -> Result<(), String> {
-    let record = plugin_devices::record(id).ok_or_else(|| format!("no such device '{id}'"))?;
-    let hash = match data {
+    let picture = match data {
         Some(b64) => {
             let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|e| format!("not an image: {e}"))?;
             if bytes.len() > MAX_UPLOAD {
                 return Err("the image is over 16 MB".into());
             }
+            Some(image::load_from_memory(&bytes).map_err(|e| format!("not an image this app reads: {e}"))?)
+        }
+        None => None,
+    };
+    set_picture(app, id, which, picture)
+}
+
+pub fn set_picture(app: &Host, id: &str, which: Which, picture: Option<DynamicImage>) -> Result<(), String> {
+    let record = plugin_devices::record(id).ok_or_else(|| format!("no such device '{id}'"))?;
+    let hash = match picture {
+        Some(img) => {
             let (screen, strip) = sizes(&record.profile_type);
             let (w, h) = match which {
                 Which::Full => screen,
                 Which::Strip => strip,
             }
             .ok_or("this device has no such display")?;
-            let img = image::load_from_memory(&bytes).map_err(|e| format!("not an image this app reads: {e}"))?;
             let jpeg = fit_down(img, w, h)?;
             let hash = sha(&jpeg);
             std::fs::write(dir()?.join(format!("{hash}.jpg")), &jpeg).map_err(|e| e.to_string())?;
@@ -130,6 +155,7 @@ pub fn set(app: &Host, id: &str, which: Which, data: Option<String>) -> Result<(
         }
     }
     push(app, id);
+    app.devices_changed();
     Ok(())
 }
 
@@ -182,6 +208,26 @@ mod tests {
         assert_eq!(size_of(&fit_down(jpeg(1000, 400), 800, 480).unwrap()), (800, 480), "bigger in one direction: cut to cover");
         assert_eq!(size_of(&fit_down(jpeg(1080, 2340), 800, 100).unwrap()), (800, 100));
         assert_eq!(size_of(&fit_down(jpeg(400, 300), 800, 480).unwrap()), (400, 300), "smaller: kept, the plugin covers the display with it");
+    }
+
+    #[test]
+    fn a_photo_is_turned_as_its_camera_says() {
+        // Blue at the left and red at the right, held a quarter turn to the left: the camera says "turn it right".
+        let photo = image::RgbImage::from_fn(64, 32, |x, _| if x < 32 { image::Rgb([0, 0, 250]) } else { image::Rgb([250, 0, 0]) });
+        let mut jpeg = Vec::new();
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95);
+        // One entry: orientation (0x0112), a short, 6.
+        let exif = [&b"II*\0\x08\0\0\0\x01\0"[..], b"\x12\x01\x03\0\x01\0\0\0\x06\0\0\0", b"\0\0\0\0"].concat();
+        image::ImageEncoder::set_exif_metadata(&mut encoder, exif).unwrap();
+        photo.write_with_encoder(encoder).unwrap();
+        let file = std::env::temp_dir().join(format!("nd-photo-{}", std::process::id()));
+        std::fs::write(&file, &jpeg).unwrap();
+        let read = read_upright(&file).unwrap().to_rgb8();
+        assert_eq!(read.dimensions(), (32, 64));
+        assert!(read.get_pixel(16, 8)[2] > 200 && read.get_pixel(16, 56)[0] > 200, "the left side is on top");
+        std::fs::write(&file, "text").unwrap();
+        assert!(read_upright(&file).is_err());
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]

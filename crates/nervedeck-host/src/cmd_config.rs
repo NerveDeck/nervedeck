@@ -28,6 +28,34 @@ pub fn save_settings(text: String, app: Host) -> Result<(), String> {
     Ok(())
 }
 
+/// Change some of the settings and keep the others, also those nothing here knows.
+pub fn change_settings(changes: serde_json::Value, app: Host) -> Result<(), String> {
+    let text = config::read_settings().map_err(|e| e.to_string())?;
+    let mut all = serde_json::from_str(&text).map_err(|e| format!("The settings file can't be read, so nothing is changed: {e}"))?;
+    merge(&mut all, changes);
+    save_settings(serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?, app)
+}
+
+/// As in RFC 7386: an object changes what it names, null takes something away, and all else takes the place of
+/// what was there.
+fn merge(into: &mut serde_json::Value, changes: serde_json::Value) {
+    let serde_json::Value::Object(changes) = changes else {
+        *into = changes;
+        return;
+    };
+    if !into.is_object() {
+        *into = serde_json::json!({});
+    }
+    let Some(into) = into.as_object_mut() else { return };
+    for (key, change) in changes {
+        if change.is_null() {
+            into.remove(&key);
+        } else {
+            merge(into.entry(key).or_insert_with(Default::default), change);
+        }
+    }
+}
+
 /// Edit the deck document: on the disk, in memory, and for everything that shows or uses it.
 pub(crate) fn edit_deck_doc(
     app: &Host,
@@ -90,4 +118,16 @@ pub fn load_notifications() -> Result<String, String> {
 
 pub fn save_notifications(text: String) -> Result<(), String> {
     config::write_notifications(&text).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn a_change_of_the_settings_leaves_the_others() {
+        let mut all = json!({ "lanGateway": { "enabled": true, "later": 1 }, "appearance": "dark", "gone": [1] });
+        super::merge(&mut all, json!({ "lanGateway": { "enabled": false }, "gone": null, "new": { "a": 1, "b": null }, "appearance": ["x"] }));
+        assert_eq!(all, json!({ "lanGateway": { "enabled": false, "later": 1 }, "new": { "a": 1 }, "appearance": ["x"] }));
+    }
 }

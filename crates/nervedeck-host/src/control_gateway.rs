@@ -202,15 +202,19 @@ impl LinkBackend for AppBackend {
             addr: req.peer.to_string(),
             code: req.code.clone(),
         });
+        self.app.devices_changed();
         Ok(rx)
     }
 
     fn cancel_pairing(&self, client_id: &str) {
         self.clients.drop_pending(client_id);
+        self.app.devices_changed();
     }
 
     fn complete_pairing(&self, client_id: &str, label: &str, phone_id: Option<&str>, key_b64: &str) -> Features {
-        web_clients::add_approved(client_id, label, phone_id, key_b64)
+        let features = web_clients::add_approved(client_id, label, phone_id, key_b64);
+        self.app.devices_changed();
+        features
     }
 
     fn session_opened(&self, open: SessionOpen) -> SessionHandle {
@@ -222,6 +226,7 @@ impl LinkBackend for AppBackend {
         if open.push {
             crate::phone_push::session_opened(&self.app, &open.device_id, open.have.clone());
         }
+        self.app.devices_changed();
         SessionHandle { id, cancel, events }
     }
 
@@ -229,6 +234,7 @@ impl LinkBackend for AppBackend {
         if let Some(device) = self.clients.unregister_live(id) {
             crate::deck_views::close(&self.app, &device);
             crate::phone_push::session_closed(&device);
+            self.app.devices_changed();
         }
         crate::volume_watch::update(&self.app);
     }

@@ -31,6 +31,9 @@ pub enum Request {
     /// The settings file as text.
     GetSettings {},
     SaveSettings { text: String },
+    /// Change some of the settings and leave the others as they are: `{ "lanGateway": { "enabled": false } }`. Null
+    /// takes one away.
+    ChangeSettings { changes: Value },
     LoadNotifications {},
     SaveNotifications { text: String },
     GetAutostart {},
@@ -168,8 +171,11 @@ pub enum Request {
     ListInstalledApps {},
 
     // ── Phones ──
+    /// Whether and where phones can reach this PC ([`Gateway`]).
     GetGatewayInfo {},
+    /// [`Phones`]
     ListWebClients {},
+    /// Its answer comes before the phone is among the approved ones.
     ApproveWebClient { client_id: String },
     DenyWebClient { client_id: String },
     RevokeWebClient { client_id: String },
@@ -178,10 +184,12 @@ pub enum Request {
     SetWebClientDeck { client_id: String, profiles: Option<Vec<String>>, default_profile: Option<String> },
     /// A JPEG as base64, or null for none.
     SetDeviceBackground { client_id: String, data: Option<String> },
+    /// The picture in a file, cut to the phone's screen.
+    SetDeviceBackgroundFile { client_id: String, path: PathBuf },
     GetDeviceBackground { client_id: String },
 
     // ── Devices of plugins ──
-    /// Every device ever seen, plugged in or not.
+    /// Every device ever seen, plugged in or not ([`PluginDevices`]).
     ListPluginDevices {},
     SetPluginDeviceEnabled { device: String, enabled: bool },
     RenamePluginDevice { device: String, name: String },
@@ -189,6 +197,10 @@ pub enum Request {
     SetPluginDeviceDeck { device: String, profiles: Option<Vec<String>>, default_profile: Option<String> },
     /// `which`: `full` (the whole display) or `strip`; `data` an image as base64, or null for none.
     SetPluginDeviceBackground { device: String, which: String, data: Option<String> },
+    /// The picture in a file, cut to the display.
+    SetPluginDeviceBackgroundFile { device: String, which: String, path: PathBuf },
+    /// What opens a menu ([`Request::CaptureBinding`]), with its `mode`: `toggle` or `hold`. Null for nothing.
+    SetPluginDeviceKeybind { device: String, keybind: Option<Value> },
     GetPluginDeviceBackground { device: String, which: String },
     /// Only while it is unplugged.
     ForgetPluginDevice { device: String },
@@ -251,6 +263,96 @@ pub struct OpenApp {
     pub name: String,
 }
 
+/// [`Request::GetGatewayInfo`]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Gateway {
+    pub enabled: bool,
+    /// This PC's name.
+    pub name: String,
+    /// The addresses phones can use, the best first. None when this PC is on no network.
+    pub urls: Vec<String>,
+    /// What the phone app scans, as text. Null when there is no address.
+    pub qr: Option<String>,
+}
+
+/// [`Request::ListWebClients`]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Phones {
+    pub approved: Vec<Phone>,
+    /// Those that ask to be paired, the first to ask first.
+    pub pending: Vec<Asking>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Phone {
+    pub id: String,
+    pub label: String,
+    /// When it was paired, in seconds since 1970.
+    pub approved_at: String,
+    pub connected: bool,
+    /// Where it is connected from.
+    pub addr: Option<String>,
+    /// The picture behind its keys, by the hash of what is in it.
+    pub background: Option<String>,
+    /// Its screen in dp, as it was held when it said so.
+    pub screen: Option<Size>,
+    /// The layout of the profiles it shows.
+    pub profile_type: String,
+    /// The profiles it may use; None: all of its layout.
+    pub deck_profiles: Option<Vec<String>>,
+    /// The one it starts with; None: the first.
+    pub deck_default: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Size {
+    #[serde(alias = "w")]
+    pub width: u32,
+    #[serde(alias = "h")]
+    pub height: u32,
+}
+
+/// A phone that asks to be paired.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Asking {
+    pub id: String,
+    pub label: String,
+    pub addr: String,
+    /// The six digits it shows, unless it scanned the QR code.
+    pub code: Option<String>,
+}
+
+/// [`Request::ListPluginDevices`]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PluginDevices {
+    pub devices: Vec<PluginDevice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginDevice {
+    pub id: String,
+    /// The id of the plugin that brings it, and the plugin's name.
+    pub plugin: String,
+    pub plugin_name: String,
+    /// What the plugin calls it, and what the user does.
+    pub label: String,
+    pub name: Option<String>,
+    pub enabled: bool,
+    pub connected: bool,
+    /// It is a menu: only there when it is opened.
+    pub on_demand: bool,
+    pub profile_type: String,
+    pub profile_type_label: Option<String>,
+    pub deck_profiles: Option<Vec<String>>,
+    pub deck_default: Option<String>,
+    pub keybind: Option<Value>,
+    pub background: Option<String>,
+    pub strip_background: Option<String>,
+    /// Its display and the strip of it that belongs to the dials, if it has them.
+    pub screen: Option<Size>,
+    pub strip: Option<Size>,
+}
+
 /// What happened, for a window that is open. As JSON: `{ "event": "plugin-connected", "payload": … }`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "payload", rename_all = "kebab-case")]
@@ -259,6 +361,9 @@ pub enum Event {
     AppLog { level: String, message: String },
     /// The canvas `client` looks like this now ([`Request::DeckPreviewOpen`]).
     DeckPreview { client: String, view: Value },
+    /// Something about the phones or the plugins' devices changed: which there are, which is connected or asks to
+    /// be, or how one is set up.
+    DevicesChanged,
     /// Plugins were added, removed or changed.
     PluginCatalogChanged,
     /// [`Request::GetPluginCompanions`] would answer this now.

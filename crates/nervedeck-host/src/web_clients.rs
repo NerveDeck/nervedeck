@@ -97,6 +97,8 @@ struct PendingEntry {
     ip: IpAddr,
     /// The pairing code the phone shows too (LAN-scan pairing), for the approval prompt.
     code: Option<String>,
+    /// They are shown in the order they came, so that none moves while the user is about to approve it.
+    seq: u64,
 }
 
 struct LiveConn {
@@ -153,6 +155,7 @@ impl WebClients {
                 addr: addr.to_string(),
                 ip,
                 code: code.map(str::to_owned),
+                seq: self.next_conn_id(),
             },
         );
         Ok(rx)
@@ -265,8 +268,10 @@ impl WebClients {
             })
             .collect();
 
+        let mut pending: Vec<_> = pending.iter().collect();
+        pending.sort_by_key(|(_, e)| e.seq);
         let pending_json: Vec<serde_json::Value> = pending
-            .iter()
+            .into_iter()
             .map(|(id, e)| serde_json::json!({ "id": id, "label": e.label, "addr": e.addr, "code": e.code }))
             .collect();
 
@@ -288,15 +293,13 @@ impl WebClients {
         Some(old)
     }
 
-    /// Phone `id` reported its screen size (`set_device_info`). Saved only when it changed.
-    pub fn set_screen(&self, id: &str, screen: Screen) {
+    /// Phone `id` reported its screen size (`set_device_info`). Saved only when it changed, which is the answer.
+    pub fn set_screen(&self, id: &str, screen: Screen) -> bool {
         let mut list = load_approved();
-        let Some(entry) = list.iter_mut().find(|c| c.id == id) else { return };
-        if entry.screen == Some(screen) {
-            return;
-        }
+        let Some(entry) = list.iter_mut().find(|c| c.id == id && c.screen != Some(screen)) else { return false };
         entry.screen = Some(screen);
         save_approved(&list);
+        true
     }
 
     /// Rename phone `id` (its name in Devices; the phone sends a generic one).
@@ -471,6 +474,21 @@ mod tests {
             deck_profiles: None,
             deck_default: None,
         }
+    }
+
+    #[test]
+    fn the_first_to_ask_stays_the_first() {
+        let clients = WebClients::default();
+        let asks: Vec<_> = (1..=3).map(|n| clients.register_pending(&format!("p{n}"), "Phone", format!("10.0.0.{n}:5000").parse().unwrap(), (n == 2).then_some("123456")).unwrap()).collect();
+        let waiting = |clients: &WebClients| {
+            let phones: nervedeck_api::Phones = serde_json::from_value(clients.list_json()).unwrap();
+            phones.pending.into_iter().map(|p| (p.id, p.code)).collect::<Vec<_>>()
+        };
+        let is = |ids: &[(&str, Option<&str>)]| ids.iter().map(|(id, code)| ((*id).to_owned(), code.map(str::to_owned))).collect::<Vec<_>>();
+        assert_eq!(waiting(&clients), is(&[("p1", None), ("p2", Some("123456")), ("p3", None)]));
+        assert!(clients.resolve_pending("p1", ApprovalOutcome::Deny("no".into())));
+        assert_eq!(waiting(&clients), is(&[("p2", Some("123456")), ("p3", None)]));
+        drop(asks);
     }
 
     #[test]

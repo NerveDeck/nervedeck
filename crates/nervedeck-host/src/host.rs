@@ -101,4 +101,9 @@ impl Host {
     pub fn to_window(&self, event: Event) {
         self.window.send(ToWindow::Event(event));
     }
+
+    /// Something about the phones or the plugins' devices is different now.
+    pub fn devices_changed(&self) {
+        self.to_window(Event::DevicesChanged);
+    }
 }

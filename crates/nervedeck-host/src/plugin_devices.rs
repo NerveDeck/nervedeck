@@ -220,6 +220,7 @@ fn unplug(app: &Host, id: &str) {
         crate::menu::update(app);
     }
     crate::deck_views::close(app, id);
+    app.devices_changed();
 }
 
 /// `device_attach`: a device is plugged in. An unknown one gets a record; a known one keeps
@@ -261,6 +262,7 @@ pub fn attach(app: &Host, plugin: &str, params: Value) -> Result<Value, String> 
         }
         crate::menu::update(app);
     }
+    app.devices_changed();
     Ok(Value::Null)
 }
 
@@ -436,6 +438,10 @@ pub fn set_enabled(app: &Host, id: &str, on: bool) -> bool {
     found
 }
 
+pub fn set_keybind(id: &str, keybind: Option<Value>) -> bool {
+    edit(id, |r| r.keybind = keybind.filter(|keybind| nervedeck_core::deck::shortcut(keybind).is_some()))
+}
+
 pub fn rename(id: &str, name: &str) -> bool {
     let name = name.trim();
     edit(id, |r| r.name = (!name.is_empty()).then(|| name.chars().take(60).collect()))
@@ -462,21 +468,28 @@ pub fn list_json(app: &Host) -> Value {
     let live = app.devices.live_ids();
     let types = nervedeck_core::profile_types::all();
     let rows: Vec<Value> = load()
-        .into_iter()
+        .iter()
         .map(|r| {
-            let ty = types.iter().find(|t| t.id == r.profile_type);
-            let label = ty.map(|t| t.label.clone());
-            json!({
-                "id": r.id, "plugin": r.plugin, "label": r.label, "name": r.name, "enabled": r.enabled,
-                "connected": live.contains(&r.id), "profile_type": r.profile_type, "profile_type_label": label,
-                "deck_profiles": r.deck_profiles, "deck_default": r.deck_default,
-                "deck_lock": r.deck_lock, "keybind": r.keybind, "on_demand": is_on_demand(app, &r.id),
-                "background": r.background, "strip_background": r.strip_background,
-                "screen": ty.and_then(|t| t.screen), "strip": ty.and_then(|t| t.strip),
-            })
+            let manifest = app.plugins.lookup(&r.plugin).map(|(manifest, _)| manifest);
+            row(r, live.contains(&r.id), manifest.as_ref(), types.iter().find(|t| t.id == r.profile_type))
         })
         .collect();
     json!({ "devices": rows })
+}
+
+/// As [`nervedeck_api::PluginDevice`].
+fn row(r: &DeviceRecord, connected: bool, manifest: Option<&nervedeck_core::plugin::Manifest>, layout: Option<&nervedeck_core::profile_types::ProfileType>) -> Value {
+    json!({
+        "id": r.id, "plugin": r.plugin, "plugin_name": manifest.map_or(&r.plugin, |manifest| &manifest.name),
+        "label": r.label, "name": r.name, "enabled": r.enabled,
+        "connected": connected, "profile_type": r.profile_type, "profile_type_label": layout.map(|t| &t.label),
+        "deck_profiles": r.deck_profiles, "deck_default": r.deck_default,
+        "deck_lock": r.deck_lock, "keybind": r.keybind,
+        // A menu is one also while its plugin doesn't run, or isn't installed yet.
+        "on_demand": manifest.map_or(r.keybind.is_some(), |manifest| manifest.is_on_demand()),
+        "background": r.background, "strip_background": r.strip_background,
+        "screen": layout.and_then(|t| t.screen), "strip": layout.and_then(|t| t.strip),
+    })
 }
 
 #[cfg(test)]
@@ -485,6 +498,22 @@ mod tests {
 
     fn rec(id: &str, enabled: bool) -> DeviceRecord {
         DeviceRecord { id: id.to_owned(), enabled, ..DeviceRecord::new("p", id, "p:layout".into(), String::new()) }
+    }
+
+    #[test]
+    fn the_window_can_read_every_device() {
+        let manifest = |device: Value| serde_json::from_value(json!({ "id": "p", "name": "Studio", "device": device })).unwrap();
+        let hardware = manifest(json!({ "profile_types": [{ "id": "one", "label": "One", "matrix": [["key"]], "screen": { "w": 800, "h": 480 } }] }));
+        let menu = manifest(json!({ "host_layouts": ["radial"], "on_demand": true }));
+        let layout: nervedeck_core::profile_types::ProfileType = serde_json::from_value(json!({ "id": "p:one", "label": "One", "kinds": [], "matrix": [["key"]], "screen": { "w": 800, "h": 480 } })).unwrap();
+        let read = |r: &DeviceRecord, manifest, layout| serde_json::from_value::<nervedeck_api::PluginDevice>(row(r, true, manifest, layout)).unwrap();
+        let plain = read(&rec("a", true), Some(&hardware), Some(&layout));
+        assert_eq!((plain.plugin_name.as_str(), plain.on_demand, plain.screen.map(|s| (s.width, s.height)), plain.strip.is_some()), ("Studio", false, Some((800, 480)), false));
+        assert!(read(&rec("a", true), Some(&menu), None).on_demand);
+        let mut moved = rec("a", true);
+        assert_eq!((read(&moved, None, None).on_demand, read(&moved, None, None).plugin_name.as_str()), (false, "p"));
+        moved.keybind = Some(first_shortcut());
+        assert!(read(&moved, None, None).on_demand, "one whose plugin isn't here");
     }
 
     /// The menu may be installed long after its profiles moved, and the move may run twice.
