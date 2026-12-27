@@ -5,7 +5,7 @@ import { profiles } from "./canvas.mjs";
 const AWAY = "move 120 850", SETTINGS = "key ctrl+51", PROFILES = "key ctrl+2", PLUGINS = "key ctrl+4";
 const any = () => true, red = (colours) => colours["238,17,17"] > 100;
 const GENERAL = "120 183", PERMISSIONS = "120 219", AUTOMATION = "120 255", UPDATES = "120 291", LOG = "120 327", ABOUT = "120 363";
-const LIGHT = "1015 261", DARK = "1070 261", PRIVATE = "1082 554", CLOSE = "1251 137";
+const LIGHT = "1015 261", DARK = "1070 261", PRIVATE = "1082 554", LICENSE = "1074 615", ESC = "key 1", CLOSE = "1251 137";
 /// Nearly all of it is light, or dark.
 const share = (colours, is) => Object.entries(colours).reduce((sum, [colour, n]) => sum + (colour.split(",").every((part) => is(Number(part))) ? n : 0), 0) / Object.values(colours).reduce((a, b) => a + b);
 const light = (colours) => share(colours, (part) => part > 225) > 0.6, dark = (colours) => share(colours, (part) => part < 60) > 0.6;
@@ -36,6 +36,9 @@ export const settings = {
     await t.shows("log", dark);
     t.poke(`click ${ABOUT} ${AWAY} wait 300`);
     await t.shows("about", dark);
+    t.poke(`click ${LICENSE} ${AWAY} wait 300`);
+    await t.shows("license", dark);
+    t.poke(`${ESC} wait 200`);
     t.poke(`click ${GENERAL} wait 200`);
 
     // The other pages follow at once, with the icons on their tiles.
@@ -57,5 +60,11 @@ export const settings = {
     t.open();
     t.poke(AWAY);
     await t.shows("second", (colours) => light(colours) && red(colours));
+    t.poke(`${SETTINGS} wait 300`);
+    await t.shows("light_general", light);
+    for (const [name, at] of Object.entries({ permissions: PERMISSIONS, automation: AUTOMATION, log: LOG, about: ABOUT })) {
+      t.poke(`click ${at} ${AWAY} wait 300`);
+      await t.shows(`light_${name}`, light);
+    }
   },
 };

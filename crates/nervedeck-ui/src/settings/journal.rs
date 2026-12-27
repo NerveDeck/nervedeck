@@ -6,7 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Colorize as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::*;
 use nervedeck_api::Request;
 use serde::Deserialize;
@@ -169,14 +169,16 @@ fn drawn(record: &Record, cx: &App) -> Div {
     let theme = cx.theme();
     let (level, colour) = match record.level {
         Level::Error => ("Error", theme.danger),
-        Level::Warning => ("Warning", theme.warning),
+        // Yellow can't be read on white.
+        Level::Warning => ("Warning", if theme.mode.is_dark() { theme.warning } else { theme.warning.darken(0.4) }),
         Level::Info => ("", theme.foreground),
         Level::Debug => ("Debug", theme.muted_foreground),
     };
     let from = HighlightStyle { color: Some(theme.muted_foreground), ..Default::default() };
     let says = SharedString::from(if record.from.is_empty() { record.says.to_string() } else { format!("{}  {}", record.from, record.says) });
     let says = StyledText::new(says).with_highlights((!record.from.is_empty()).then(|| (0..record.from.len(), from)));
-    let aside = |width: f32| div().flex_shrink_0().w(px(width));
+    // The font is the desktop's: a wider one takes the room it needs.
+    let aside = |width: f32| div().flex_shrink_0().min_w(px(width)).whitespace_nowrap();
     h_flex()
         .w_full()
         .items_start()
@@ -185,8 +187,8 @@ fn drawn(record: &Record, cx: &App) -> Div {
         .gap_3()
         .text_xs()
         .font_family(theme.mono_font_family.clone())
-        .child(aside(56.).text_color(theme.muted_foreground).child(record.time.clone()))
-        .child(aside(48.).text_color(colour).child(level))
+        .child(aside(60.).text_color(theme.muted_foreground).child(record.time.clone()))
+        .child(aside(54.).text_color(colour).child(level))
         .child(div().flex_1().min_w_0().child(says))
 }
 
