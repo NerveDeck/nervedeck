@@ -1,5 +1,13 @@
 # NerveDeck
 
+[![CI](https://github.com/NerveDeck/nervedeck/actions/workflows/ci.yml/badge.svg)](https://github.com/NerveDeck/nervedeck/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/NerveDeck/nervedeck?display_name=tag)](https://github.com/NerveDeck/nervedeck/releases)
+[![Downloads](https://img.shields.io/github/downloads/NerveDeck/nervedeck/total)](https://github.com/NerveDeck/nervedeck/releases)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/NerveDeck/nervedeck?style=flat)](https://github.com/NerveDeck/nervedeck/stargazers)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-buy_me_a_coffee-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/codewrath)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/HarshalKudale)
+
 NerveDeck is a hotkey-triggered desktop overlay launcher and control deck for Windows, macOS and Linux, built with Tauri, a Rust backend, and a React frontend. Press a keybind, pick an action from a floating overlay above your current app, and NerveDeck closes immediately so you can continue working. It runs plugins written for the Stream Deck plugin protocol, works with Stream Deck hardware, and turns your phone into a deck.
 
 NerveDeck is free software (GNU AGPL 3.0). It has no accounts, no telemetry and no servers of its own: releases come from GitHub, and plugins that talk to a web service use your own credentials.
@@ -588,13 +596,6 @@ NerveDeck works well for:
 - per-game radial control schemes
 - communication shortcuts
 - device or home-automation command surfaces
-
-## Support
-
-If NerveDeck helps you, you can buy me a coffee on Ko-fi or sponsor the work on GitHub.
-
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-buy_me_a_coffee-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/codewrath)
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/HarshalKudale)
 
 ## Contributing, security and support
 
