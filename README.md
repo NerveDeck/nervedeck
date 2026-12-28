@@ -589,6 +589,13 @@ NerveDeck works well for:
 - communication shortcuts
 - device or home-automation command surfaces
 
+## Support
+
+If NerveDeck helps you, you can buy me a coffee on Ko-fi or sponsor the work on GitHub.
+
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-buy_me_a_coffee-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/codewrath)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/HarshalKudale)
+
 ## Contributing, security and support
 
 See [CONTRIBUTING](https://github.com/NerveDeck/.github/blob/master/CONTRIBUTING.md) (contributions need the
